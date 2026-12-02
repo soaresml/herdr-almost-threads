@@ -128,12 +128,15 @@ background index of folders under home and near the spaces (Up/Down, Enter; Esc 
 back); a pasted path that is a folder offers "Use this folder". The chosen folder becomes a chip
 marked `new` (an existing space's folder picks that space instead), and Start makes the
 space (`space.new` with the folder, the agent and the first message); worktree is off for it.
-A tab in an existing space starts in that space's folder. Under RUN, agent chips from
-`knownAgents()` (Shift+click several: one tab each, same first message), a divider, then
-Terminal (`terminal`): it swaps the first message and extra arguments for a monospace COMMAND
-field ("npm run dev"; empty for a new tab: just the shell). A terminal tab runs the command in
-its shell and is named after it; as a sub-agent the command is required and runs as one shell
-line (`hc run ... -- "<command>"`), named after its first words. Then the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
+A tab in an existing space starts in that space's folder. Under RUN, Terminal (`terminal`)
+comes first and is the default (a Herdr tab is a terminal before it is an agent; the last choice
+is remembered after that), a divider, then agent chips from `knownAgents()` (Shift+click
+several: one tab each, same first message). Terminal swaps the first message and extra
+arguments for a monospace COMMAND field ("npm run dev"). Nothing in the dialog is required:
+labels say "optional" in a dimmer tone. No command: just a shell (a sub-agent too: `hc run` with
+no argv); a command runs in the tab's shell and names the tab, or for a sub-agent runs as one
+shell line (`hc run ... -- "<command>"`) named after its first words. No first message or task:
+the agent starts idle. Then the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
 branch field; neither switch shows while picking a folder) or, for a sub-agent, "Tell the main agent when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
 keeps you where you are).
 
