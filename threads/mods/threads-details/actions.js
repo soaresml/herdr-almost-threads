@@ -81,6 +81,62 @@ export function openFile(path, line = null, on = null, from = null) {
   showPanel("files");
 }
 
+// ---- The Files tab over the whole work area ------------------------------------------
+// Expanded: the thread's terminals (`main`) hidden, still running, and the side panel, on its
+// Files tab, taking their room (its 960 px max lifted meanwhile); the header and the thread list
+// stay. One layout.set each way, so it changes in one frame. Shared "threads.files.expanded" =
+// { tab, px, max, at }: the thread it was expanded in, the panel's width and max to go back to.
+// threads-header (always loaded) collapses it when the thread, the panel or its tab changes, so
+// the terminals never stay hidden behind something else.
+
+const activeTab = () => spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id ?? null;
+
+export const filesExpanded = () => Boolean(shared("threads.files.expanded"));
+
+/** Changes a copy of the layout and shows it: `edit(main, panel, body)`. */
+function relayout(edit) {
+  const next = JSON.parse(JSON.stringify(layout()));
+  const main = find(next, "main"), panel = find(next, "panel"), body = find(next, "panel-body");
+  if (!main || !panel) return;
+  edit(main, panel, body);
+  run("layout.set", { layout: next });
+}
+
+export function expandFiles() {
+  if (filesExpanded()) return;
+  const panel = find(layout(), "panel");
+  if (!panel) return;
+  setShared("threads.files.expanded", { tab: activeTab(), px: panel.size?.px ?? 420, max: panel.max ?? 960, at: Date.now() });
+  relayout((main, panel, body) => {
+    main.hidden = true;
+    panel.hidden = false; panel.size = { weight: 1 }; delete panel.max;
+    if (body) body.active = "files";
+  });
+}
+
+export function collapseFiles() {
+  const st = shared("threads.files.expanded");
+  setShared("threads.files.expanded", null);
+  relayout((main, panel) => { main.hidden = false; panel.size = { px: st?.px ?? 420 }; panel.max = st?.max ?? 960; });
+}
+
+export function toggleFiles() { if (filesExpanded()) collapseFiles(); else expandFiles(); }
+
+/** From threads-header, every 300 ms: undo an expansion that no longer fits what shows. */
+export function guardFiles() {
+  const st = shared("threads.files.expanded"), l = layout();
+  const main = find(l, "main"), panel = find(l, "panel"), body = find(l, "panel-body");
+  if (!main || !panel) return;
+  if (st) {
+    // The layout catches up with expandFiles' commands a moment later.
+    if (Date.now() - st.at < 1000) return;
+    if (panel.hidden || body?.active !== "files" || activeTab() !== st.tab) collapseFiles();
+  } else if (main.hidden || panel.size?.weight) {
+    // Left expanded without its state (a restart): put the terminals back.
+    collapseFiles();
+  }
+}
+
 /** Open a file in VS Code at a line. */
 export function openInEditor(path, line = null, on = null) {
   const target = line ? `${path}:${line}` : path;

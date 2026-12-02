@@ -5,7 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking } from "herdr";
 import { threads, currentThread, icon, badge, elapsed, find, ICON } from "./model.js";
-import { showPanel } from "./actions.js";
+import { showPanel, toggleFiles, guardFiles } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
 
@@ -14,11 +14,15 @@ export default class Header extends View {
     this.title = null;
     if (checking()) return;
     // Keys (keys.json "layout:threads"): threads-header.mentions / files show that side-panel tab,
+    // threads-header.expand expands or collapses the Files tab;
     // or hide the panel when it already shows. Here, not in the panel's strip: the strip isn't
     // loaded while the panel is hidden, so its commands don't exist then.
+    // The Files tab expanded over the thread goes back when the thread, panel or tab changes.
+    cx.timer.every(300, () => guardFiles());
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        if (c === "expand") { toggleFiles(); continue; }
         if (c !== "mentions" && c !== "files") continue;
         const panel = find(layout(), "panel"), body = find(layout(), "panel-body");
         if (panel && !panel.hidden && body?.active === c) run("layout.hide", { id: "panel" });

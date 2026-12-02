@@ -74,6 +74,13 @@ Right of that:
     header has ‹ back to the tree (the file stays open). × at the header's end (or Esc in the
     preview) closes the file: the tree takes the whole tab, its accent bar goes, and the tab
     doesn't show the file again when it next loads; the recent files stay. No × while editing.
+    Expand (the four-corner button left of ×, after a divider; F11 anywhere in threads) gives the
+    Files tab the whole work area: `main` hidden (its terminals keep running), the panel at weight
+    1 with its max lifted, tree 290 px beside the file — room for Markdown's Split. The header and
+    the thread list stay. The button turns inward and `raised`; F11, the button, or Esc (anywhere
+    in the tab, not while editing or searching) puts the panel back at its width. × also
+    collapses. threads-header collapses it when the thread, the panel or its tab changes, and
+    after a restart that left `main` hidden (shared `threads.files.expanded`, actions.js).
     The tree's folder is where the thread works: its lead agent's folder, else its first pane's,
     else its space's. A 44 px row: search field (fuzzy over every file, Git's list when it's a
     repository), refresh (spins while reading), ⋯ (show hidden items, collapse all). A 28 px line:
@@ -181,7 +188,7 @@ VS Code, Close thread (asks again).
 - `themes/threads.json`: the dark theme and its panel colors.
 - `keys.json` (`layout:threads`): Ctrl+Shift+T New thread, Ctrl+Shift+G Go to, Ctrl+Shift+M
   Mentions (`threads-header.mentions`), Ctrl+Shift+D details card, Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down threads,
-  Ctrl+Shift+[ / ] panel tabs.
+  Ctrl+Shift+[ / ] panel tabs, F11 expand Files (`threads-header.expand`).
 - Mods: `threads-sidebar` (list, rail, brand; owns the icons in `icons/`, lucide, ISC),
   `threads-header`, `threads-details`, `threads-panel` (strip and watch bar),
   `threads-agents`, `threads-new`, `threads-menu`, `threads-pane` (clone of `pane`),

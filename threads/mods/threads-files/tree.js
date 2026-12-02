@@ -556,8 +556,9 @@ export class Tree {
         : el.child(div().flex_none().w(12).text_size(11).font_semibold().text_right().text_color(markColor(mark, t)).child(MARK_LABEL[mark])));
   }
 
-  /** The search row (44 px, like the other panel tabs), with refresh and the ⋯ view menu. */
-  header(t) {
+  /** The search row (44 px, like the other panel tabs), with refresh and the ⋯ view menu;
+   *  `extra`: an element at its end (collapse, while the tab is expanded). */
+  header(t, extra) {
     const ctx = this.ctx;
     const loading = Boolean([...this.dirs.values()].some(d => d.loading) || this.gitBusy || (this.spinUntil && Date.now() < this.spinUntil));
     return h_flex().flex_none().h(44).px(10).gap(4).items_center().border_b(1).border_color(t.border)
@@ -568,7 +569,8 @@ export class Tree {
       .child(h_flex().id("tf-refresh").size(26).flex_none().items_center().justify_center().rounded(5).cursor_pointer().hover(s => s.bg(t.hover)).tooltip("Refresh (F5)")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.refresh(cx))
         .child(loading ? svg(icon("spinner")).size(14).text_color(t.muted).spin(800) : svg(icon("refresh")).size(14).text_color(t.muted)))
-      .when(Boolean(ctx), el => el.child(iconButton("tf-more", "ellipsis", "More", () => this.viewMenu(), t, false, 26)));
+      .when(Boolean(ctx), el => el.child(iconButton("tf-more", "ellipsis", "More", () => this.viewMenu(), t, false, 26)))
+      .when(Boolean(extra), el => el.child(extra));
   }
 
   /** The project folder and branch: a 28 px line over the tree. */
@@ -589,7 +591,7 @@ export class Tree {
         .when(Boolean(g.behind), el => el.child(div().text_color(t.ansi4).child(`↓${g.behind}`)))));
   }
 
-  render(_cx, t) {
+  render(_cx, t, extra) {
     const rows = this.rows();
     if (this.pendingScroll) {
       const i = rows.findIndex(r => r.path === this.pendingScroll);
@@ -598,7 +600,7 @@ export class Tree {
     }
     this.focusedList = this.handle.is_focused();
     return v_flex().id("tf-tree-col").size_full().min_h(0).overflow_hidden()
-      .child(this.header(t))
+      .child(this.header(t, extra))
       .when(Boolean(this.ctx), el => el.child(this.rootLine(t)))
       .child(div().relative().flex_1().min_h(0).px(4)
         // A row's click doesn't carry its keys: the press, which reaches here first, says whether

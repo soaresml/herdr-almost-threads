@@ -27,7 +27,8 @@ type into, start with any flags, and share with the agent.
   and the file you pick, or the one you Ctrl+clicked, in a preview next to it: code with syntax
   colors at its line, Markdown rendered (or split with its source), images with zoom, and for
   zip, PDF and other binaries a card with Open with its app. Edit and save in place. Nothing
-  opens in a tab of its own: a tab is a thread.
+  opens in a tab of its own: a tab is a thread. Need room? Expand (F11) lets Files take the whole
+  work area while the thread's terminals keep running; F11 or Esc puts them back.
 - **Add project.** Pick a folder in the New thread dialog (search, or paste a path) and its first
   thread starts there.
 - **Go to** (`Ctrl+Shift+G`): one box for every thread, agent, terminal and mentioned file.
@@ -54,6 +55,7 @@ missing, without touching the rest). It needs nothing else installed.
 | `Ctrl+Shift+G` | Go to a thread, agent or file |
 | `Ctrl+Shift+M` | Mentions (files, agents, links the agents printed) |
 | `Ctrl+click` a path | Open it in the Files tab at its line |
+| `F11` | Expand the Files tab over the thread, or back |
 | `Ctrl+Shift+Up` / `Down` | Previous / next thread in the list |
 | `Ctrl+Shift+D` | Thread details card |
 | `Ctrl+Shift+J` | Side panel |

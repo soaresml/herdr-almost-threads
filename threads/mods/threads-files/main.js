@@ -3,6 +3,9 @@
 // in a preview beside it. A wide panel (680 px and up) shows both side by side, as T3 Code's
 // file panel does; a narrow one shows one at a time, with ‹ back to the tree. Nothing opens in a
 // tab of its own: in threads a tab is a thread.
+// Expand (the button beside ×, or F11) gives the tab the whole work area to read or edit a file
+// — Markdown's Split above all — with the thread's terminals hidden (still running); F11, Esc or
+// the button again puts them back (actions.js expandFiles / collapseFiles).
 // The same mod is the tree's right-click menu and its dialogs (props().role).
 // Shared state: "threads.file" = { path, line, endLine, on, from, at } (what to show; actions.js
 // openFile sets it), "threads.file.recent", "threads.folder" = { path, at } (a folder to reveal).
@@ -13,10 +16,10 @@ import { Tree } from "./tree.js";
 import { Viewer } from "./viewer.js";
 import { Menu, Dialog } from "./menu.js";
 import { icon, find } from "./model.js";
-import { showPanel, openFile } from "./actions.js";
+import { showPanel, openFile, filesExpanded, toggleFiles, collapseFiles } from "./actions.js";
 
 const ROLES = { menu: Menu, dialog: Dialog };
-const WIDE = 680, TREE_WIDTH = 250;
+const WIDE = 680, TREE_WIDTH = 250, TREE_WIDTH_EXPANDED = 290;
 
 export default class Files extends View {
   init(_props, cx) {
@@ -43,6 +46,7 @@ export default class Files extends View {
         const d = shared("threads.folder");
         if (d && d.at !== this.seenFolder) { this.seenFolder = d.at; this.view = "tree"; this.tree.revealFolder(d.path, cx); }
         if (this.viewer.poll()) cx.notify();
+        if (filesExpanded() !== this.expanded) { this.expanded = filesExpanded(); cx.notify(); }
         await cx.sleep(window()?.visible === false ? 2000 : 250);
       }
     });
@@ -61,6 +65,8 @@ export default class Files extends View {
   /** The ×, or Esc in the preview: close the file (not while editing). The tree takes the tab. */
   closeFile(cx) {
     if (this.viewer.pv.editing) return;
+    // Done reading: the thread comes back too.
+    if (filesExpanded()) collapseFiles();
     this.viewer.clear();
     this.tree.reveal(null, null, cx);
     // So the tab doesn't show it again when it loads next (the panel was hidden meanwhile).
@@ -70,7 +76,24 @@ export default class Files extends View {
     cx.notify();
   }
 
-  wide() { return (find(layout(), "panel")?.size?.px ?? 420) >= WIDE; }
+  wide() { return filesExpanded() || (find(layout(), "panel")?.size?.px ?? 420) >= WIDE; }
+
+  /** Expand over the thread, or back beside it. */
+  expandButton(t, id) {
+    const on = filesExpanded();
+    return h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(5).cursor_pointer()
+      .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.raised))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(on ? "Back beside the thread (F11 or Esc)" : "Expand over the thread (F11)")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => toggleFiles())
+      .child(icon(on ? "fullscreen-off" : "fullscreen-on", 13));
+  }
+
+  /** Keys both columns share: Esc collapses first (F11 is keys.json's, anywhere in threads). */
+  sharedKey(e, cx) {
+    if (e.keystroke === "escape" && filesExpanded() && !this.viewer.pv.editing && !this.tree.query) { collapseFiles(); cx.stop_propagation(); return true; }
+    return false;
+  }
 
   async close() { this.role?.close?.(); this.tree?.close(); this.viewer?.close(); }
 
@@ -90,16 +113,18 @@ export default class Files extends View {
       .track_focus(this.viewHandle)
       .on_key_down((e, cx) => {
         if (pv.key(e, cx)) cx.stop_propagation();
+        else if (this.sharedKey(e, cx)) return;
         else if (e.keystroke === "escape" && !pv.editing && this.viewer.req) { this.closeFile(cx); cx.stop_propagation(); }
       })
       .on_mouse_down("left", () => this.viewHandle.focus())
-      .child(this.viewer.req && pv.path ? this.viewer.render(t, back, (_e, cx) => this.closeFile(cx)) : this.empty(t));
+      .child(this.viewer.req && pv.path ? this.viewer.render(t, back, (_e, cx) => this.closeFile(cx), this.expandButton(t, "tf-expand")) : this.empty(t));
   }
 
   treeColumn(t, cx, width) {
     return v_flex().id("tf-tree-wrap").when(width, (el) => el.w(width).flex_none().border_r(1).border_color(t.border)).when(!width, (el) => el.flex_1()).min_w(0).h_full()
-      .track_focus(this.handle).on_key_down((e, cx) => this.tree.key(e, cx))
-      .child(this.tree.render(cx, t));
+      .track_focus(this.handle).on_key_down((e, cx) => { if (!this.sharedKey(e, cx)) this.tree.key(e, cx); })
+      // Expanded with no file open: the way back sits on the tree's own row.
+      .child(this.tree.render(cx, t, filesExpanded() && !width ? this.expandButton(t, "tf-expand-tree") : null));
   }
 
   render(cx) {
@@ -110,7 +135,7 @@ export default class Files extends View {
     const root = h_flex().id("tf").size_full().min_h(0).items_start().bg(t.canvas).text_color(t.foreground).text_size(13);
     const open = Boolean(this.viewer.req && this.viewer.pv.path);
     // Wide: tree and file side by side; with no file open the tree takes the whole tab.
-    if (this.wide() && open) return root.child(this.treeColumn(t, cx, TREE_WIDTH)).child(this.previewColumn(t, null));
+    if (this.wide() && open) return root.child(this.treeColumn(t, cx, filesExpanded() ? TREE_WIDTH_EXPANDED : TREE_WIDTH)).child(this.previewColumn(t, null));
     if (this.view === "file" && open) return root.child(this.previewColumn(t, (_e, cx) => { this.view = "tree"; this.handle.focus(); cx.notify(); }));
     return root.child(this.treeColumn(t, cx, null));
   }

@@ -8,6 +8,7 @@
     "ctrl-shift-]": "threads-panel.next",
     "ctrl-shift-[": "threads-panel.prev",
     "ctrl-shift-g": "mod.open:threads-goto",
-    "ctrl-shift-m": "threads-header.mentions"
+    "ctrl-shift-m": "threads-header.mentions",
+    "f11": "threads-header.expand"
   }
 }
