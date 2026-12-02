@@ -1,7 +1,8 @@
 // The side panel's Agents tab: the thread's agents as a tree (the lead, then what each one started
 // with `hc run`), each a card with its status and the last thing it printed. Actions on each card:
 // watch it live in a panel tab, peek, give it a pane in the thread, focus it, stop it (asks twice;
-// stopped, it is removed too). One that ended by itself stays, dimmed, with how it ended; the eye
+// stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
+// or finished) stays, dimmed, with how it ended; the eye
 // shows its last lines in the card; × removes it (hc rm), "Clear ended" all of them. terminals()
 // lists only live terminals, so the ended ones come from hc ls --all, read with the last lines.
 // The bottom button delegates a new task to a sub-agent of the lead (threads-new).
@@ -52,14 +53,16 @@ export default class Agents extends View {
     return window()?.visible !== false && panel && !panel.hidden && (body?.active ?? "agents") === "agents";
   }
 
-  /** Ended terminals whose parents lead to this tab's agents (hc keeps them until hc rm). */
-  endedRows(th) {
+  /** Ended terminals whose parents lead to this tab's agents (hc keeps them until hc rm), only
+   *  the ones that ended by themselves (Exited N, Done): their result is worth a look. Stopped
+   *  ones (killed: Stop, exit, closed elsewhere) were ended on purpose: poll removes them. */
+  endedRows(th, killed = false) {
     if (!th || !this.all) return [];
     const byAddr = new Map(this.all.map((k) => [k.address, k]));
     const inTab = new Set([...th.agents.map((a) => a.address), ...th.subs.map((s) => s.address)]);
     const out = [];
     for (const k of this.all) {
-      if (k.state === "live" || !k.parent) continue;
+      if (k.state === "live" || !k.parent || (k.reason === "killed") !== killed) continue;
       let p = k.parent; const seen = new Set();
       while (p && !inTab.has(p) && !seen.has(p)) { seen.add(p); p = byAddr.get(p)?.parent; }
       if (!p || !inTab.has(p)) continue;
@@ -82,6 +85,12 @@ export default class Agents extends View {
         const ls = await hc(["ls", "--all", "--json"]);
         if (ls.code === 0) this.all = JSON.parse(ls.stdout).terminals ?? [];
       } catch {}
+      // Stopped ones under this tab: their records go (also a Stop whose own hc rm came too soon).
+      const gone = this.endedRows(th, true).map((r) => r.address);
+      if (gone.length) {
+        await Promise.all(gone.map((a) => hc(["rm", a]).catch(() => {})));
+        this.all = this.all.filter((k) => !gone.includes(k.address));
+      }
       await Promise.all(due.map(async (r) => {
         try {
           const out = await hc(["read", r.address]);

@@ -67,7 +67,9 @@ Right of that:
     open as a pane, peek, focus, stop ("Stop this agent" / "Stop this terminal"; the first click
     turns it into "Stop?" for 3 s, the second ends it and removes its record). A terminal shows
     `terminal` and its command in the footer. One that ended by itself (from `hc ls --all`:
-    `terminals()` lists only live ones) stays dimmed with Exited N (`blocked`), Done or Stopped;
+    `terminals()` lists only live ones) stays dimmed with Exited N (`blocked`) or Done; stopped
+    ones (killed: Stop, `exit`, closed elsewhere) were ended on purpose, so they never show and
+    their records are removed;
     its eye shows its last 14 lines in the card, × removes it (`hc rm`), and "Clear ended (n)" at
     the top removes them all. A New sub-agent button at the bottom. The watch bar's × is "Back
     to Agents (it keeps running)": closing the shown one goes to the next watched one still
