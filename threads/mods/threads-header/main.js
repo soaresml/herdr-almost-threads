@@ -39,9 +39,12 @@ export default class Header extends View {
       .on_mouse_down("left", stop).on_click(action).child(icon(name, 16));
   }
 
+  // The system's own window buttons, drawn here since the layout hides the title bar: square, the
+  // bar's full height and flush to the right edge as on Windows, so the mouse thrown into the top
+  // right corner lands on Close; Close turns Windows 11's red.
   winButton(t, id, name, action, danger) {
-    return div().id(id).w(40).h(30).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted)
-      .hover((s) => (danger ? s.bg("#e81123").text_color("#ffffff") : s.bg(t.hover).text_color(t.foreground)))
+    return div().id(id).w(46).h_full().flex_none().flex().items_center().justify_center().text_color(t.muted)
+      .hover((s) => (danger ? s.bg("#c42b1c").text_color("#ffffff") : s.bg(t.hover).text_color(t.foreground)))
       .on_mouse_down("left", stop).on_click(action).child(svg(ICON(name)).size(16));
   }
 
@@ -57,7 +60,7 @@ export default class Header extends View {
     if (title !== this.title) { this.title = title; setWindowTitle(title); }
     const subs = th?.subs.filter((k) => k.agent) ?? [];
     const working = subs.filter((k) => k.status === "working").length;
-    return h_flex().size_full().pl(sidebarHidden && w?.platform === "macos" ? 84 : 18).pr(10).gap(10).items_center().bg(t.canvas)
+    return h_flex().size_full().pl(sidebarHidden && w?.platform === "macos" ? 84 : 18).pr(w?.buttons ? 0 : 10).gap(10).items_center().bg(t.canvas)
       .when(Boolean(sidebarHidden), (el) => el.child(this.toggle(t, "show-sidebar", "panel-left", "Show sidebar", false, () => run("layout.show", { id: "sidebar" }))))
       .when(Boolean(th), (el) => el
         .child(h_flex().flex_none().gap(8).items_center()
@@ -82,11 +85,12 @@ export default class Header extends View {
       .when(!th, (el) => el.child(div().text_size(14).text_color(t.dim).child("No tab")))
       .child(div().flex_1())
       .child(h_flex().flex_none().gap(2).items_center()
-        .child(this.toggle(t, "t-details", "rows", "Tab details (Ctrl+Shift+D)", details, () => setShared("threads.details", !details)))
-        .child(this.toggle(t, "t-shell", "panel-bottom", "Shell below (Ctrl+Shift+E)", false, () => run("pane.split", { direction: "down" })))
+        // The layout's two toggles, as in T3 Code (square-menu, panel-right); a split is Herdr's own
+        // (Ctrl+Shift+E, a pane's menu).
+        .child(this.toggle(t, "t-details", "square-menu", "Tab details (Ctrl+Shift+D)", details, () => setShared("threads.details", !details)))
         .child(this.toggle(t, "t-panel", "panel-right", "Side panel (Ctrl+Shift+J)", panelOpen, () => run("layout.toggle", { id: "panel" }))))
       .when(Boolean(w?.buttons), (el) => el
-        .child(div().w(1).h(18).mx(4).flex_none().bg(t.border))
+        .child(div().w(1).h(18).ml(6).mr(4).flex_none().bg(t.border))
         .child(this.winButton(t, "w-min", "win-min", () => run("window.minimize")))
         .child(this.winButton(t, "w-max", w.maximized ? "win-restore" : "win-max", () => run("window.maximize")))
         .child(this.winButton(t, "w-close", "win-close", () => run("window.close"), true)));
