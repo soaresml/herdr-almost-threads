@@ -354,10 +354,7 @@ export default class Sidebar extends View {
   footer(t) {
     return h_flex().flex_none().h(44).px(10).gap(2).items_center().border_t(1).border_color(t.border)
       .child(this.iconButton(t, "f-settings", "settings", "Settings", () => run("app.settings")))
-      .child(this.iconButton(t, "f-changes", "git-compare", "Changes", () => { run("layout.select", { stack: "panel-body", child: "changes" }); run("layout.show", { id: "panel" }); }))
-      .child(this.iconButton(t, "f-machine", "server", "Add machine", () => run("mod.open", { name: "machine-add" })))
-      .child(div().flex_1())
-      .child(this.iconButton(t, "f-layout", "layers", "Switch layout (Ctrl+Shift+L)", () => run("layout.switch")));
+      .child(this.iconButton(t, "f-machine", "server", "Add machine", () => run("mod.open", { name: "machine-add" })));
   }
 
   render() {

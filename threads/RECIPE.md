@@ -58,7 +58,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   a second passes), with no slide that once; leaving the list puts it back. Every offset comes
   from the drag or the drop alone, so none can outlive them. Not while searching (the list is
   partial).
-- **Footer**, 44 px: Settings, Changes, Add machine, and Switch layout on the right.
+- **Footer**, 44 px: Settings and Add machine. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
 
 Right of that:
 - **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the
