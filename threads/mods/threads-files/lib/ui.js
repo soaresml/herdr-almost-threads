@@ -6,7 +6,7 @@ export const MOD = "threads-files";
 /** Requests from this mod's menus and dialogs to the Files tab. */
 export const REQUEST = "threads-files.request";
 // Icons are the layout's own (threads-sidebar/icons).
-export const icon = name => `mods/threads-sidebar/icons/${name}.svg`;
+export const icon = name => `mods/threads-files/icons/${name}.svg`;
 
 const stop = (_e, cx) => cx.stop_propagation();
 export function iconButton(id, name, tooltip, onClick, t, active = false, size = 24) {

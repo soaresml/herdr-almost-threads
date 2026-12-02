@@ -14,8 +14,37 @@ export function find(node, id) {
 
 export const isWindows = () => window()?.platform === "windows";
 
-/** Show one of the side panel's tabs. */
+// Some of these mods are also shared on their own (threads-files, threads-new), for any layout.
+// There the side panel and the peek bar don't exist: a file opens in the layout's Files block,
+// else in Files over the window, and a peek is Herdr's own.
+
+/** Whether the threads layout shows: its side panel's tab bar (threads-panel) is in the layout,
+ *  shown or not. Node ids can't tell: Herdr's own layout has a "panel" and "panel-body" too. */
+export const inThreads = () => hasMod(layout(), "threads-panel");
+const hasMod = (node, name) => node?.content?.mod === name || (node?.children ?? []).some((c) => hasMod(c, name));
+
+/** Whether a mod shows in this layout: a block of it that isn't hidden, or a stack's shown child. */
+function modShown(node, name) {
+  if (!node || node.hidden) return false;
+  if (node.content?.mod === name) return true;
+  const kids = node.type === "stack" && node.active ? (node.children ?? []).filter((c) => c.id === node.active) : node.children ?? [];
+  return kids.some((c) => modShown(c, name));
+}
+
+// Files over the window says it is open by stamping shared "threads.files.floating" every 250 ms.
+const FLOATING_STALE_MS = 2000;
+
+/** Outside threads: Files where the layout shows it, else Files over the window (once). */
+export function showFiles() {
+  if (modShown(layout(), "threads-files")) return;
+  if (Date.now() - (shared("threads.files.floating") ?? 0) < FLOATING_STALE_MS) return;
+  setShared("threads.files.floating", Date.now());
+  openOverlay({ mod: "threads-files", kind: "dialog", width: 0.86, height: 0.84 });
+}
+
+/** Show one of the side panel's tabs (threads only). */
 export function showPanel(child) {
+  if (!inThreads()) return;
   run("layout.select", { stack: "panel-body", child });
   run("layout.show", { id: "panel" });
 }
@@ -118,6 +147,7 @@ export function jumpTo(address) {
  *  (threads-peek: Open in the side panel, ×) in place of Herdr's, whose Keep would make it a pane.
  *  One at a time (the key); a click beside it or × closes it, and so does its terminal ending. */
 export function peek(address) {
+  if (!inThreads()) { run("terminal.peek", { terminal: address }); return; }
   openOverlay({
     kind: "dialog", width: 0.72, height: 0.72,
     layout: { type: "column", children: [
@@ -137,7 +167,7 @@ export function openFile(path, line = null, on = null, from = null) {
   setShared("threads.file", { path, line: line ?? null, on: on ?? null, from: from ?? null, at: Date.now() });
   const recent = (shared("threads.file.recent") ?? []).filter((f) => !(f.path === path && (f.on ?? null) === (on ?? null)));
   setShared("threads.file.recent", [{ path, on: on ?? null, line: line ?? null }, ...recent].slice(0, 12));
-  showPanel("files");
+  if (inThreads()) showPanel("files"); else showFiles();
 }
 
 // ---- The Files tab over the whole work area ------------------------------------------

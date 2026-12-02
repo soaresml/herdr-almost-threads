@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Files",
+  "focusable": true,
+  "overlay": { "kind": "dialog", "width": 0.86, "height": 0.84 },
+  "palette": [
+    { "title": "Files", "command": "mod.open", "args": { "name": "threads-files" }, "words": "browse preview open file tree" }
+  ],
+  "link_handlers": [
+    { "kind": "file", "pattern": "." }
+  ]
+}

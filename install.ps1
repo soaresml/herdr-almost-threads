@@ -1,6 +1,8 @@
 # Installs the threads layout into Herdr App (~/.config/herdr-app, or $env:HERDR_APP_HOME).
 #   .\install.ps1          sync the shared model into each mod, then copy everything
-#   .\install.ps1 -Sync    only sync threads/shared/*.js into the mods (for committing)
+#   .\install.ps1 -Sync    only sync (for committing): threads/shared/*.js into the mods, the icons
+#                          into the mods also shared on their own, and those mods into their
+#                          folders at the repo's top (threads-files/, threads-new/)
 param([switch]$Sync)
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot 'threads'
@@ -10,7 +12,20 @@ $home_ = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { Join-Path $HOME
 $users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu', 'threads-files', 'threads-mentions', 'threads-goto', 'threads-peek'
 $shared = Get-ChildItem (Join-Path $repo 'shared') -Filter *.js
 foreach ($m in $users) { foreach ($f in $shared) { Copy-Item -Force $f.FullName (Join-Path $repo "mods\$m\$($f.Name)") } }
-if ($Sync) { Write-Host 'Synced' $shared.Count 'shared files into' $users.Count 'mods.'; return }
+
+# Mods also shared on their own, for any layout: each carries a copy of threads-sidebar's icons
+# (the source), and the repo's top folder of the same name holds a copy of the mod.
+$solo = 'threads-files', 'threads-new'
+foreach ($m in $solo) {
+  $icons = Join-Path $repo "mods\$m\icons"
+  if (Test-Path $icons) { Remove-Item -Recurse -Force $icons }
+  Copy-Item -Recurse (Join-Path $repo 'mods\threads-sidebar\icons') $icons
+  $out = Join-Path $PSScriptRoot "$m\mods\$m"
+  if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+  New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+  Copy-Item -Recurse (Join-Path $repo "mods\$m") $out
+}
+if ($Sync) { Write-Host 'Synced' $shared.Count 'shared files into' $users.Count 'mods, and' $solo.Count 'mods into their own folders.'; return }
 
 if (-not (Test-Path $home_)) { throw "Herdr App home not found: $home_ (start Herdr once first)" }
 foreach ($d in 'mods', 'layouts', 'themes') { New-Item -ItemType Directory -Force (Join-Path $home_ $d) | Out-Null }

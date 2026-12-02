@@ -5,7 +5,11 @@
 import { svg, image, div } from "gpui-kit";
 import { spaces, panes, agents, terminals, shared, home } from "herdr";
 
-export const ICON = (name) => `mods/threads-sidebar/icons/${name}.svg`;
+// Icons: threads-sidebar's icons/ folder. A mod also shared on its own (threads-files,
+// threads-new) carries a copy and reads its own (iconsFrom), so it works without the layout.
+let iconMod = "threads-sidebar";
+export const iconsFrom = (mod) => { iconMod = mod; };
+export const ICON = (name) => `mods/${iconMod}/icons/${name}.svg`;
 export const icon = (name, size, color) => {
   const el = svg(ICON(name)).size(size).flex_none();
   return color ? el.text_color(color) : el;

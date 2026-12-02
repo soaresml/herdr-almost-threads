@@ -14,10 +14,13 @@
 // keeps you here.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared, home, readTextFile } from "herdr";
-import { threads, currentThread, icon, programIcon, badge, watch } from "./model.js";
-import { isWindows, peekSoon } from "./actions.js";
+import { run, theme, props, closeOverlay, openOverlay, spaces, terminals, knownAgents, hc, notify, checking, shared, setShared, home, readTextFile } from "herdr";
+import { threads, currentThread, icon, programIcon, badge, watch, iconsFrom } from "./model.js";
+import { isWindows, peekSoon, peek, inThreads } from "./actions.js";
 import { norm, listDirs, folderIndex, searchFolders } from "./folders.js";
+
+// Its own copy of the icons: it is also shared on its own, for any layout (see RECIPE).
+iconsFrom("threads-new");
 
 // Claude's extra settings as a file beside this mod, not inline JSON: a new tab starts its program
 // inside the shell, and Windows PowerShell drops the quotes inside JSON it hands to a program
@@ -367,11 +370,15 @@ export default class NewThread extends View {
       let address = null;
       try { address = JSON.parse(r.stdout).address ?? JSON.parse(r.stdout).terminal; } catch {}
       address ??= (r.stdout.match(/\b(?:[\w-]+\/)?t[0-9a-z]+\b/) ?? [])[0];
-      this.close();
       // Waiting for you (a terminal, or an agent with no task): peeked at, ready to type into.
       // With a task it works on its own: listed in the details card and the Agents tab.
       const waits = term || !task;
-      if (address && waits) peekSoon(address);
+      // Outside threads no header is there to peek once Herdr lists it: wait for it here (closing
+      // the dialog would stop this), then Herdr's own peek.
+      const solo = address && waits && !inThreads();
+      for (let i = 0; solo && i < 40 && !terminals().some((k) => k.address === address && k.state === "live"); i++) await cx.sleep(100);
+      this.close();
+      if (address && waits) { if (solo) peek(address); else peekSoon(address); }
       notify({ title: term ? "Terminal started" : "Sub-agent started", body: waits ? `${name} under ${lead.address}` : `${name} is working under ${lead.address}`, level: "success", timeout: 3000 });
     });
   }

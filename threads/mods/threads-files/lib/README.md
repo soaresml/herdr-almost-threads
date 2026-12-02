@@ -14,7 +14,8 @@ Changed in this folder, and nothing else (keep it that way, so an update is a pl
 these):
 
 - `ui.js`: `MOD` and `REQUEST` name this mod (`threads-files`); no glass or rim (huntaway's
-  wallpaper look); `icon()` reads `mods/threads-sidebar/icons/`; icon buttons round 5 px.
+  wallpaper look); `icon()` reads this mod's own `icons/` (a copy of
+  threads-sidebar's that `install.ps1 -Sync` keeps, so the mod also works without the layout); icon buttons round 5 px.
 - `preview.js`: Markdown renders in a reading column (at most 760 px, centered, 14 px text);
   the Files tab draws its own Preview / Split / Code switch and image zoom bar (`../viewer.js`),
   so `modes()` and `zoomControls()` go unused.

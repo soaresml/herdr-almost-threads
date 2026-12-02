@@ -14,7 +14,7 @@ import { listFolders, fileTimes, fileIndex, rank, gitTop, gitStatus, gitLines, o
 import { menuHeight } from "./menu.js";
 import { MOD, REQUEST, icon, iconButton, fileLook, markColor, MARK_LABEL } from "./lib/ui.js";
 import { currentThread, threads, find } from "./model.js";
-import { insertText, mentionText } from "./actions.js";
+import { insertText, mentionText, inThreads } from "./actions.js";
 
 const ROW = 26, INDENT = 14;
 const NOISE = new Set([".git", ".DS_Store", "Thumbs.db", "desktop.ini"]);
@@ -38,6 +38,8 @@ export function write(name, value) { try { localStorage.setItem(name, JSON.strin
 
 /** Whether the Files tab shows: the panel open and its stack on "files". */
 export function filesShown() {
+  // Elsewhere (shared on its own) it is a block or a window: loaded means shown.
+  if (!inThreads()) return true;
   const l = layout(), panel = find(l, "panel"), body = find(l, "panel-body");
   return Boolean(panel && !panel.hidden && body?.active === "files");
 }
