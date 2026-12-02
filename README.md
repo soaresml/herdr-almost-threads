@@ -108,7 +108,4 @@ affiliated with T3 Code or ping.gg.
 ## License
 
 [Apache License 2.0](LICENSE). Two mods (`threads-pane`, `threads-changes`) started from mods
-shipped with Herdr App, under the same license. The Files tab and the folder search started from
-[herdr-huntaway](https://github.com/Hon-Lu/herdr-huntaway)'s huntaway-files and huntaway-newspace
-(Apache 2.0; `threads/mods/threads-files/lib`, `threads/mods/threads-new/folders.js`).
-Icons are [Lucide](https://lucide.dev) (ISC).
+shipped with Herdr App, under the same license. Icons are [Lucide](https://lucide.dev) (ISC).
