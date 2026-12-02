@@ -77,7 +77,7 @@ export default class NewThread extends View {
     setShared("threads.new.last", { agent: this.agent, codeMode: this.codeMode, notifyLead: this.notifyLead, args: this.args.value() });
     if (this.mode === "delegate") return this.delegate(task, argv, cx);
     if (this.space === "new") {
-      if (!this.newFolder) { this.error = "Pick the project's folder."; cx.notify(); return; }
+      if (!this.newFolder) { this.error = "Pick the space's folder."; cx.notify(); return; }
       // A new project: a space in that folder, this thread its first tab; more agents beside it.
       const folder = this.native(this.newFolder);
       run("space.new", { folder, argv, ...(task ? { task } : {}), focus: true });
@@ -203,13 +203,13 @@ export default class NewThread extends View {
     const status = this.looksLikePath(q)
       ? (this.typed === false ? "No such folder" : this.typed === null ? "Looking…" : "")
       : q ? (rows.length ? (this.index?.done ? "" : "Still looking…") : this.index?.done ? "No folder matches" : "Looking…")
-      : this.near === null || (!this.near.length && this.projectFolders().length) ? "" : rows.length ? "Beside your projects" : "Type a folder's name, or paste its path";
+      : this.near === null || (!this.near.length && this.projectFolders().length) ? "" : rows.length ? "Beside your spaces" : "Type a folder's name, or paste its path";
     return v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(div().id("add-back").size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Back (Esc)").on_click((_e, cx) => { this.adding = false; this.task.focus(); cx.notify(); })
           .child(icon("chevron-left", 14)))
-        .child(this.label(t, "ADD PROJECT")).child(div().flex_1())
+        .child(this.label(t, "ADD SPACE")).child(div().flex_1())
         .child(div().text_size(11.5).text_color(t.dim).child(status)))
       .child(h_flex().h(34).px(10).gap(8).items_center().rounded(7).border_1().border_color(t.accent).bg(t.surface)
         .child(icon("search", 14, t.dim))
@@ -229,7 +229,7 @@ export default class NewThread extends View {
   delegate(task, argv, cx) {
     const th = currentThread();
     const lead = th?.lead;
-    if (!lead) { this.error = "This thread has no agent to delegate from."; cx.notify(); return; }
+    if (!lead) { this.error = "This tab has no main agent to start a sub-agent under."; cx.notify(); return; }
     if (!task) { this.error = "Write the task for the sub-agent."; cx.notify(); return; }
     const name = slug(this.name.value()) || `${slug(this.agent) || "agent"}-${slug(task.split(/\s+/).slice(0, 3).join(" ")) || Date.now().toString(36).slice(-4)}`.slice(0, 32);
     const on = th.space.machine;
@@ -251,7 +251,7 @@ export default class NewThread extends View {
       address ??= (r.stdout.match(/\b(?:[\w-]+\/)?t[0-9a-z]+\b/) ?? [])[0];
       this.close();
       if (address) watch(address);
-      notify({ title: "Delegated", body: `${name} is working under ${lead.address}`, level: "success", timeout: 3000 });
+      notify({ title: "Sub-agent started", body: `${name} is working under ${lead.address}`, level: "success", timeout: 3000 });
     });
   }
 
@@ -290,15 +290,15 @@ export default class NewThread extends View {
         else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) this.start(Boolean(e.modifiers?.shift), cx);
       })
       .child(h_flex().h(48).px(16).gap(4).items_center().border_b(1).border_color(t.border)
-        .child(this.chip(t, "m-thread", !delegate, h_flex().gap(6).items_center().child(icon("square-pen", 13)).child("New thread"), (_e, cx) => { this.mode = "thread"; this.error = null; cx.notify(); }))
-        .child(this.chip(t, "m-delegate", delegate, h_flex().gap(6).items_center().child(icon("split", 13)).child("Delegate"), (_e, cx) => { this.mode = "delegate"; this.error = null; cx.notify(); })
+        .child(this.chip(t, "m-thread", !delegate, h_flex().gap(6).items_center().child(icon("square-pen", 13)).child("New tab"), (_e, cx) => { this.mode = "thread"; this.error = null; cx.notify(); }))
+        .child(this.chip(t, "m-delegate", delegate, h_flex().gap(6).items_center().child(icon("split", 13)).child("New sub-agent"), (_e, cx) => { this.mode = "delegate"; this.error = null; cx.notify(); })
           .when(!th?.lead, (el) => el.opacity(0.5)))
         .child(div().flex_1())
         .child(div().id("x").size(26).flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => this.close()).child(icon("x", 14))))
       .when(this.adding && !delegate, (el) => el.child(this.picker(t)))
       .when(!this.adding || delegate, (el) => el.child(v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
-        .when(!delegate, (el) => el.child(this.label(t, "PROJECT")).child(h_flex().gap(6).flex_wrap()
+        .when(!delegate, (el) => el.child(this.label(t, "SPACE")).child(h_flex().gap(6).flex_wrap()
           .children(spaces().slice(0, 8).map((s) => this.chip(t, `sp-${s.id}`, s.id === this.space, h_flex().gap(7).items_center().child(badge(s, 15)).child(div().max_w(120).truncate().child(s.name)),
             (_e, cx) => { this.space = s.id; cx.notify(); })))
           // The folder picked under Add project: a project made when this starts.
@@ -306,8 +306,8 @@ export default class NewThread extends View {
             h_flex().gap(7).items_center().child(icon("folder", 14, t.accent)).child(div().max_w(140).truncate().child(this.newFolder.slice(this.newFolder.lastIndexOf("/") + 1)))
               .child(div().text_size(11).text_color(t.dim).child("new")),
             (_e, cx) => { this.space = "new"; this.worktree = false; cx.notify(); }).tooltip(this.shown(this.newFolder))))
-          .child(this.chip(t, "sp-add", false, h_flex().gap(6).items_center().child(icon("folder-plus", 13)).child("Add project"), (_e, cx) => this.addProject(cx))
-            .border_color(t.border).bg(t.canvas).tooltip("Start a thread in another folder: it becomes a project"))))
+          .child(this.chip(t, "sp-add", false, h_flex().gap(6).items_center().child(icon("folder-plus", 13)).child("Add space"), (_e, cx) => this.addProject(cx))
+            .border_color(t.border).bg(t.canvas).tooltip("Start a tab in another folder: it becomes a space"))))
         .when(delegate, (el) => el.child(this.label(t, "UNDER")).child(h_flex().gap(8).items_center().text_size(13).text_color(t.muted)
           .child(programIcon(th?.lead?.program, 15, t.muted) ?? div())
           .child(div().text_color(t.foreground).child(th?.title ?? "—")).child(div().text_color(t.dim).child(th?.lead?.address ?? ""))))
@@ -322,7 +322,7 @@ export default class NewThread extends View {
               else { this.agent = a.key; this.extra.clear(); }
               cx.notify();
             }).when(this.extra.has(a.key) && !delegate, (el) => el.border_color(t.accent).bg(t.accent + "1c").text_color(t.foreground))))
-          .when(!delegate && (this.agents?.length ?? 0) > 1, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(this.extra.size ? `${this.extra.size + 1} threads, same message` : "Shift+click: several at once"))))
+          .when(!delegate && (this.agents?.length ?? 0) > 1, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(this.extra.size ? `${this.extra.size + 1} tabs, same message` : "Shift+click: several at once"))))
         .child(this.label(t, delegate ? "TASK" : "FIRST MESSAGE"))
         .child(div().h(116).rounded(7).border_1().border_color(t.border).bg(t.surface).px(10).py(8)
           .child(Textarea.new(this.task).size_full().text_size(13.5).text_color(t.foreground)))
@@ -332,13 +332,13 @@ export default class NewThread extends View {
       .child(h_flex().h(56).px(16).gap(16).items_center().border_t(1).border_color(t.border)
         .when(isClaude(agent), (el) => el.child(this.toggle(t, "codemode", this.codeMode, h_flex().gap(5).items_center().child(icon("zap", 12)).child("Code Mode"),
           "Claude writes JavaScript that calls several tools at once (experimental). Not for computer use or Chrome.", (_e, cx) => { this.codeMode = !this.codeMode; cx.notify(); })))
-        .when(delegate, (el) => el.child(this.toggle(t, "notify", this.notifyLead, "Tell the lead when done", "Herdr types a note into the lead agent when this finishes", (_e, cx) => { this.notifyLead = !this.notifyLead; cx.notify(); })))
+        .when(delegate, (el) => el.child(this.toggle(t, "notify", this.notifyLead, "Tell the main agent when done", "Herdr types a note into the main agent when this finishes", (_e, cx) => { this.notifyLead = !this.notifyLead; cx.notify(); })))
         .when(!delegate && this.space !== "new", (el) => el.child(this.toggle(t, "wt", this.worktree, "New worktree", "Its own branch and checkout (Herdr's worktree dialog)", (_e, cx) => { this.worktree = !this.worktree; cx.notify(); })))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.blocked).child(this.error ?? ""))
         .child(h_flex().id("go").flex_none().h(32).px(14).gap(7).items_center().rounded(8).bg(t.solid ?? t.foreground).cursor_pointer()
           .text_size(13).font_semibold().text_color(t.solid_foreground ?? t.background).hover((s) => s.opacity(0.9))
           .tooltip(delegate ? "Ctrl+Enter" : "Ctrl+Enter · Shift+Ctrl+Enter starts it in the background")
           .on_click((_e, cx) => this.start(false, cx))
-          .child(this.busy ? "Starting…" : delegate ? "Delegate" : "Start").child(icon("arrow-up", 14))));
+          .child(this.busy ? "Starting…" : "Start").child(icon("arrow-up", 14))));
   }
 }

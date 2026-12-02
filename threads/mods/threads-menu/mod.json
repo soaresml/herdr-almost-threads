@@ -1,6 +1,6 @@
 {
   "place": "none",
-  "title": "Thread actions",
+  "title": "Tab actions",
   "overlay": { "kind": "popup", "width": 240, "height": 320 },
-  "palette": [{ "title": "Thread actions", "command": "mod.open", "args": { "name": "threads-menu" }, "words": "pin settle delegate close" }]
+  "palette": [{ "title": "Tab actions", "command": "mod.open", "args": { "name": "threads-menu" }, "words": "pin settle delegate close" }]
 }

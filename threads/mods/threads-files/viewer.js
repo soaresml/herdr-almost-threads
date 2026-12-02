@@ -124,7 +124,7 @@ export class Viewer {
       .when(!pv.editing, (el) => el
         .when(textual, (el) => el.child(this.button(t, "pv-mention", "corner-down-left", "Put this file (and the selected lines) in the agent's prompt", (_e, cx) => {
           const to = this.target();
-          if (!to) { notify({ title: "No agent in this thread", level: "info", timeout: 2500 }); return; }
+          if (!to) { notify({ title: "No agent in this tab", level: "info", timeout: 2500 }); return; }
           const s = this.selection();
           const cwd = terminals().find((k) => k.address === to)?.cwd ?? null;
           insertText(mentionText(r.path, cwd, s.line, s.endLine) + " ", to, cx);

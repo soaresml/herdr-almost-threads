@@ -320,7 +320,7 @@ export class Tree {
     const sig = `${this.version}|${this.query}|${this.results.length}|${this.searching}`;
     if (this.rowsCache?.sig === sig) return this.rowsCache.rows;
     const out = [], ctx = this.ctx;
-    if (!ctx) out.push({ key: "status:none", kind: "status", text: "No thread", depth: 0 });
+    if (!ctx) out.push({ key: "status:none", kind: "status", text: "No tab", depth: 0 });
     else if (this.query) {
       for (const rel of this.results) out.push({ key: `result:${rel}`, kind: "result", path: join(ctx.root, rel), rel, name: basename(rel), depth: 0, dir: false });
       if (!this.results.length) out.push({ key: "status:search", kind: "status", text: this.searching ? "Searching…" : "No matching files", depth: 0 });
@@ -413,7 +413,7 @@ export class Tree {
   /** Puts the path in the thread agent's prompt (relative to its folder), without Enter. */
   mention(path, cx) {
     const to = this.agent();
-    if (!to) { notify({ title: "No agent in this thread", level: "info", timeout: 2500 }); return; }
+    if (!to) { notify({ title: "No agent in this tab", level: "info", timeout: 2500 }); return; }
     const cwd = terminals().find(k => k.address === to)?.cwd ?? null;
     insertText(mentionText(path, cwd) + " ", to, cx);
   }

@@ -84,7 +84,7 @@ export default class Files extends View {
     return h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(5).cursor_pointer()
       .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(on ? "Back beside the thread (F11 or Esc)" : "Expand over the thread (F11)")
+      .tooltip(on ? "Back beside the terminals (F11 or Esc)" : "Expand over the terminals (F11)")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => toggleFiles())
       .child(icon(on ? "fullscreen-off" : "fullscreen-on", 13));
   }

@@ -23,12 +23,12 @@ export default class Menu extends View {
       lead ? [th.pinned ? "pin-off" : "pin", th.pinned ? "Unpin" : "Pin", () => run("terminal.pin", { terminal: lead.address, pinned: !th.pinned })] : null,
       [th.settled ? "archive" : "circle-check", th.settled ? "Un-settle" : "Settle", () => run(th.settled ? "tab.unsettle" : "tab.settle", { id: th.id })],
       "-",
-      lead ? ["split", "Delegate a task…", () => { openThread(th, run); dialog({ delegate: true }); }] : null,
-      ["plus", "New thread in this project…", () => dialog({ space: th.space.id })],
+      lead ? ["split", "New sub-agent…", () => { openThread(th, run); dialog({ delegate: true }); }] : null,
+      ["plus", "New tab in this space…", () => dialog({ space: th.space.id })],
       lead ? ["terminal", `Copy address ${lead.address}`, (cx) => { cx.write_to_clipboard(lead.address); notify({ title: "Copied", body: lead.address, level: "success", timeout: 2000 }); }] : null,
       th.cwd ? ["code", "Open in VS Code", () => (window()?.platform === "windows" && !th.space.machine ? exec("cmd", ["/c", "code", th.cwd]) : exec("code", [th.cwd], { on: th.space.machine ?? null }))] : null,
       "-",
-      ["x", this.confirm ? "Close: ends its terminals. Again to confirm" : "Close thread", null, true],
+      ["x", this.confirm ? "Close: ends its terminals. Again to confirm" : "Close tab", null, true],
     ].filter(Boolean);
   }
 

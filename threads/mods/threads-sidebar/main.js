@@ -161,7 +161,7 @@ export default class Sidebar extends View {
           .child(badge(sp, 16))
           .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(sp.name))
           .child(div().id(`grp-new-${id}`).size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
-            .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New thread here")
+            .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New tab here")
             .on_click((_e, cx) => { cx.stop_propagation(); newThread({ space: id }); })
             .child(icon("plus", 13))));
         if (!closed) out.push(...mine.map((th) => this.card(t, th, true)));
@@ -174,7 +174,7 @@ export default class Sidebar extends View {
       if (this.open.working) out.push(...working.map((th) => this.card(t, th, false)));
     }
     if (settled.length || !list.length) {
-      if (!list.length) out.push(div().px(12).py(16).text_size(13).text_color(t.dim).child(this.query ? "No threads match." : "No threads yet."));
+      if (!list.length) out.push(div().px(12).py(16).text_size(13).text_color(t.dim).child(this.query ? "No tabs match." : "No tabs yet."));
       out.push(this.section(t, "settled", "Settled", settled.length, this.open.settled));
       if (this.open.settled) out.push(...settled.map((th) => this.card(t, th, false)));
     }
@@ -184,7 +184,7 @@ export default class Sidebar extends View {
   rail(t, all) {
     // Folded: one badge per thread that needs a look, then the rest.
     return v_flex().size_full().bg(t.chrome).items_center().gap(4).pt(4)
-      .child(this.iconButton(t, "rail-new", "square-pen", "New thread", () => newThread()))
+      .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread()))
       .children(all.filter((th) => !th.settled).map((th) => div().id(`rail-${th.id}`).relative().size(34).flex().items_center().justify_center().rounded(8)
         .when(th.active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(`${th.space.name} · ${th.title}`)
         .on_click(() => openThread(th, run))
@@ -218,10 +218,10 @@ export default class Sidebar extends View {
           .child(Input.new(this.search).flex_1().min_w(0).h(30).text_size(13.5).text_color(t.foreground))
           .when(Boolean(this.query), (el) => el.child(div().id("search-clear").size(18).flex().items_center().justify_center().rounded(4)
             .hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.search.set_value(""); this.query = ""; cx.notify(); }).child(icon("x", 12)))))
-        .child(this.iconButton(t, "group", "list-filter", grouped ? "Show threads by recency" : "Group threads by project", () => setShared("threads.grouped", !grouped))
+        .child(this.iconButton(t, "group", "list-filter", grouped ? "Show tabs by recency" : "Group tabs by space", () => setShared("threads.grouped", !grouped))
           .when(grouped, (el) => el.text_color(t.accent)))
-        .child(this.iconButton(t, "new-space", "folder-plus", "New project: pick its folder and start its first thread", () => newThread({ add: true })))
-        .child(this.iconButton(t, "new-thread", "square-pen", "New thread (Ctrl+Shift+T)", () => newThread())))
+        .child(this.iconButton(t, "new-space", "folder-plus", "New space: pick its folder and start its first tab", () => newThread({ add: true })))
+        .child(this.iconButton(t, "new-thread", "square-pen", "New tab (Ctrl+Shift+T)", () => newThread())))
       .child(v_flex().id("thread-list").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar().children(body))
       .child(this.footer(t));
   }

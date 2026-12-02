@@ -55,8 +55,8 @@ export default class PanelTabs extends View {
       .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .child(div().flex_1())
-      .child(this.button(t, "wb-keep", "maximize", "Open in the thread as a pane", () => { run("terminal.keep", { terminal: address, place: "right" }); unwatch(address); }))
-      .child(this.button(t, "wb-peek", "external", "Peek over the thread", () => run("terminal.peek", { terminal: address })))
+      .child(this.button(t, "wb-keep", "maximize", "Open in the tab as a pane", () => { run("terminal.keep", { terminal: address, place: "right" }); unwatch(address); }))
+      .child(this.button(t, "wb-peek", "external", "Peek over the tab", () => run("terminal.peek", { terminal: address })))
       .child(this.stopping
         ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
           .on_click((_e, cx) => { this.stopping = false; run("terminal.kill", { terminal: address }); unwatch(address); notify({ title: "Stopped", body: k.name || address, level: "info", timeout: 2500 }); cx.notify(); })
@@ -102,7 +102,7 @@ export default class PanelTabs extends View {
           return this.tab(t, a, k?.name || k?.template || a, h_flex().gap(5).items_center().child(dot).child(programIcon(k?.program, 13, t.muted) ?? div()),
             active === "watch" && watching === a, () => watch(a), () => unwatch(a));
         })))
-      .child(this.button(t, "pt-delegate", "split", "Delegate a task to a sub-agent",
+      .child(this.button(t, "pt-delegate", "split", "New sub-agent of the main agent",
         () => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: { delegate: true } })))
       .child(this.button(t, "pt-close", "x", "Close panel", () => run("layout.hide", { id: "panel" })));
   }

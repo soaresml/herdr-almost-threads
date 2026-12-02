@@ -31,7 +31,7 @@ export default class GoTo extends View {
   init(_props, cx) {
     this.at = 0;
     this.query = "";
-    this.input = InputState.new({ value: "", placeholder: "Go to a thread, agent or file…" });
+    this.input = InputState.new({ value: "", placeholder: "Go to a tab, agent or file…" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value().trim().toLowerCase(); this.at = 0; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.pick(this.items()[this.at], cx));
     this.input.focus();
@@ -102,7 +102,7 @@ export default class GoTo extends View {
       title = base(x.f.path) + (x.f.line ? `:${x.f.line}` : "");
       sub = folderLabel(x.f.path.replace(/[\\/][^\\/]*$/, ""));
     }
-    const kind = x.kind === "agent" ? (x.k.program?.agent ? "Agent" : "Terminal") : x.kind === "thread" ? "Thread" : "File";
+    const kind = x.kind === "agent" ? (x.k.program?.agent ? "Agent" : "Terminal") : x.kind === "thread" ? "Tab" : "File";
     return h_flex().id(`g-${i}`).h(44).px(12).gap(10).items_center().rounded(8).cursor_pointer()
       .when(on, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))

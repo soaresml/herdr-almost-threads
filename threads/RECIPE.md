@@ -1,10 +1,11 @@
 # Threads
 
-A Herdr layout for running one piece of work with many agents: every tab is a thread, listed
-the way a control plane for coding agents lists its work. Each thread card shows its project, its
-title, its state and its branch; the thread's sub-agents get a side panel where any of them can be
+A Herdr layout for running one piece of work with many agents, modeled on T3 Code's thread list
+and side panel (hence the name): every tab is a card in one list. On screen it uses Herdr's
+words: space, tab, agent, sub-agent, and main agent (the tab's first agent). Each tab card shows its space, its
+title, its state and its branch; the tab's sub-agents get a side panel where any of them can be
 watched live, typed into, opened as a pane or stopped. What the agents print becomes clickable:
-files open at their line in a preview beside the thread, named sub-agents jump to their pane, and
+files open at their line in a preview beside the terminals, named sub-agents jump to their pane, and
 links and pull requests open. The agents stay real terminals: you can work in the same terminal
 as the agent, and start them with any flags (Claude's Code Mode too).
 
@@ -13,7 +14,7 @@ as the agent, and start them with any flags (Claude's Code Mode too).
 ## What you see
 
 Near-black window in three steps, like Herdr's graphite (theme `threads`, `paper` in light mode):
-the sidebar darkest (`chrome` #0c0c0e), the header, side panel and the space around the thread
+the sidebar darkest (`chrome` #0c0c0e), the header, side panel and the space around the tab
 one step up (`canvas` #111113), the terminals as cards one step more (`background` #18181b),
 dialogs and raised controls above that (`popover` #232326, `raised` #2a2a2e). Hover, selected,
 borders and input edges are translucent white (`#ffffff0d`, `17`, `17`, `26`), so they show on
@@ -21,55 +22,55 @@ every layer. No system title bar, 1 px `border` dividers, Geist for the interfac
 
 Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Brand row**, 52 px: sidebar toggle, "Herdr" bold and "Threads" muted. Drags the window.
-- **Search row**: a 32 px search field (filters by title, project, branch, agent, sub-agent
-  names; Enter opens the first match), then three 28 px icon buttons: group by project
-  (`list-filter`, accent while on), new project (`folder-plus`: the New thread dialog on Add
-  project), new thread (`square-pen`).
-- **Thread cards**, 8 px corners, 10×8 px padding, three lines:
-  1. a two-letter project badge (15 px tall; "harbor-api" HA, "harbor" HR; the space's color at
-     14% behind the letters in that color), the project name (12.5 px, `muted`), and on the right
+- **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent
+  names; Enter opens the first match), then three 28 px icon buttons: group by space
+  (`list-filter`, accent while on), new space (`folder-plus`: the New tab dialog on Add
+  space), new tab (`square-pen`).
+- **Tab cards**, 8 px corners, 10×8 px padding, three lines:
+  1. a two-letter space badge (15 px tall; "harbor-api" HA, "harbor" HR; the space's color at
+     14% behind the letters in that color), the space name (12.5 px, `muted`), and on the right
      the status: `Approval` with a shield (`blocked`, #f0bf5a), `Done` with a check (`done`,
      #5fd08a), `Working 4m` with a spinner (`working`, #6ea0f5), else how long ago it last
      changed (`12m`, `3h`, `dim`).
-  2. the title, 14 px medium: the tab's name if someone named it, else the lead agent's terminal
+  2. the title, 14 px medium: the tab's name if someone named it, else the main agent's terminal
      title (Claude Code sets it to the task), else the folder for a shell. Breathes (opacity
      0.55–1, 1.6 s) while working.
   3. branch with `folder-git-2`, a pin when pinned, running sub-agents (`bot` + count, `working`
      color when any work) and the agent's program icon.
-  The shown thread has the `selected` fill (#1f1f24).
+  The shown tab has the `selected` fill (#1f1f24).
 - **Sections**: Pinned (agents pinned with `terminal.pin`), the main list (Approval first, then
-  newest change), Working (threads whose agent is working, oldest start first), Settled (folded,
-  with its count). Grouped mode lists the main list under collapsible project headers with a `+`.
+  newest change), Working (tabs whose agent is working, oldest start first), Settled (folded,
+  with its count). Grouped mode lists the main list under collapsible space headers with a `+`.
 - **Footer**, 44 px: Settings, Changes, Add machine, and Switch layout on the right.
 
 Right of that:
-- **Header**, 52 px: breadcrumb `badge project / title` (click the project to rename the space,
+- **Header**, 52 px: breadcrumb `badge space / title` (click the space to rename the space,
   the title to rename the tab), the status chip (Working 2m / Needs approval / Done), a sub-agent
   chip (`2/3 working`, opens the Agents panel). On the right three 30 px toggles (details card,
   shell below, side panel) and, on Windows and Linux, the window buttons (close turns #e81123).
-- **Thread**: the tab's panes, 6×8 px in. A lone pane is unframed; split panes are 8 px-corner
+- **Tab**: the tab's panes, 6×8 px in. A lone pane is unframed; split panes are 8 px-corner
   cards with a 30 px header (program, folder, address, status), unfocused ones veiled by 0.3.
-- **Details card**, floating at the top right of the thread, 300 px: machine with an Open in VS
+- **Details card**, floating at the top right of the tab, 300 px: machine with an Open in VS
   Code button, folder (opens Files), branch with ↑↓, Changes `+71 −2` (opens Changes), the pull
   request when `gh` knows one, sub-agents (`3 sub-agents · 2 working`, opens Agents), how long it
   has worked or when it last changed, and Hide.
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
-  per watched sub-agent with its status dot and ×), Delegate and Close on the right. Under it:
-  - **Agents**: the thread's agents as a tree (each level 18 px in, a rounded `input`-colored
+  per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
+  - **Agents**: the tab's agents as a tree (each level 18 px in, a rounded `input`-colored
     elbow): program icon, name, address, status, the last line it printed, and actions: watch,
-    open as a pane, peek, focus, stop (asks "Stop?" first). A Delegate a task button at the bottom.
+    open as a pane, peek, focus, stop (asks "Stop?" first). A New sub-agent button at the bottom.
   - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
     newest first, each row 40 px with an icon, a name and a dim second line:
     Agents & terminals (live addresses like `t5s` and `hc run --name` names the agents printed:
     program icon, name, address, status; click goes to its pane, or watches it in the panel when
-    it has none; peek button), Files (name, `:42` in `working` blue, path relative to the thread,
+    it has none; peek button), Files (name, `:42` in `working` blue, path relative to the tab,
     `· from review-orders` when a sub-agent said it; click opens it in Files at the line; buttons put
-    `path:42` in the lead's prompt and open VS Code), Pull requests & issues (`PR #131`,
+    `path:42` in the main agent's prompt and open VS Code), Pull requests & issues (`PR #131`,
     `Issue #88`; `gh pr|issue view --web`), Links (host, then the URL; browser; copy).
-  - **Files** (`files`, mod `threads-files`): the thread's folder as a tree, and the file you
+  - **Files** (`files`, mod `threads-files`): the tab's folder as a tree, and the file you
     pick in a preview — one view for both, as in T3 Code's file panel; nothing opens in a tab of
-    its own (in threads a tab is a thread). From 680 px wide the tree (250 px, `border` on its
+    its own (each tab is one line of work). From 680 px wide the tree (250 px, `border` on its
     right) and the preview sit side by side; narrower, one shows at a time and the preview's
     header has ‹ back to the tree (the file stays open). × at the header's end (or Esc in the
     preview) closes the file: the tree takes the whole tab, its accent bar goes, and the tab
@@ -82,18 +83,18 @@ Right of that:
     Expand (the four-corner button left of ×, after a divider; F11 anywhere in threads) gives the
     Files tab the whole work area: `main` hidden (its terminals keep running), the panel at weight
     1 with its max lifted, tree 290 px beside the file — room for Markdown's Split. The header and
-    the thread list stay. The button turns inward and `raised`; F11, the button, or Esc (anywhere
+    the tab list stay. The button turns inward and `raised`; F11, the button, or Esc (anywhere
     in the tab, not while editing or searching) puts the panel back at its width. × also
-    collapses. threads-header collapses it when the thread, the panel or its tab changes, and
+    collapses. threads-header collapses it when the tab, the panel or its tab changes, and
     after a restart that left `main` hidden (shared `threads.files.expanded`, actions.js).
-    The tree's folder is where the thread works: its lead agent's folder, else its first pane's,
+    The tree's folder is where the tab works: its main agent's folder, else its first pane's,
     else its space's. A 44 px row: search field (fuzzy over every file, Git's list when it's a
     repository), refresh (spins while reading), ⋯ (show hidden items, collapse all). A 28 px line:
     folder name, machine, branch with ↑↓ (click opens the folder). Rows 26 px, 14 px per level:
     chevron, file-type icon in an ANSI color, name (in its Git mark's color), modified time or
     `+12 −3`, the mark (M A D R U !; a dot on folders). The file the preview shows has a 2 px
     `accent` bar and its folders open. Enter or click opens, Alt+click or Alt+Enter mentions it in
-    the thread agent's prompt, F2 renames, Delete deletes (to the Recycle Bin), Ctrl+C copies
+    the tab agent's prompt, F2 renames, Delete deletes (to the Recycle Bin), Ctrl+C copies
     the path; right-click: Open, Open with its app, New file/folder, Mention, Show in File
     Explorer, Copy (relative) path, Rename, Delete. It follows changes on disk.
     The preview: every kind of file opens here, not in another app. A 44 px header: (‹,) kind
@@ -111,34 +112,34 @@ Right of that:
     changed on disk meanwhile isn't overwritten). A local file reloads when it changes on disk.
     A 34 px strip of recent files at the bottom. Mention puts `path:12-20` (the selected lines,
     else the opened line) in the agent's prompt: the agent whose output was clicked, else the
-    thread's lead. The file display, and the tree's listing, Git and search, come from
+    tab's main agent. The file display, and the tree's listing, Git and search, come from
     huntaway-files (`threads-files/lib/`, see its README for what changed there).
   - **Changes**: the git changes panel (a clone of Herdr's `changes`).
   - **Watch**: a 38 px bar (program, name, `t5s · under t5r`, status; open as pane, peek, stop,
     close tab) over the sub-agent's live terminal.
 
-The **New thread** dialog (560×470, Ctrl+Shift+T, or the pen button): tabs New thread / Delegate;
-project chips, then Add project (`folder-plus`, dimmer): it turns the dialog into a folder
+The **New tab** dialog (560×470, Ctrl+Shift+T, or the pen button): tabs New tab / New sub-agent;
+space chips, then Add space (`folder-plus`, dimmer): it turns the dialog into a folder
 picker — a search field ("Search folders, or paste a path") over 34 px rows (folder icon, name,
-`~\Codepp`); with nothing typed, the folders beside your projects; typed words search a
-background index of folders under home and near the projects (Up/Down, Enter; Esc or ‹ goes
+`~\Codepp`); with nothing typed, the folders beside your spaces; typed words search a
+background index of folders under home and near the spaces (Up/Down, Enter; Esc or ‹ goes
 back); a pasted path that is a folder offers "Use this folder". The chosen folder becomes a chip
-marked `new` (an existing project's folder picks that project instead), and Start makes the
-project (`space.new` with the folder, the agent and the first message); worktree is off for it.
-A thread in an existing project starts in that project's folder. Agent chips from
-`knownAgents()` (Shift+click several: one thread each, same first message); the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
-branch field) or, when delegating, "Tell the lead when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
+marked `new` (an existing space's folder picks that space instead), and Start makes the
+space (`space.new` with the folder, the agent and the first message); worktree is off for it.
+A tab in an existing space starts in that space's folder. Agent chips from
+`knownAgents()` (Shift+click several: one tab each, same first message); the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
+branch field) or, for a sub-agent, "Tell the main agent when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
 keeps you where you are).
 
-**Go to** (600×460, Ctrl+Shift+G, or "Go to thread, agent or file" in the palette): a 50 px
-field, then 44 px rows: every thread (badge, title, project · branch, status), every live agent and
-terminal (program icon, name, address · thread · folder), and the files mentioned or opened
-(name:line, folder); a kind label on the right. Empty field: other threads by newest change, then
+**Go to** (600×460, Ctrl+Shift+G, or "Go to tab, agent or file" in the palette): a 50 px
+field, then 44 px rows: every tab (badge, title, space · branch, status), every live agent and
+terminal (program icon, name, address · tab · folder), and the files mentioned or opened
+(name:line, folder); a kind label on the right. Empty field: other tabs by newest change, then
 agents, then files. Typing ranks by substring, then by letters in order. Up/Down, Enter, Esc.
 
-The **thread menu** (right-click a card, or "Thread actions" in the palette): Open, Rename,
-Pin/Unpin, Settle/Un-settle, Delegate a task…, New thread in this project…, Copy address, Open in
-VS Code, Close thread (asks again).
+The **tab menu** (right-click a card, or "Tab actions" in the palette): Open, Rename,
+Pin/Unpin, Settle/Un-settle, New sub-agent…, New tab in this space…, Copy address, Open in
+VS Code, Close tab (asks again).
 
 ## How it behaves
 
@@ -149,24 +150,24 @@ VS Code, Close thread (asks again).
   `agent.next`/`prev` follow the same order (`setAgentOrder`).
 - Watching a sub-agent swaps a `watch` column (bar + terminal block) into the panel's stack with
   `layout.set`; open tabs live in shared `threads.watch`, the shown one in `threads.watching`.
-- Delegate runs `hc run --bg --keep --json --parent <lead> --name <slug> --cwd <thread folder>
+- New sub-agent runs `hc run --bg --keep --json --parent <lead> --name <slug> --cwd <tab folder>
   [--no-notify] -- <agent argv> <task>` and then watches the new terminal.
 - Code Mode adds `--settings {"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}` to `claude`.
-- The window title follows the thread: `<title> · <project>`.
+- The window title follows the thread: `<title> · <space>`.
 - Ctrl+click on a file path in any terminal (link handler `threads-files`, any file) opens it
-  in the Files tab's preview at its line, and lights it in the tree; a folder inside the thread's
+  in the Files tab's preview at its line, and lights it in the tree; a folder inside the tab's
   folder opens in the tree; other folders, paths Herdr couldn't resolve and other layouts go on
   to Herdr's opener.
   Ctrl+click on a live address peeks at it (Herdr's own).
-- Mentions reads `hc read <terminal> --lines 2000` for the thread's agents, sub-agents and shells
-  every 4 s while it shows (once per thread while the window is hidden). Claude Code redraws in
+- Mentions reads `hc read <terminal> --lines 2000` for the tab's agents, sub-agents and shells
+  every 4 s while it shows (once per tab while the window is hidden). Claude Code redraws in
   place and keeps almost no scrollback, so for a Claude agent it also reads the last 400 KB of
   its session transcript (`hc get` pid -> `~/.claude/sessions/<pid>.json` -> the `.jsonl` under
   `~/.claude/projects`): its replies, and the exact paths its Read/Edit/Write calls used. That is
   read again when the agent's state changes, or every 30 s while it works.
 - A relative path that isn't in the terminal's folder is tried against the folders the output
   itself names (absolute paths, `cd` targets, `/c/...` Git Bash paths, and their parents), then
-  the space's folder: agents often print paths relative to the project, not where they started. Paths may be relative,
+  the space's folder: agents often print paths relative to the space, not where they started. Paths may be relative,
   `~/`, absolute, with `\` or `/`, Chinese names, `:line`, `:line:col`, `:a-b` or `#L12`; a path
   counts only if that file exists (folder listings, cached 30 s). The files go to shared
   `threads.mentions` for Go to.
@@ -191,8 +192,8 @@ VS Code, Close thread (asks again).
     `files` = `threads-files`, `changes` = `threads-changes`, and the run-time `watch` column).
     Root `link_handlers: ["threads-files"]`.
 - `themes/threads.json`: the dark theme and its panel colors.
-- `keys.json` (`layout:threads`): Ctrl+Shift+T New thread, Ctrl+Shift+G Go to, Ctrl+Shift+M
-  Mentions (`threads-header.mentions`), Ctrl+Shift+D details card, Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down threads,
+- `keys.json` (`layout:threads`): Ctrl+Shift+T New tab, Ctrl+Shift+G Go to, Ctrl+Shift+M
+  Mentions (`threads-header.mentions`), Ctrl+Shift+D details card, Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down tabs,
   Ctrl+Shift+[ / ] panel tabs, F11 expand Files (`threads-header.expand`).
 - Mods: `threads-sidebar` (list, rail, brand; owns the icons in `icons/`, lucide, ISC),
   `threads-header`, `threads-details`, `threads-panel` (strip and watch bar),
@@ -223,20 +224,20 @@ VS Code, Close thread (asks again).
   keys that open hidden parts on an always-shown mod.
 - Claude transcripts are not a public format: any surprise falls back to the screen.
 - The editor scrolls only as far as the cursor needs; the excerpt is what keeps the line in view.
-- Nothing here needs a huntaway mod installed. The one tie left is on purpose: project badge
-  colors read huntaway's `space.colors` when set, so a project keeps its color in both layouts.
-- A space's `folder` is only where new terminals start and can be stale: where a thread works
-  comes from its lead agent's folder first.
+- Nothing here needs a huntaway mod installed. The one tie left is on purpose: space badge
+  colors read huntaway's `space.colors` when set, so a space keeps its color in both layouts.
+- A space's `folder` is only where new terminals start and can be stale: where a tab works
+  comes from its main agent's folder first.
 
 ## Done when
 
 - `herdr-app check` passes on every `threads-*` mod and `herdr-app status` shows no errors after
   `herdr-app do layout.switch --name threads`.
-- A blocked agent's thread shows `Approval` at the top of the list; a working one moves under
-  Working with a duration; a pinned agent's thread sits under Pinned; a settled tab under Settled.
+- A blocked agent's tab shows `Approval` at the top of the list; a working one moves under
+  Working with a duration; a pinned agent's tab sits under Pinned; a settled tab under Settled.
 - Sub-agents started with `hc run --parent` show as a tree in Agents, with their last line; the
   eye button shows the live terminal in a panel tab, and the bar's × closes it.
-- The New thread dialog lists the installed agents and starts a tab with the first message.
+- The New tab dialog lists the installed agents and starts a tab with the first message.
 - An agent printing `src\db\schema.sql:10`, `review-orders` (a sub-agent's name), a GitHub URL and
   `PR #131` gives four Mentions rows; clicking the file opens it in Files with line 10 lit.
-- Ctrl+Shift+G lists threads, agents and those files; Enter on one goes there.
+- Ctrl+Shift+G lists tabs, agents and those files; Enter on one goes there.

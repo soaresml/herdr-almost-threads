@@ -1,8 +1,8 @@
 {
   "place": "none",
-  "title": "New thread",
+  "title": "New tab",
   "overlay": { "kind": "dialog", "frame": "none", "width": 560, "height": 470 },
   "palette": [
-    { "title": "New thread", "command": "mod.open", "args": { "name": "threads-new" }, "words": "agent task start" }
+    { "title": "New tab", "command": "mod.open", "args": { "name": "threads-new" }, "words": "agent task start" }
   ]
 }

@@ -86,12 +86,12 @@ export default class Agents extends View {
             .child(s.text)))
         .when(Boolean(line), (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(line)))
         .child(h_flex().gap(2).items_center()
-          .child(div().flex_1().text_size(11).text_color(t.dim).child(r.paneless ? (r.children ? `sub-agent · started ${r.children}` : "sub-agent") : r.children ? `in this thread · started ${r.children}` : "in this thread"))
+          .child(div().flex_1().text_size(11).text_color(t.dim).child(r.paneless ? (r.children ? `sub-agent · started ${r.children}` : "sub-agent") : r.children ? `in this tab · started ${r.children}` : "in this tab"))
           .when(r.paneless, (el) => el
             .child(this.action(t, `w-${r.address}`, "eye", "Watch live in the panel", () => watch(r.address)))
-            .child(this.action(t, `k-${r.address}`, "maximize", "Open in the thread as a pane", () => run("terminal.keep", { terminal: r.address, place: "right" }))))
+            .child(this.action(t, `k-${r.address}`, "maximize", "Open in the tab as a pane", () => run("terminal.keep", { terminal: r.address, place: "right" }))))
           .when(!r.paneless, (el) => el.child(this.action(t, `f-${r.address}`, "terminal", "Focus its pane", () => run("pane.focus", { pane: r.pane }))))
-          .child(this.action(t, `p-${r.address}`, "external", "Peek over the thread", () => run("terminal.peek", { terminal: r.address })))
+          .child(this.action(t, `p-${r.address}`, "external", "Peek over the tab", () => run("terminal.peek", { terminal: r.address })))
           .when(r.paneless, (el) => el.child(stopping
             ? div().id(`s2-${r.address}`).h(22).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
               .on_click((_e, cx) => { cx.stop_propagation(); this.stopping = null; run("terminal.kill", { terminal: r.address }); notify({ title: "Stopped", body: label, level: "info", timeout: 2500 }); cx.notify(); })
@@ -107,14 +107,14 @@ export default class Agents extends View {
     return v_flex().size_full().min_h(0).bg(t.canvas)
       .child(v_flex().id("agents-list").flex_1().min_h(0).p(10).gap(8).overflow_y_scrollbar()
         .when(!rows.length, (el) => el.child(v_flex().py(30).gap(8).items_center().text_color(t.dim)
-          .child(icon("bot", 26)).child(div().text_size(13).child("No agents in this thread"))
-          .child(div().text_size(12).text_center().child("Start one with New thread, or an agent here can run hc run --bg."))))
+          .child(icon("bot", 26)).child(div().text_size(13).child("No agents in this tab"))
+          .child(div().text_size(12).text_center().child("Start one with New sub-agent, or an agent here can run hc run --bg."))))
         .children(rows.map((r) => this.card(t, r))))
       .child(h_flex().flex_none().p(10).border_t(1).border_color(t.border)
         .child(h_flex().id("delegate").flex_1().h(34).gap(8).items_center().justify_center().rounded(8).bg(t.raised).cursor_pointer()
           .text_size(13).font_medium().text_color(lead ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
-          .tooltip(lead ? `A new sub-agent of ${lead.address}, shown here` : "A new agent in this thread")
+          .tooltip(lead ? `A new sub-agent of ${lead.address}, shown here` : "A new agent in this tab")
           .on_click(() => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: { delegate: true } }))
-          .child(icon("split", 14)).child("Delegate a task")));
+          .child(icon("split", 14)).child("New sub-agent")));
   }
 }

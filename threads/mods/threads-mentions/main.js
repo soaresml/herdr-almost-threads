@@ -246,7 +246,7 @@ export default class Mentions extends View {
       .child(icon("at-sign", 22, t.dim))
       .child(div().text_size(13).font_medium().text_color(t.muted).child(this.err ? "Couldn't read the agents" : this.scanned ? "Nothing mentioned yet" : "Reading the agents…"))
       .when(Boolean(this.err), (el) => el.child(div().text_size(11).text_color(t.blocked).child(this.err ?? "")))
-      .child(div().text_size(12).text_center().child("Files, agents, links and PRs the thread's agents print show up here."));
+      .child(div().text_size(12).text_center().child("Files, agents, links and PRs the tab's agents print show up here."));
 
     return v_flex().size_full().bg(t.canvas)
       .child(h_flex().flex_none().h(44).px(10).gap(6).items_center().border_b(1).border_color(t.border)
