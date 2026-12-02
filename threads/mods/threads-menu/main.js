@@ -26,7 +26,7 @@ export default class Menu extends View {
       lead ? ["split", "New sub-agent…", () => { openThread(th, run); dialog({ delegate: true }); }] : null,
       ["plus", "New tab in this space…", () => dialog({ space: th.space.id })],
       lead ? ["terminal", `Copy address ${lead.address}`, (cx) => { cx.write_to_clipboard(lead.address); notify({ title: "Copied", body: lead.address, level: "success", timeout: 2000 }); }] : null,
-      th.cwd ? ["code", "Open in VS Code", () => (window()?.platform === "windows" && !th.space.machine ? exec("cmd", ["/c", "code", th.cwd]) : exec("code", [th.cwd], { on: th.space.machine ?? null }))] : null,
+      th.cwd ? ["vscode", "Open in VS Code", () => (window()?.platform === "windows" && !th.space.machine ? exec("cmd", ["/c", "code", th.cwd]) : exec("code", [th.cwd], { on: th.space.machine ?? null }))] : null,
       "-",
       ["x", this.confirm ? "Close: ends its terminals. Again to confirm" : "Close tab", null, true],
     ].filter(Boolean);
