@@ -22,6 +22,11 @@ export function newThread(extra = {}) {
   openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: extra });
 }
 
+// A press becomes a drag past 4 px; the others slide aside in 160 ms, as the header's strip does.
+const DRAG_START_PX = 4;
+const SLIDE = { duration: 160, easing: "ease-out" };
+const GAP = { tab: 1, space: 2 };
+
 const STATUS = {
   blocked: { label: "Approval", icon: "shield-alert", color: (t) => t.blocked },
   done: { label: "Done", icon: "circle-check", color: (t) => t.done },
@@ -36,9 +41,12 @@ export default class Sidebar extends View {
     this.search.on("submit", (_e, cx) => { const first = this.visible?.[0]; if (first) openThread(first, run); this.search.blur(); });
     this.open = JSON.parse(localStorage.getItem("open") ?? '{"settled":false,"working":true}');
     this.collapsedSpaces = new Set(JSON.parse(localStorage.getItem("collapsedSpaces") ?? "[]"));
-    // Hovered card (its New sub-agent button); a drag { kind: "space" | "tab", ids, id, over }.
+    // Hovered row (its New sub-agent button); a press or drag { kind: "space" | "tab", ids, id,
+    // from, to, y0, dy, h, moved }; the order a drop asked for until Herdr shows it; item heights.
     this.hovered = null;
     this.drag = null;
+    this.landed = null;
+    this.heights = {};
     // Durations in the list ("Working 4m", "12m") move on: redraw once a minute, only while shown.
     cx.timer.every(30000, (cx) => { if (window()?.visible !== false) cx.notify(); });
     if (checking()) return;
@@ -100,17 +108,18 @@ export default class Sidebar extends View {
 
   /** A small button at a row's right end; its press never selects or drags the row. */
   rowButton(t, id, name, tip, action) {
-    return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-      .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+    return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5)
+      .bg(t.raised).border_1().border_color(t.border).text_color(t.foreground)
+      .hover((s) => s.text_color(t.accent).border_color(t.accent)).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); action(); })
       .child(icon(name, 13));
   }
 
-  /** One tab, one 32 px line, as agent harnesses list their work: the program's icon, the title
-   *  (cut with …), then on the right its sub-agents when it has any, and its status, which only
-   *  shows when there is one (else how long ago it changed). Listed by recency, the space's
-   *  badge ends the row (one column); grouped, the space is the header above. On hover the time
+  /** One tab. Grouped, one 32 px line, as agent harnesses list their work: the program's icon,
+   *  the title (cut with …), then on the right its sub-agents when it has any, and its status,
+   *  which only shows when there is one (else how long ago it changed). Listed by recency, where
+   *  tabs of every space mix, a second line names the space (badge and name). On hover the time
    *  gives way to New sub-agent (a tab with a main agent): the list's way to start one. */
   card(t, th, grouped, drag) {
     const on = th.active;
@@ -118,38 +127,46 @@ export default class Sidebar extends View {
     const allSubs = th.subs.filter((k) => k.agent).length;
     const pic = programIcon(th.program, 14, on ? t.muted : t.dim) ?? icon("terminal", 14, t.dim);
     const hover = this.hovered === th.id && !this.dragging();
-    const mark = drag ? this.mark(t, "tab", th.id) : null;
     const status = th.status === "working" || Boolean(STATUS[th.status]);
     const offer = hover && Boolean(th.lead);
-    return h_flex().id(`th-${th.id}`).flex_none().relative().h(32).pl(9).pr(6).gap(8).items_center().rounded(7).cursor_pointer()
+    const lifted = this.dragging() && this.drag.id === th.id;
+    const at = drag ? this.offset("tab", th.id) : null;
+    const title = div().flex_1().min_w(0).truncate().text_size(13.5).when(on, (el) => el.font_medium())
+      .text_color(on || th.status === "blocked" || th.status === "done" ? t.foreground : t.muted)
+      .when(th.status === "working", (el) => el.loop("opacity", { from: 0.55, to: 1, period: 1600 }))
+      .child(th.title);
+    const subsChip = allSubs > 0 && h_flex().id(`th-subs-${th.id}`).flex_none().h(20).px(4).gap(3).items_center().rounded(5)
+      .text_size(11.5).text_color(subs ? t.working : t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground))
+      .tooltip(`${subs} of ${allSubs} sub-agents working: show them`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.showSubs(th); })
+      .child(icon("bot", 12)).child(String(subs || allSubs));
+    const right = (el) => el
+      .when(Boolean(subsChip), (el) => el.child(subsChip))
+      .when(status || !offer, (el) => el.child(this.statusNode(t, th)))
+      .when(offer, (el) => el.child(this.rowButton(t, `th-sub-${th.id}`, "split", "New sub-agent under this tab's main agent", () => this.subAgent(th))));
+    return div().id(`th-${th.id}`).flex_none().relative().rounded(7).cursor_pointer()
+      .when(grouped, (el) => el.h_flex().h(32).pl(9).pr(6).gap(8).items_center()
+        .child(pic).child(title).map(right))
+      .when(!grouped, (el) => el.v_flex().pl(9).pr(6).py(7).gap(3)
+        .child(h_flex().h(22).gap(8).items_center().child(pic).child(title).map(right))
+        .child(h_flex().h(16).pl(22).gap(6).items_center()
+          .child(badge(th.space, 14))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(th.space.name))
+          .when(th.pinned, (el) => el.child(icon("pin", 11, t.dim)))))
       .when(Boolean(drag), (el) => el
-        .on_mouse_down("left", () => this.press("tab", drag, th.id))
-        .on_mouse_move((e, cx) => this.dragOver("tab", th.id, e, cx)))
-      // Dragged: dimmed (the press style would hold it at 0.8 while the button is down).
-      .when(this.dragging() && this.drag.id === th.id, (el) => el.opacity(0.45))
-      .when(!(this.dragging() && this.drag.id === th.id), (el) => el.active((s) => s.opacity(0.8)))
-      .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+        .on_mouse_down("left", (e) => this.press("tab", drag, th.id, e))
+        .on_size_change((size) => { this.heights[th.id] = size.height; })
+        .top(at.px).when(at.slide && !this.snap, (el) => el.transition("top", SLIDE)))
+      // Lifted: drawn raised over the rows it passes, and without the press dimming.
+      .when(lifted, (el) => el.bg(t.raised).border_1().border_color(t.border).shadow_md())
+      .when(!lifted, (el) => el.active((s) => s.opacity(0.8))
+        .when(on, (el) => el.bg(t.selected))
+        .when(!on, (el) => el.hover((s) => s.bg(t.hover))))
       .tooltip(grouped ? th.title : `${th.title} · ${th.space.name}`)
       .on_hover((h, cx) => { if (h) this.hovered = th.id; else if (this.hovered === th.id) this.hovered = null; cx.notify(); })
       .on_click(() => { if (!this.dragging()) openThread(th, run); })
-      .on_mouse_down("right", () => openOverlay({ mod: "threads-menu", kind: "popup", width: 220, height: 300, props: { thread: th.id } }))
-      .child(pic)
-      .child(div().flex_1().min_w(0).truncate().text_size(13.5).when(on, (el) => el.font_medium())
-        .text_color(on || th.status === "blocked" || th.status === "done" ? t.foreground : t.muted)
-        .when(th.status === "working", (el) => el.loop("opacity", { from: 0.55, to: 1, period: 1600 }))
-        .child(th.title))
-      .when(allSubs > 0, (el) => el.child(h_flex().id(`th-subs-${th.id}`).flex_none().h(20).px(4).gap(3).items_center().rounded(5)
-        .text_size(11.5).text_color(subs ? t.working : t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground))
-        .tooltip(`${subs} of ${allSubs} sub-agents working: show them`)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); this.showSubs(th); })
-        .child(icon("bot", 12)).child(String(subs || allSubs))))
-      .when(status || !offer, (el) => el.child(this.statusNode(t, th)))
-      .when(offer, (el) => el.child(this.rowButton(t, `th-sub-${th.id}`, "split", "New sub-agent under this tab's main agent", () => this.subAgent(th))))
-      // Listed by recency: the space's badge last, so the badges line up in one column.
-      .when(!grouped, (el) => el.child(badge(th.space, 14)))
-      .when(Boolean(mark), (el) => el.child(mark));
+      .on_mouse_down("right", () => openOverlay({ mod: "threads-menu", kind: "popup", width: 220, height: 300, props: { thread: th.id } }));
   }
 
   section(t, key, label, count, open, extra) {
@@ -189,12 +206,16 @@ export default class Sidebar extends View {
       // (not while searching, when the list is partial).
       const spaceIds = [...new Set(active.map((th) => th.space.id))];
       const canDrag = !this.query.trim();
-      this.order = { space: spaceIds.join(",") };
-      for (const id of spaceIds) {
-        const mine = active.filter((th) => th.space.id === id).sort((a, b) => a.tab.index - b.tab.index);
-        this.order[id] = mine.map((th) => th.id).join(",");
-        out.push(this.group(t, id, mine, canDrag ? spaceIds : null));
+      const groups = spaceIds.map((id) => [id, active.filter((th) => th.space.id === id).sort((a, b) => a.tab.index - b.tab.index)]);
+      // A drop lands once Herdr's order shows it (or gives up): then everything is in its place,
+      // with no slide this once, so nothing jumps.
+      this.snap = false;
+      const l = this.landed;
+      if (l) {
+        const now = l.kind === "space" ? spaceIds : (groups.find(([, mine]) => mine.some((th) => th.id === l.id))?.[1] ?? []).map((th) => th.id);
+        if (now.join(",") === l.order || Date.now() > l.until) { this.landed = null; this.snap = true; }
       }
+      for (const [id, mine] of groups) out.push(this.group(t, id, mine, canDrag ? spaceIds : null));
     } else {
       out.push(...active.map((th) => this.card(t, th, false)));
     }
@@ -215,10 +236,11 @@ export default class Sidebar extends View {
    *  whole space; a click folds it. */
   group(t, id, mine, ids) {
     const sp = mine[0].space, closed = this.collapsedSpaces.has(id);
-    const mark = ids ? this.mark(t, "space", id) : null;
+    const at = ids ? this.offset("space", id) : null;
+    const lifted = this.dragging() && this.drag.id === id;
     const head = h_flex().id(`grp-${id}`).flex_none().h(30).px(8).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .when(Boolean(ids), (el) => el.on_mouse_down("left", () => this.press("space", ids, id)))
+      .when(Boolean(ids), (el) => el.on_mouse_down("left", (e) => this.press("space", ids, id, e)))
       .on_click((_e, cx) => { if (this.dragging()) return; closed ? this.collapsedSpaces.delete(id) : this.collapsedSpaces.add(id); this.save(); cx.notify(); })
       .child(icon(closed ? "chevron-right" : "chevron-down", 13, t.dim))
       .child(badge(sp, 16))
@@ -230,51 +252,90 @@ export default class Sidebar extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); newThread({ space: id }); })
         .child(icon("plus", 13)));
     const tabIds = mine.map((th) => th.id);
-    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(6)
-      .when(Boolean(ids), (el) => el.on_mouse_move((e, cx) => this.dragOver("space", id, e, cx)))
-      .when(this.dragging() && this.drag.id === id, (el) => el.opacity(0.45))
+    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(6).rounded(8)
+      .when(Boolean(ids), (el) => el
+        .on_size_change((size) => { this.heights[id] = size.height; })
+        .top(at.px).when(at.slide && !this.snap, (el) => el.transition("top", SLIDE)))
+      .when(lifted, (el) => el.bg(t.raised).border_1().border_color(t.border).shadow_md())
       .child(head)
       .when(!closed, (el) => el.child(v_flex().ml(15).pl(6).mt(1).gap(1).border_l(1).border_color(t.border)
-        .children(mine.map((th) => this.card(t, th, true, ids ? tabIds : null)))))
-      .when(Boolean(mark), (el) => el.child(mark));
+        .children(mine.map((th) => this.card(t, th, true, ids ? tabIds : null)))));
   }
 
-  // Dragging, as huntaway's lists do it: a press on a space's header or on a tab starts it; the
-  // item under the pointer is where it lands, marked by a 2 px accent line on the side it will
-  // take; the dragged one dims. Release moves it in Herdr; leaving the list drops nothing.
-  press(kind, ids, id) { this.drag = { kind, ids, id, over: id }; }
+  // Dragging, as the header's strip does it: a press on a space's header or on a tab (grouped)
+  // becomes a drag past 4 px; the dragged one follows the pointer, raised, and the ones it passes
+  // slide aside. Release moves it in Herdr, and the list holds the new order until Herdr's shows
+  // (or a second passes); leaving the list puts it back. Every offset comes from this.drag or
+  // this.landed alone, so once both are gone nothing can stay out of place.
+  press(kind, ids, id, e) {
+    const from = ids.indexOf(id);
+    this.drag = { kind, ids, id, from, to: from, y0: e.position.y, dy: 0, h: this.heights[id] ?? 0, moved: false };
+  }
 
-  dragging() { return Boolean(this.drag && this.drag.over !== this.drag.id); }
+  dragging() { return Boolean(this.drag?.moved); }
 
-  dragOver(kind, id, e, cx) {
+  /** Where a drag of `d.dy` px would put the item: past half of a neighbour, it takes its place. */
+  target(d) {
+    let to = d.from, acc = 0;
+    const step = Math.sign(d.dy);
+    for (let j = d.from + step; j >= 0 && j < d.ids.length; j += step) {
+      const h = this.heights[d.ids[j]] ?? 0;
+      if (Math.abs(d.dy) <= acc + h / 2) break;
+      to = j;
+      acc += h + GAP[d.kind];
+    }
+    return to;
+  }
+
+  dragMove(e, cx) {
     const d = this.drag;
-    if (!d || d.kind !== kind || !d.ids.includes(id)) return;
+    if (!d) return;
     if (e.pressed_button !== "left") { this.drag = null; cx.notify(); return; }
-    if (d.over !== id) { d.over = id; cx.notify(); }
+    d.dy = e.position.y - d.y0;
+    if (!d.moved && Math.abs(d.dy) < DRAG_START_PX) return;
+    d.moved = true;
+    d.to = this.target(d);
+    cx.notify();
   }
 
-  /** The landing line on the item under the pointer: below it when the dragged one comes from
-   *  above, else above it. */
-  mark(t, kind, id) {
-    const d = this.drag;
-    if (!this.dragging() || d.kind !== kind || d.over !== id) return null;
-    const down = d.ids.indexOf(d.id) < d.ids.indexOf(id);
-    return div().absolute().left(0).right(0).h(2).rounded(1).bg(t.accent).when(down, (l) => l.bottom(0)).when(!down, (l) => l.top(0));
+  /** How far the item between `from` and `to` is moved: the dragged one with the pointer (after
+   *  the drop, to its new place), the ones it passed one item's height aside. */
+  offset(kind, id) {
+    const d = this.drag?.moved ? this.drag : this.landed;
+    if (!d || d.kind !== kind) return { px: 0, slide: true };
+    const i = d.ids.indexOf(id);
+    if (i < 0) return { px: 0, slide: true };
+    if (i === d.from) {
+      if (this.drag?.moved) return { px: d.dy, slide: false };
+      let px = 0;
+      for (let j = Math.min(d.from, d.to) + (d.to > d.from ? 1 : 0); j <= Math.max(d.from, d.to) - (d.to > d.from ? 0 : 1); j++) px += (this.heights[d.ids[j]] ?? 0) + GAP[kind];
+      return { px: d.to > d.from ? px : -px, slide: true };
+    }
+    const aside = d.h + GAP[kind];
+    if (d.to > d.from && i > d.from && i <= d.to) return { px: -aside, slide: true };
+    if (d.to < d.from && i >= d.to && i < d.from) return { px: aside, slide: true };
+    return { px: 0, slide: true };
   }
 
-  /** Released: Herdr moves the space or tab to the marked place (1-based, as its own bars do). */
+  /** Released: Herdr moves the space or tab (1-based, as its own bars do). */
   dragEnd(cx) {
     const d = this.drag;
     if (!d) return;
     // Cleared after this event: the item's own click, which runs first, must still see the drag.
     Promise.resolve().then(() => { this.drag = null; cx.notify(); });
-    if (d.over === d.id) return;
+    if (!d.moved || d.to === d.from) return;
+    const ids = [...d.ids];
+    ids.splice(d.to, 0, ...ids.splice(d.from, 1));
+    this.landed = { ...d, order: ids.join(","), until: Date.now() + 1000 };
+    // Herdr's new order normally redraws the list; this one redraws it anyway if it never comes.
+    cx.timer.after(1100, (cx) => cx.notify());
+    const over = d.ids[d.to];
     if (d.kind === "space") {
-      const index = spaces().findIndex((s) => s.id === d.over);
+      const index = spaces().findIndex((s) => s.id === over);
       if (index >= 0) run("space.move", { id: d.id, index: index + 1 });
     } else {
-      const th = threads().find((x) => x.id === d.over);
-      const index = th ? th.space.tabs.findIndex((c) => c.id === d.over) : -1;
+      const th = threads().find((x) => x.id === over);
+      const index = th ? th.space.tabs.findIndex((c) => c.id === over) : -1;
       if (index >= 0) run("tab.move", { id: d.id, index: index + 1 });
     }
   }
@@ -321,8 +382,9 @@ export default class Sidebar extends View {
         .child(this.iconButton(t, "new-space", "folder-plus", "New space: pick its folder and start its first tab", () => newThread({ add: true })))
         .child(this.iconButton(t, "new-thread", "square-pen", "New tab (Ctrl+Shift+T)", () => newThread())))
       .child(v_flex().id("thread-list").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar()
+        .on_mouse_move((e, cx) => this.dragMove(e, cx))
         .on_mouse_up("left", (_e, cx) => this.dragEnd(cx))
-        // A drag that leaves the list is dropped where it started.
+        // A drag that leaves the list is put back where it started.
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
         .children(body))
       .child(this.footer(t));

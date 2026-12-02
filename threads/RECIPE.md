@@ -31,7 +31,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   names; Enter opens the first match), then three 28 px icon buttons: group by space
   (`list-filter`, accent while on), new space (`folder-plus`: the New tab dialog on Add
   space), new tab (`square-pen`).
-- **Tab rows**, one 32 px line each, 7 px corners, as agent harnesses list their work: the
+- **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,
   else the folder for a shell; breathes, opacity 0.55–1 over 1.6 s, while working; medium weight
@@ -39,10 +39,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   color while any work; a click opens them in the Agents tab), and its status, which only shows
   when there is one (`Approval` with a shield in `blocked`, `Done` with a check in `done`,
   `Working 4m` with a spinner in `working`), else how long ago it last changed (`12m`, `3h`,
-  `dim`). On hover the time gives way to a `split` button, New sub-agent under the tab's main
-  agent (a tab with one): the list's own way to start one. Listed by recency, the space's
-  two-letter badge (14 px; "harbor-api" HA; its color at 14% behind the letters) ends the row,
-  one column for all; grouped, the space is the header above. The branch lives in the details
+  `dim`). On hover the time gives way to a `split` button (22 px, `raised` fill, 1 px `border`,
+  `foreground` glyph; `accent` on hover), New sub-agent under the tab's main agent (a tab with
+  one): the list's own way to start one. Listed by recency, where tabs of every space mix, a
+  second line, 22 px in under the title, names the space: its two-letter badge (14 px;
+  "harbor-api" HA; its color at 14% behind the letters), the name (12 px, `dim`), a pin when
+  pinned. Grouped, the space is the header above. The branch lives in the details
   card. The shown tab has the `selected` fill (#1f1f24); the tooltip is the full title.
 - **Sections**: Pinned (agents pinned with `terminal.pin`), the main list (Approval first, then
   newest change), Working (tabs whose agent is working, oldest start first), Settled (folded,
@@ -50,10 +52,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   (chevron, badge, name semibold, the tab count while folded, `+` New tab in it) and its tabs
   nested under it, 15 px in on a 1 px `border` guide line, 1 px apart, so spaces and tabs read as two
   levels. Drag a space's header to move the space, or a tab to move it within its space
-  (`space.move`, `tab.move`), as huntaway's lists do: the dragged one dims to 0.45, and a 2 px
-  `accent` line on the item under the pointer shows where it lands (below it when coming from
-  above, else above); release moves it, leaving the list drops nothing. Not while searching
-  (the list is partial).
+  (`space.move`, `tab.move`), as the header's strip does: past 4 px the dragged one lifts
+  (`raised` fill, `border`, shadow) and follows the pointer, and the ones it passes slide aside
+  in 160 ms; release moves it in Herdr and the list holds the new order until Herdr's shows (or
+  a second passes), with no slide that once; leaving the list puts it back. Every offset comes
+  from the drag or the drop alone, so none can outlive them. Not while searching (the list is
+  partial).
 - **Footer**, 44 px: Settings, Changes, Add machine, and Switch layout on the right.
 
 Right of that:
