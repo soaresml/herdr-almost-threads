@@ -181,7 +181,9 @@ space (`space.new` with the folder, the agent and the first message); worktree i
 A tab in an existing space starts in that space's folder. Under RUN, Terminal (`terminal`)
 comes first and is the default (a Herdr tab is a terminal before it is an agent; the last choice
 is remembered after that), a divider, then agent chips from `knownAgents()` (Shift+click
-several: one tab each, same first message). Terminal has nothing to fill in (the first message
+several: one tab each, same first message). While they are looked up, grey placeholder chips
+stand where they will be (one per agent found last time, about as wide, else two; icon and
+name as `input` blocks, breathing 0.35–0.9 over 1.2 s), so the row reads as loading. Terminal has nothing to fill in (the first message
 and extra arguments go, a one-line hint says where to type): it opens a shell, as a new tab or
 under the main agent (`hc run` with no argv, named `shell-xxxx` unless named, shown in the panel
 at once); you type commands into it, where you see them work. Nothing in the dialog is

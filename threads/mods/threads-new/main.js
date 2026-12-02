@@ -71,6 +71,8 @@ export default class NewThread extends View {
     const on = spaces().find((s) => s.id === this.space)?.machine ?? null;
     cx.spawn(async (cx) => {
       try { this.agents = (await knownAgents({ on })).filter((a) => a.installed); } catch { this.agents = []; }
+      // Remembered for the placeholders next time: as many, as wide, as the agents found now.
+      localStorage.setItem("agentNames", JSON.stringify(this.agents.slice(0, 8).map((a) => a.name)));
       if (this.agent !== TERMINAL && this.agents.length && !this.agents.some((a) => a.key === this.agent)) this.agent = this.agents[0].key;
       cx.notify();
     });
@@ -352,6 +354,19 @@ export default class NewThread extends View {
     });
   }
 
+  /** While the agents are looked up: grey chips where they will be, one per agent found last time
+   *  and about as wide (two, else), breathing, so the row reads as loading, not as Terminal only. */
+  placeholders(t) {
+    let names;
+    try { names = JSON.parse(localStorage.getItem("agentNames") ?? "null"); } catch { names = null; }
+    if (!Array.isArray(names) || !names.length) names = ["Claude Code", "Codex"];
+    return names.map((n, i) => h_flex().id(`ag-wait-${i}`).flex_none().h(30).px(10).gap(7).items_center().rounded(7)
+      .border_1().border_color(t.border).bg(t.surface).tooltip("Looking for agents…")
+      .loop("opacity", { from: 0.35, to: 0.9, period: 1200 })
+      .child(div().size(15).flex_none().rounded(4).bg(t.input))
+      .child(div().h(10).w(Math.round(String(n).length * 7.2)).rounded(5).bg(t.input)));
+  }
+
   chip(t, id, on, child, action) {
     return h_flex().id(id).flex_none().h(30).px(10).gap(7).items_center().rounded(7).border_1().cursor_pointer()
       .border_color(on ? t.accent : t.border).bg(on ? t.accent + "1c" : t.surface).text_size(13).text_color(on ? t.foreground : t.muted)
@@ -432,7 +447,7 @@ export default class NewThread extends View {
             (_e, cx) => { this.agent = TERMINAL; this.extra.clear(); this.error = null; this.focusInput(); cx.notify(); })
             .tooltip(delegate ? "A shell under the main agent, opened in the panel" : "A shell in this space"))
           .child(div().w(1).h(18).mx(2).flex_none().bg(t.border))
-          .when(this.agents === null, (el) => el.child(div().text_size(12.5).text_color(t.dim).child("Looking for agents…")))
+          .when(this.agents === null, (el) => el.children(this.placeholders(t)))
           .when(this.agents?.length === 0, (el) => el.child(div().text_size(12.5).text_color(t.dim).child("No agents found on this machine.")))
           .children((this.agents ?? []).slice(0, 8).map((a) => this.chip(t, `ag-${a.key}`, a.key === this.agent,
             h_flex().gap(7).items_center().child(programIcon(a, 15, t.muted) ?? div()).child(a.name),
