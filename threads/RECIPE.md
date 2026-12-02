@@ -51,9 +51,14 @@ Right of that:
 - **Tab**: the tab's panes, 6×8 px in. A lone pane is unframed; split panes are 8 px-corner
   cards with a 30 px header (program, folder, address, status), unfocused ones veiled by 0.3.
 - **Details card**, floating at the top right of the tab, 300 px: machine with an Open in VS
-  Code button, folder (opens Files), branch with ↑↓, Changes `+71 −2` (opens Changes), the pull
-  request when `gh` knows one, sub-agents (`3 sub-agents · 2 working`, opens Agents), how long it
-  has worked or when it last changed, and Hide.
+  Code button, folder (`folder` icon, opens Files), branch with ↑↓, Changes `+71 −2` (opens
+  Changes), the pull request when `gh` knows one, sub-agents (`2 sub-agents · 1 terminal`,
+  `1 working`, opens Agents), how long it has worked or when it last changed, and Hide. The
+  folder, Changes and sub-agents rows toggle: a second click closes the panel, and the row is
+  `raised` while its tab shows. Under the sub-agents row, each live sub-agent and terminal (28 px,
+  34 px in: program or terminal icon, name or command, Needs you / Working with a spinner / Idle /
+  Running), needing you first, then working; up to 5, then "n more in the Agents tab". A click
+  peeks at it over the tab (`terminal.peek`), so a glance needs no side panel.
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
@@ -64,8 +69,9 @@ Right of that:
     `terminal` and its command in the footer. One that ended by itself (from `hc ls --all`:
     `terminals()` lists only live ones) stays dimmed with Exited N (`blocked`), Done or Stopped;
     its eye shows its last 14 lines in the card, × removes it (`hc rm`), and "Clear ended (n)" at
-    the top removes them all. A New sub-agent button at the bottom. The watch bar's × is "Hide
-    from the panel (keeps running)".
+    the top removes them all. A New sub-agent button at the bottom. The watch bar's × is "Back
+    to Agents (it keeps running)": closing the shown one goes to the next watched one still
+    running, else back to Agents (`unwatch` reads the slot itself); one that ends does the same.
   - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
     newest first, each row 40 px with an icon, a name and a dim second line:
     Agents & terminals (live addresses like `t5s` and `hc run --name` names the agents printed:
