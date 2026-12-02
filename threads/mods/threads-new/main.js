@@ -19,7 +19,13 @@ import { threads, currentThread, icon, programIcon, badge, watch } from "./model
 import { isWindows, peekSoon } from "./actions.js";
 import { norm, listDirs, folderIndex, searchFolders } from "./folders.js";
 
-const CODE_MODE = '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}';
+// Code Mode's settings as a file beside this mod (code-mode.json), not inline JSON: a new tab
+// starts its program inside the shell, and Windows PowerShell drops the quotes inside JSON it
+// hands to a program ("Invalid JSON provided to --settings"). A path has none to lose.
+const codeModeFile = () => {
+  const p = `${norm(home())}/.config/herdr-app/mods/threads-new/code-mode.json`;
+  return isWindows() ? p.replace(/\//g, "\\") : p;
+};
 // The Terminal choice before the agents: a plain shell.
 const TERMINAL = "terminal";
 // Folders where code usually lives, under home: their subfolders are suggested under Add space.
@@ -81,7 +87,7 @@ export default class NewThread extends View {
     if (key === TERMINAL) return [];
     const a = (this.agents ?? []).find((x) => x.key === key);
     if (!a) return null;
-    return [...a.run, ...(isClaude(a) && this.codeMode ? ["--settings", CODE_MODE] : []), ...words(this.args.value())];
+    return [...a.run, ...(isClaude(a) && this.codeMode ? ["--settings", codeModeFile()] : []), ...words(this.args.value())];
   }
 
   start(stay, cx) {

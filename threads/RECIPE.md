@@ -208,7 +208,9 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   `layout.set`; open tabs live in shared `threads.watch`, the shown one in `threads.watching`.
 - New sub-agent runs `hc run --bg --keep --json --parent <lead> --name <slug> --cwd <tab folder>
   [--no-notify] -- <agent argv> <task>` and then watches the new terminal.
-- Code Mode adds `--settings {"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}` to `claude`.
+- Code Mode adds `--settings <path>` to `claude`, the path of `threads-new/code-mode.json`
+  (`{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}`): a file, not inline JSON, because a new
+  tab runs the program inside the shell and Windows PowerShell drops quotes inside arguments.
 - The window title follows the thread: `<title> · <space>`.
 - Ctrl+click on a file path in any terminal (link handler `threads-files`, any file) opens it
   in the Files tab's preview at its line, and lights it in the tree; a folder inside the tab's
