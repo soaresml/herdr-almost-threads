@@ -131,12 +131,14 @@ export default class Details extends View {
       .when((g?.del ?? 0) > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${g.del}`)))
       .when(Boolean(g) && !g.add && !g.del, (el) => el.child(div().text_color(t.dim).child(g.files ? `${g.files} new` : "clean")));
     return v_flex().w(W).py(5).px(5).gap(0)
+      // The card closes with the × at its top right (the header's button brings it back).
       .child(this.row(t, "d-machine", "monitor", th.space.machine ?? "This computer", {
-        tail: div().id("d-editor").size(24).flex().items_center().justify_center().rounded(5).text_color(t.dim)
-          .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Open in VS Code")
-          .on_click((_e, cx) => { cx.stop_propagation(); this.openEditor(th); }).child(icon("vscode", 14)),
+        tail: div().id("d-close").size(24).flex().items_center().justify_center().rounded(5).text_color(t.dim)
+          .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Close")
+          .on_click((_e, cx) => { cx.stop_propagation(); setShared("threads.details", false); }).child(icon("x", 14)),
       }))
       .child(this.row(t, "d-folder", "folder", folderLabel(th.cwd) || "—", { dim: true, on: this.showing("files"), tip: this.showing("files") ? "Hide files" : "Show files", click: () => this.showPanel("files") }))
+      .when(Boolean(th.cwd), (el) => el.child(this.row(t, "d-editor", "vscode", "Open in VS Code", { dim: true, click: () => this.openEditor(th) })))
       .child(sep())
       .when(Boolean(th.branch), (el) => el.child(this.row(t, "d-branch", "git-branch", th.branch, {
         tail: h_flex().gap(5).text_size(12).flex_none()
@@ -157,8 +159,6 @@ export default class Details extends View {
       .when(kids.length > SUBS_SHOWN, (el) => el.child(h_flex().id("d-more").h(24).pl(34).items_center().rounded(7).cursor_pointer()
         .text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(() => this.showPanel("agents"))
         .child(`${kids.length - SUBS_SHOWN} more in the Agents tab`)))
-      .child(this.row(t, "d-time", "clock", th.status === "working" ? `Working for ${elapsed(th.working_since)}` : th.changed_at ? `Last change ${ago(th.changed_at)}${ago(th.changed_at) === "now" ? "" : " ago"}` : "Quiet", { dim: true }))
-      .child(h_flex().id("d-hide").h(22).mt(2).px(10).items_center().justify_end().text_size(11.5).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground)).on_click(() => setShared("threads.details", false)).child("Hide"));
+      .child(this.row(t, "d-time", "clock", th.status === "working" ? `Working for ${elapsed(th.working_since)}` : th.changed_at ? `Last change ${ago(th.changed_at)}${ago(th.changed_at) === "now" ? "" : " ago"}` : "Quiet", { dim: true }));
   }
 }
