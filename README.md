@@ -10,6 +10,8 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | | What it is |
 | --- | --- |
 | [**threads**](threads) | The layout: a thread list on the left, a header with the tab's state and sub-agents, a side panel for sub-agents, Files and Mentions, and a New tab dialog. Includes all its mods. |
+| [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
+| [**threads-new**](threads-new) | The layout's New tab dialog, as a mod for any layout: a Terminal or any agent (several at once), a first message, Code Mode or a worktree. |
 
 Made for Windows. macOS and Linux should mostly work but are untested.
 
@@ -67,6 +69,43 @@ Copying by hand works too: `threads/mods/*` into `mods/`, `threads/layouts/*` in
 
 `Ctrl+Shift+L` switches back to your other layouts. To update, `git pull` and install again.
 
+## threads-files
+
+![Threads Files](threads-files/preview.png)
+
+The Files of the layout, for whatever layout you use. Nothing else of Threads is needed.
+
+- **Tree and preview side by side.** The tab's folder with search, Git marks and live refresh;
+  code with syntax colors, opened at its line with the lines around it lit; Markdown rendered;
+  images with zoom; a strip of recent files.
+- **Ctrl+click a path in any terminal** (even `src\db\schema.sql:10`) and it opens at that line.
+  Edit and save in place, keeping line endings and BOM.
+- **A dialog or a block.** With no block for it, it opens over the window as a dialog ("Files" in
+  the palette, or a Ctrl+click). To keep it in a layout, give a block
+  `"content": { "mod": "threads-files" }` in a copy of your layout
+  (`herdr-app do layout.clone --name main --as my-layout`).
+
+Install: copy `threads-files/mods/threads-files` into `~/.config/herdr-app/mods/`, or ask your
+agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/threads-files".
+
+## threads-new
+
+![Threads New Tab](threads-new/preview.png)
+
+The New tab dialog of the layout, for whatever layout you use.
+
+- **Terminal first, then any agent Herdr knows.** Shift+click several agents to start one tab
+  each with the same first message.
+- **Space or new folder.** Pick a space, or search and browse folders to start a new space there.
+- **Extras.** Extra arguments, Claude's Code Mode, a new Git worktree (through Herdr's own worktree
+  dialog). The last choices are remembered.
+- **Claude stays fullscreen**, the same fix as the layout (see [Good to know](#good-to-know)).
+
+Install: copy `threads-new/mods/threads-new` into `~/.config/herdr-app/mods/` and add the line of
+`threads-new/keys.json` to your `keys.json` (`Ctrl+Shift+T` opens it), or ask your agent to "add
+this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/threads-new". Inside the Threads
+layout these two mods are already included.
+
 ## Keys (while this layout shows)
 
 | Key | Does |
@@ -96,7 +135,8 @@ Copying by hand works too: `threads/mods/*` into `mods/`, `threads/layouts/*` in
 - The theme is `threads` in dark mode and Herdr's `paper` in light mode.
 - Git is optional. Without it, Files still browses and searches, just without Git marks.
 - `threads/shared/` holds the model the mods share. Herdr mods can't import across folders, so
-  `install.ps1 -Sync` copies it into each mod; edit it there, not in the mods.
+  `install.ps1 -Sync` copies it into each mod; edit it there, not in the mods. It also copies
+  `threads-files` and `threads-new` into their own folders at the top of the repository.
 - `threads/RECIPE.md` describes exactly how the layout looks and behaves: an agent can rebuild it from it.
 
 ## Credits
