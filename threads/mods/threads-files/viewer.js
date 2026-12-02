@@ -119,7 +119,7 @@ export class Viewer {
       .child(v_flex().flex_1().min_w(0).ml(4).tooltip(display(r.path, r.on))
         .child(h_flex().gap(6).items_center().min_w(0)
           .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(basename(r.path)))
-          .when(Boolean(lines), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.working).child(lines))))
+          .when(Boolean(lines), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.accent).child(lines))))
         .child(div().truncate().text_size(11).text_color(status ? t.accent : t.dim).child((r.on ? r.on + ": " : "") + where)))
       .when(!pv.editing, (el) => el
         .when(textual, (el) => el.child(this.button(t, "pv-mention", "corner-down-left", "Put this file (and the selected lines) in the agent's prompt", (_e, cx) => {
@@ -180,8 +180,8 @@ export class Viewer {
     const rows = [];
     for (let n = from; n <= to; n++) {
       const hit = n >= a && n <= b;
-      rows.push(h_flex().h(19).items_center().when(hit, (el) => el.bg(t.working + "22"))
-        .child(div().w(44).flex_none().pr(10).text_right().text_color(hit ? t.working : t.dim).child(String(n)))
+      rows.push(h_flex().h(19).items_center().when(hit, (el) => el.bg(t.accent + "22"))
+        .child(div().w(44).flex_none().pr(10).text_right().text_color(hit ? t.accent : t.dim).child(String(n)))
         .child(div().flex_1().min_w(0).truncate().text_color(hit ? t.foreground : t.muted).child(lines[n - 1].replace(/\t/g, "  ") || " ")));
     }
     return v_flex().flex_none().border_b(1).border_color(t.border).bg(t.surface)

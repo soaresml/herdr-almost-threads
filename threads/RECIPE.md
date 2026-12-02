@@ -19,6 +19,11 @@ one step up (`canvas` #111113), the terminals as cards one step more (`backgroun
 dialogs and raised controls above that (`popover` #232326, `raised` #2a2a2e). Hover, selected,
 borders and input edges are translucent white (`#ffffff0d`, `17`, `17`, `26`), so they show on
 every layer. No system title bar, 1 px `border` dividers, Geist for the interface.
+State colors are Herdr's own (graphite's), so they read the same in every layout: `working`
+yellow #e5c07b, `blocked` (needs you, errors, Stop) red #f0705f, `done` blue #76a8ff, `idle`
+grey. They mean a state and nothing else: Git uses the ANSI greens and reds (`ansi2` added,
+ahead, an open PR; `ansi1` deleted, behind; `ansi3` modified), line references (`L42`, `:42`)
+and excerpt highlights use `accent`.
 
 Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Brand row**, 52 px: sidebar toggle, "Herdr" bold and "Threads" muted. Drags the window.
@@ -29,8 +34,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Tab cards**, 8 px corners, 10×8 px padding, three lines:
   1. a two-letter space badge (15 px tall; "harbor-api" HA, "harbor" HR; the space's color at
      14% behind the letters in that color), the space name (12.5 px, `muted`), and on the right
-     the status: `Approval` with a shield (`blocked`, #f0bf5a), `Done` with a check (`done`,
-     #5fd08a), `Working 4m` with a spinner (`working`, #6ea0f5), else how long ago it last
+     the status: `Approval` with a shield (`blocked`), `Done` with a check (`done`),
+     `Working 4m` with a spinner (`working`), else how long ago it last
      changed (`12m`, `3h`, `dim`).
   2. the title, 14 px medium: the tab's name if someone named it, else the main agent's terminal
      title (Claude Code sets it to the task), else the folder for a shell. Breathes (opacity

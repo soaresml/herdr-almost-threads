@@ -193,7 +193,7 @@ export default class Mentions extends View {
       if (r.kind === "file") {
         const where = r.line ? `:${r.line}${r.endLine ? "-" + r.endLine : ""}` : "";
         return this.row(t, id, icon("file-text", 14, t.muted),
-          h_flex().gap(6).min_w(0).child(div().truncate().child(base(r.path))).when(Boolean(where), (el) => el.child(div().flex_none().text_color(t.working).child(where))),
+          h_flex().gap(6).min_w(0).child(div().truncate().child(base(r.path))).when(Boolean(where), (el) => el.child(div().flex_none().text_color(t.accent).child(where))),
           rel(r.path, th?.cwd) + fromLabel(r), r.path,
           () => openFile(r.path, r.line, r.on, r.from),
           [

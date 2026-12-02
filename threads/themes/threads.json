@@ -20,9 +20,9 @@
     "muted": "#a1a1aa",
     "dim": "#6e6e78",
     "accent": "#6ea0f5",
-    "working": "#6ea0f5",
-    "blocked": "#f0bf5a",
-    "done": "#5fd08a",
+    "working": "#e5c07b",
+    "blocked": "#f0705f",
+    "done": "#76a8ff",
     "idle": "#6e6e78"
   }
 }

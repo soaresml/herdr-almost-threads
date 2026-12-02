@@ -127,7 +127,7 @@ export default class Details extends View {
     const count = [subs.length ? `${subs.length} sub-agent${subs.length > 1 ? "s" : ""}` : "", terms ? `${terms} terminal${terms > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
     const sep = () => div().h(1).mx(10).my(4).bg(t.border);
     const stat = h_flex().gap(6).text_size(12.5).flex_none()
-      .when((g?.add ?? 0) > 0, (el) => el.child(div().text_color(t.done).child(`+${g.add}`)))
+      .when((g?.add ?? 0) > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${g.add}`)))
       .when((g?.del ?? 0) > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${g.del}`)))
       .when(Boolean(g) && !g.add && !g.del, (el) => el.child(div().text_color(t.dim).child(g.files ? `${g.files} new` : "clean")));
     return v_flex().w(W).py(5).px(5).gap(0)
@@ -140,12 +140,12 @@ export default class Details extends View {
       .child(sep())
       .when(Boolean(th.branch), (el) => el.child(this.row(t, "d-branch", "git-branch", th.branch, {
         tail: h_flex().gap(5).text_size(12).flex_none()
-          .when((g?.ahead ?? 0) > 0, (el) => el.child(div().text_color(t.done).child(`↑${g.ahead}`)))
+          .when((g?.ahead ?? 0) > 0, (el) => el.child(div().text_color(t.ansi2).child(`↑${g.ahead}`)))
           .when((g?.behind ?? 0) > 0, (el) => el.child(div().text_color(t.ansi1).child(`↓${g.behind}`))),
       })))
       .when(Boolean(g?.repo), (el) => el.child(this.row(t, "d-changes", "git-compare", g.files ? `Changes · ${g.files} file${g.files > 1 ? "s" : ""}` : "Changes", { tail: stat, on: this.showing("changes"), click: () => this.showPanel("changes") })))
       .when(Boolean(g?.pr), (el) => el.child(this.row(t, "d-pr", "git-pull-request", `#${g.pr.number} ${g.pr.title ?? ""}`, {
-        tip: g.pr.url, tail: div().text_size(12).text_color(g.pr.state === "OPEN" ? t.done : t.dim).child((g.pr.state ?? "").toLowerCase()),
+        tip: g.pr.url, tail: div().text_size(12).text_color(g.pr.state === "OPEN" ? t.ansi2 : t.dim).child((g.pr.state ?? "").toLowerCase()),
         click: () => (win() ? exec("cmd", ["/c", "start", "", g.pr.url]) : exec(window()?.platform === "macos" ? "open" : "xdg-open", [g.pr.url])),
       })))
       .when(Boolean(th.branch) || Boolean(g?.repo), (el) => el.child(sep()))
