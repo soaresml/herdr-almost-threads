@@ -1,16 +1,16 @@
 # Installs the threads layout into Herdr App (~/.config/herdr-app, or $env:HERDR_APP_HOME).
 #   .\install.ps1          sync the shared model into each mod, then copy everything
-#   .\install.ps1 -Sync    only sync threads/shared/model.js into the mods (for committing)
+#   .\install.ps1 -Sync    only sync threads/shared/*.js into the mods (for committing)
 param([switch]$Sync)
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot 'threads'
 $home_ = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { Join-Path $HOME '.config\herdr-app' }
 
 # One model, copied beside each mod that uses it (Herdr mods can't import across folders).
-$model = Join-Path $repo 'shared\model.js'
-$users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu'
-foreach ($m in $users) { Copy-Item -Force $model (Join-Path $repo "mods\$m\model.js") }
-if ($Sync) { Write-Host 'Synced model.js into' $users.Count 'mods.'; return }
+$users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu', 'threads-preview', 'threads-mentions', 'threads-goto'
+$shared = Get-ChildItem (Join-Path $repo 'shared') -Filter *.js
+foreach ($m in $users) { foreach ($f in $shared) { Copy-Item -Force $f.FullName (Join-Path $repo "mods\$m\$($f.Name)") } }
+if ($Sync) { Write-Host 'Synced' $shared.Count 'shared files into' $users.Count 'mods.'; return }
 
 if (-not (Test-Path $home_)) { throw "Herdr App home not found: $home_ (start Herdr once first)" }
 foreach ($d in 'mods', 'layouts', 'themes') { New-Item -ItemType Directory -Force (Join-Path $home_ $d) | Out-Null }
@@ -45,6 +45,22 @@ if (-not (Test-Path $keys)) {
     $at = $text.LastIndexOf('}')
     $text = $text.Substring(0, $at).TrimEnd() + ",`r`n  $section`r`n}`r`n"
     [IO.File]::WriteAllText($keys, $text, (New-Object Text.UTF8Encoding $false))
+  } else {
+    # The section is there: add only keys it doesn't have yet, keeping the person's own bindings.
+    $ours = (Get-Content -Raw (Join-Path $repo 'keys.json') | ConvertFrom-Json).'layout:threads'
+    $start = $text.IndexOf('{', $text.IndexOf('"layout:threads"'))
+    $end = $text.IndexOf('}', $start)
+    $body = $text.Substring($start + 1, $end - $start - 1)
+    $add = @()
+    foreach ($p in $ours.PSObject.Properties) {
+      if ($body -notmatch [regex]::Escape('"' + $p.Name + '"')) { $add += "    `"$($p.Name)`": `"$($p.Value)`"" }
+    }
+    if ($add.Count) {
+      $body = $body.TrimEnd() + ",`r`n" + ($add -join ",`r`n") + "`r`n  "
+      $text = $text.Substring(0, $start + 1) + $body + $text.Substring($end)
+      [IO.File]::WriteAllText($keys, $text, (New-Object Text.UTF8Encoding $false))
+      Write-Host 'Added keys:' ($add.Count)
+    }
   }
 }
 Write-Host "Installed. Switch with: herdr-app do layout.switch --name threads"

@@ -1,0 +1,125 @@
+// What the threads mods do to the window: jump to an agent, watch one in the side panel, open a
+// file in the preview tab, put text in an agent's prompt. Only "herdr" imports, so a link handler
+// (link.js, which runs without a view) can use it too. Synced into each mod by install.ps1.
+import { spaces, panes, terminals, layout, run, shared, setShared, exec, window, notify } from "herdr";
+
+export function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+export const isWindows = () => window()?.platform === "windows";
+
+/** Show one of the side panel's tabs. */
+export function showPanel(child) {
+  run("layout.select", { stack: "panel-body", child });
+  run("layout.show", { id: "panel" });
+}
+
+/** Show a terminal in the panel's watch slot: add or retarget the "watch" column, then select it. */
+export function watch(address) {
+  const next = JSON.parse(JSON.stringify(layout()));
+  const body = find(next, "panel-body");
+  if (!body) return;
+  // A bar with its actions (threads-panel, part "watch") over the live terminal.
+  const slot = {
+    id: "watch", type: "column",
+    children: [
+      { id: "watch-bar", type: "block", size: { px: 38 }, content: { mod: "threads-panel", props: { part: "watch", terminal: address } } },
+      { id: "watch-term", type: "block", content: { terminal: address } },
+    ],
+  };
+  const at = (body.children ?? []).findIndex((c) => c.id === "watch");
+  if (at === -1) body.children.push(slot); else body.children[at] = slot;
+  body.active = "watch";
+  const panel = find(next, "panel");
+  if (panel) panel.hidden = false;
+  run("layout.set", { layout: next });
+  const open = (shared("threads.watch") ?? []).filter((a) => a !== address);
+  setShared("threads.watch", [...open, address]);
+  setShared("threads.watching", address);
+}
+
+export function unwatch(address) {
+  const open = (shared("threads.watch") ?? []).filter((a) => a !== address);
+  setShared("threads.watch", open);
+  if (shared("threads.watching") !== address) return;
+  if (open.length) { watch(open[open.length - 1]); return; }
+  const next = JSON.parse(JSON.stringify(layout()));
+  const body = find(next, "panel-body");
+  if (!body) return;
+  body.children = (body.children ?? []).filter((c) => c.id !== "watch");
+  body.active = "agents";
+  run("layout.set", { layout: next });
+  setShared("threads.watching", null);
+}
+
+/** Go to a terminal: its space, tab and pane when it has one; else watch it in the side panel. */
+export function jumpTo(address) {
+  const pane = panes().find((p) => p.terminal === address);
+  if (pane) {
+    const space = spaces().find((s) => s.tabs.some((t) => t.id === pane.tab));
+    if (space && !space.active) run("space.select", { id: space.id });
+    run("tab.select", { id: pane.tab });
+    run("pane.focus", { pane: pane.pane });
+    return "pane";
+  }
+  if (terminals().some((k) => k.address === address && k.state === "live")) { watch(address); return "watch"; }
+  notify({ title: "Not running", body: `${address} has ended.`, level: "info", timeout: 2500 });
+  return null;
+}
+
+/** Open a file in the side panel's preview tab, at a line (1-based) when given. */
+export function openFile(path, line = null, on = null, from = null) {
+  setShared("threads.file", { path, line: line ?? null, on: on ?? null, from: from ?? null, at: Date.now() });
+  const recent = (shared("threads.file.recent") ?? []).filter((f) => !(f.path === path && (f.on ?? null) === (on ?? null)));
+  setShared("threads.file.recent", [{ path, on: on ?? null, line: line ?? null }, ...recent].slice(0, 12));
+  showPanel("preview");
+}
+
+/** Open a file in VS Code at a line. */
+export function openInEditor(path, line = null, on = null) {
+  const target = line ? `${path}:${line}` : path;
+  if (isWindows() && !on) exec("cmd", ["/c", "code", "-g", target]);
+  else exec("code", ["-g", target], { on });
+}
+
+/** Open a URL with the system's browser. */
+export function openUrl(url) {
+  if (isWindows()) exec("cmd", ["/c", "start", "", url.replace(/&/g, "^&")]);
+  else exec(window()?.platform === "macos" ? "open" : "xdg-open", [url]);
+}
+
+/**
+ * Put text where an agent is typing, without pressing Enter: through the clipboard and
+ * terminal.paste (mods can't type into a terminal). The clipboard comes back after.
+ * `terminal`: the agent to type into; it gets the keyboard. Needs a click callback's cx.
+ */
+export function insertText(text, terminal, cx) {
+  const pane = panes().find((p) => p.terminal === terminal);
+  if (pane) {
+    const space = spaces().find((s) => s.tabs.some((t) => t.id === pane.tab));
+    if (space && !space.active) run("space.select", { id: space.id });
+    run("tab.select", { id: pane.tab });
+    run("pane.focus", { pane: pane.pane });
+  } else if (terminal) run("pane.focus", { terminal });
+  const before = cx.read_from_clipboard();
+  cx.write_to_clipboard(text);
+  run("terminal.paste");
+  if (before !== undefined && before !== null) cx.timer.after(600, (cx) => { if (cx.read_from_clipboard() === text) cx.write_to_clipboard(before); });
+}
+
+/** A path as an agent reads it: relative to its folder when inside, quoted when it has spaces. */
+export function mentionText(path, cwd, line = null, endLine = null) {
+  const norm = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const p = norm(path), c = norm(cwd);
+  let shown = c && p.toLowerCase().startsWith(c.toLowerCase() + "/") ? p.slice(c.length + 1) : path;
+  if (isWindows() && shown === path) shown = path.replace(/\//g, "\\");
+  const suffix = line ? (endLine && endLine !== line ? `:${line}-${endLine}` : `:${line}`) : "";
+  const text = shown + suffix;
+  return /\s/.test(text) ? `"${text}"` : text;
+}

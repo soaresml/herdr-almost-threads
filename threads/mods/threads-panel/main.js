@@ -6,9 +6,12 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
+import { showPanel } from "./actions.js";
 
 const BASE = [
   { id: "agents", label: "Agents", icon: "bot" },
+  { id: "mentions", label: "Mentions", icon: "at-sign" },
+  { id: "preview", label: "Preview", icon: "file-text" },
   { id: "changes", label: "Changes", icon: "git-compare" },
   { id: "files", label: "Files", icon: "files" },
 ];
@@ -23,7 +26,12 @@ export default class PanelTabs extends View {
       for (;;) {
         const c = await nextCommand();
         const body = find(layout(), "panel-body");
-        if (c === "next" || c === "prev") {
+        if (c === "mentions" || c === "preview") {
+          // Toggle: the key again hides the panel when that tab already shows.
+          const panel = find(layout(), "panel");
+          if (!panel?.hidden && body?.active === c) run("layout.hide", { id: "panel" });
+          else showPanel(c);
+        } else if (c === "next" || c === "prev") {
           const order = [...BASE.map((b) => b.id), ...((shared("threads.watch") ?? []).length ? ["watch"] : [])];
           const at = order.indexOf(body?.active);
           const to = order[(at + (c === "next" ? 1 : order.length - 1)) % order.length];
@@ -89,8 +97,8 @@ export default class PanelTabs extends View {
     const subs = th?.subs.filter((k) => k.agent) ?? [];
     return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
       .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()
-        // With sub-agent tabs open, the fixed tabs keep only their icons (the shown one its label).
-        .children(BASE.map((b) => this.tab(t, b.id, open.length && active !== b.id ? (b.id === "agents" && subs.length ? String(subs.length) : "") : b.id === "agents" && subs.length ? `${b.label} ${subs.length}` : b.label,
+        // Only the shown tab keeps its label; the others are icons (Agents keeps its count).
+        .children(BASE.map((b) => this.tab(t, b.id, active !== b.id ? (b.id === "agents" && subs.length ? String(subs.length) : "") : b.id === "agents" && subs.length ? `${b.label} ${subs.length}` : b.label,
           icon(b.icon, 13), active === b.id, () => run("layout.select", { stack: "panel-body", child: b.id }))
           .tooltip(b.label)))
         .when(open.length > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(t.border)))

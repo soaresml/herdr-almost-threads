@@ -3,8 +3,10 @@
 A Herdr layout for running one piece of work with many agents: every tab is a thread, listed
 the way a control plane for coding agents lists its work. Each thread card shows its project, its
 title, its state and its branch; the thread's sub-agents get a side panel where any of them can be
-watched live, typed into, opened as a pane or stopped. The agents stay real terminals: you can
-work in the same terminal as the agent, and start them with any flags (Claude's Code Mode too).
+watched live, typed into, opened as a pane or stopped. What the agents print becomes clickable:
+files open at their line in a preview beside the thread, named sub-agents jump to their pane, and
+links and pull requests open. The agents stay real terminals: you can work in the same terminal
+as the agent, and start them with any flags (Claude's Code Mode too).
 
 ![Threads](preview.png)
 
@@ -47,12 +49,26 @@ Right of that:
   Code button, folder (opens Files), branch with ↑↓, Changes `+71 −2` (opens Changes), the pull
   request when `gh` knows one, sub-agents (`3 sub-agents · 2 working`, opens Agents), how long it
   has worked or when it last changed, and Hide.
-- **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Changes,
-  Files, then one tab per watched sub-agent with its status dot and ×; with any open, the fixed
-  tabs shrink to icons), Delegate and Close on the right. Under it:
+- **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
+  Preview, Changes, Files: only the shown one keeps its label, the rest are icons; then one tab
+  per watched sub-agent with its status dot and ×), Delegate and Close on the right. Under it:
   - **Agents**: the thread's agents as a tree (each level 18 px in, a rounded `input`-colored
     elbow): program icon, name, address, status, the last line it printed, and actions: watch,
     open as a pane, peek, focus, stop (asks "Stop?" first). A Delegate a task button at the bottom.
+  - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
+    newest first, each row 40 px with an icon, a name and a dim second line:
+    Agents & terminals (live addresses like `t5s` and `hc run --name` names the agents printed:
+    program icon, name, address, status; click goes to its pane, or watches it in the panel when
+    it has none; peek button), Files (name, `:42` in `working` blue, path relative to the thread,
+    `· from review-orders` when a sub-agent said it; click opens Preview at the line; buttons put
+    `path:42` in the lead's prompt and open VS Code), Pull requests & issues (`PR #131`,
+    `Issue #88`; `gh pr|issue view --web`), Links (host, then the URL; browser; copy).
+  - **Preview** (`file-text`): a 40 px header (name, `L42`, folder; Mention, VS Code, Copy path,
+    Reload), an excerpt of the lines around the target with the target lit (`working` at 13%,
+    its number in `working`; × hides it), the whole file read-only with syntax colors and the
+    cursor on the line, and a 34 px strip of recent files at the bottom. Mention puts
+    `path:12-20` (the selected lines, else the opened line) in the agent's prompt: the agent whose
+    output was clicked, else the thread's lead. Images open with their app.
   - **Changes**: the git changes panel (a clone of Herdr's `changes`).
   - **Files**: `huntaway-files`.
   - **Watch**: a 38 px bar (program, name, `t5s · under t5r`, status; open as pane, peek, stop,
@@ -63,6 +79,12 @@ project chips; agent chips from `knownAgents()` (Shift+click several: one thread
 message); the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
 branch field) or, when delegating, "Tell the lead when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
 keeps you where you are).
+
+**Go to** (600×460, Ctrl+Shift+G, or "Go to thread, agent or file" in the palette): a 50 px
+field, then 44 px rows: every thread (badge, title, project · branch, status), every live agent and
+terminal (program icon, name, address · thread · folder), and the files mentioned or opened
+(name:line, folder); a kind label on the right. Empty field: other threads by newest change, then
+agents, then files. Typing ranks by substring, then by letters in order. Up/Down, Enter, Esc.
 
 The **thread menu** (right-click a card, or "Thread actions" in the palette): Open, Rename,
 Pin/Unpin, Settle/Un-settle, Delegate a task…, New thread in this project…, Copy address, Open in
@@ -81,6 +103,17 @@ VS Code, Close thread (asks again).
   [--no-notify] -- <agent argv> <task>` and then watches the new terminal.
 - Code Mode adds `--settings {"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}` to `claude`.
 - The window title follows the thread: `<title> · <project>`.
+- Ctrl+click on a file path in any terminal (link handler `threads-preview`, text-like
+  extensions) opens it in Preview at its line; folders and other files go on to Herdr's opener.
+  Ctrl+click on a live address peeks at it (Herdr's own).
+- Mentions reads `hc read <terminal> --lines 400` for the thread's agents, sub-agents and shells
+  every 4 s while it shows (once per thread while the window is hidden). Paths may be relative,
+  `~/`, absolute, with `\` or `/`, Chinese names, `:line`, `:line:col`, `:a-b` or `#L12`; a path
+  counts only if that file exists (folder listings, cached 30 s). The files go to shared
+  `threads.mentions` for Go to.
+- Putting text in a prompt goes through the clipboard and `terminal.paste` (mods can't type);
+  the clipboard comes back after 0.6 s. Nothing is sent: Enter stays the person's.
+- Ctrl+Shift+M shows Mentions (again: hides the panel).
 - Polling (git in the details card every 20 s, terminal last lines every 3.5 s for working
   agents) only runs while the window is visible and that view is shown.
 
@@ -94,16 +127,21 @@ VS Code, Close thread (asks again).
     `main` (`tab: "active"`, padding [6, 8], pane frame radius 8, gap 8, `veil: 0.3`, header
     `threads-pane` 30 px, `lone: false`; floating `details` = `threads-details` on the right
     edge, align start) and `panel` (hidden column: `panel-tabs` = `threads-panel` 44 px, stack
-    `panel-body` of `agents` = `threads-agents`, `changes` = `threads-changes`,
-    `files` = `huntaway-files`, and the run-time `watch` column).
+    `panel-body` of `agents` = `threads-agents`, `mentions` = `threads-mentions`,
+    `preview` = `threads-preview`, `changes` = `threads-changes`, `files` = `huntaway-files`,
+    and the run-time `watch` column). Root `link_handlers: ["threads-preview"]`.
 - `themes/threads.json`: the dark theme and its panel colors.
-- `keys.json` (`layout:threads`): Ctrl+Shift+T New thread, Ctrl+Shift+D details card,
-  Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down threads, Ctrl+Shift+[ / ] panel tabs.
+- `keys.json` (`layout:threads`): Ctrl+Shift+T New thread, Ctrl+Shift+G Go to, Ctrl+Shift+M
+  Mentions, Ctrl+Shift+D details card, Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down threads,
+  Ctrl+Shift+[ / ] panel tabs.
 - Mods: `threads-sidebar` (list, rail, brand; owns the icons in `icons/`, lucide, ISC),
   `threads-header`, `threads-details`, `threads-panel` (strip and watch bar),
   `threads-agents`, `threads-new`, `threads-menu`, `threads-pane` (clone of `pane`),
-  `threads-changes` (clone of `changes`). `shared/model.js` is the thread model; `install.ps1`
-  copies it into every mod (mods can't import across folders).
+  `threads-changes` (clone of `changes`), `threads-mentions`, `threads-preview` (with
+  `link.js`), `threads-goto`. `shared/model.js` is the thread model, `shared/actions.js` what
+  the mods do to the window (watch, jump, open a file, put text in a prompt), `shared/refs.js`
+  finds references in text; `install.ps1` copies them into every mod (mods can't import across
+  folders).
 - Herdr calls: `spaces`, `panes`, `agents`, `terminals` (sub-agents by `parent`), `layout`,
   `layout.set/select/show/hide/toggle/resize`, `space.select`, `tab.select/new/rename/settle/
   unsettle/close`, `terminal.pin/keep/peek/kill`, `pane.focus/split`, `knownAgents`, `hc`,
@@ -117,6 +155,10 @@ VS Code, Close thread (asks again).
 - A layout node's floating block can sit over a split pane's header buttons; hide it with
   Ctrl+Shift+D.
 - Re-running `install.ps1` replaces the installed layout file (and the panel's watch tab).
+- Herdr's own link detection skips backslash paths and bare file names, so on Windows many paths
+  an agent prints aren't Ctrl+clickable: Mentions finds them.
+- Herdr's `fs` has no `stat`: check a file by listing its folder.
+- The editor scrolls only as far as the cursor needs; the excerpt is what keeps the line in view.
 - The Files tab needs `huntaway-files` (install.ps1 takes it from a sibling herdr-huntaway).
 
 ## Done when
@@ -128,3 +170,6 @@ VS Code, Close thread (asks again).
 - Sub-agents started with `hc run --parent` show as a tree in Agents, with their last line; the
   eye button shows the live terminal in a panel tab, and the bar's × closes it.
 - The New thread dialog lists the installed agents and starts a tab with the first message.
+- An agent printing `src\db\schema.sql:10`, `review-orders` (a sub-agent's name), a GitHub URL and
+  `PR #131` gives four Mentions rows; clicking the file shows Preview with line 10 lit.
+- Ctrl+Shift+G lists threads, agents and those files; Enter on one goes there.

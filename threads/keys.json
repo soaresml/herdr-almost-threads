@@ -6,6 +6,8 @@
     "ctrl-shift-up": "threads-sidebar.prev",
     "ctrl-shift-down": "threads-sidebar.next",
     "ctrl-shift-]": "threads-panel.next",
-    "ctrl-shift-[": "threads-panel.prev"
+    "ctrl-shift-[": "threads-panel.prev",
+    "ctrl-shift-g": "mod.open:threads-goto",
+    "ctrl-shift-m": "threads-panel.mentions"
   }
 }

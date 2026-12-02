@@ -18,6 +18,12 @@ type into, start with any flags, and share with the agent.
 - **New thread / Delegate.** Pick project and agent (Shift+click several: one thread each), write
   the first message, add flags, switch on Claude's **Code Mode**, or a new worktree. Delegate starts
   a sub-agent of the thread's lead (`hc run --parent`) and shows it in the panel.
+- **Clickable agent output.** Ctrl+click a file path in a terminal and it opens beside the thread
+  at its line. The **Mentions** tab lists everything the thread's agents printed that points
+  somewhere (files with their line, even `src\db\schema.sql:10`, sub-agents by name or address,
+  links, PRs and issues); one click opens the file, jumps to the agent's pane or opens the link.
+  **Mention** puts `path:12-20` back in the agent's prompt.
+- **Go to** (`Ctrl+Shift+G`): one box for every thread, agent, terminal and mentioned file.
 - Changes and Files tabs, a thread right-click menu, keys for everything.
 
 ## Install
@@ -28,9 +34,9 @@ git clone <this repo> "$HOME\Desktop\Code\herdr-threads"
 herdr-app do layout.switch --name threads
 ```
 
-`install.ps1` syncs `threads/shared/model.js` into each mod, copies the mods, layout and theme
-into `~/.config/herdr-app`, adds the `layout:threads` keys to `keys.json` (once, without touching
-the rest), and takes `huntaway-files` from a sibling `herdr-huntaway` checkout for the Files tab.
+`install.ps1` syncs `threads/shared/*.js` into each mod, copies the mods, layout and theme
+into `~/.config/herdr-app`, adds the `layout:threads` keys to `keys.json` (only the ones missing,
+without touching the rest), and takes `huntaway-files` from a sibling `herdr-huntaway` checkout for the Files tab.
 `Ctrl+Shift+L` switches back to your other layouts.
 
 ## Keys (while this layout shows)
@@ -38,6 +44,9 @@ the rest), and takes `huntaway-files` from a sibling `herdr-huntaway` checkout f
 | Key | Does |
 | --- | --- |
 | `Ctrl+Shift+T` | New thread / Delegate dialog |
+| `Ctrl+Shift+G` | Go to a thread, agent or file |
+| `Ctrl+Shift+M` | Mentions (files, agents, links the agents printed) |
+| `Ctrl+click` a path | Open it in Preview at its line |
 | `Ctrl+Shift+Up` / `Down` | Previous / next thread in the list |
 | `Ctrl+Shift+D` | Thread details card |
 | `Ctrl+Shift+J` | Side panel |

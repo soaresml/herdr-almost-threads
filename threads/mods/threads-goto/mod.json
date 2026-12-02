@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Go to",
+  "overlay": { "kind": "dialog", "frame": "none", "width": 600, "height": 460 },
+  "palette": [
+    { "title": "Go to thread, agent or file", "command": "mod.open", "args": { "name": "threads-goto" }, "words": "jump open find switch quick" }
+  ]
+}

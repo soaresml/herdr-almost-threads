@@ -3,7 +3,7 @@
 // sub-agents that agent started with `hc run` (pane-less, found through `terminals()`' parent),
 // its branch and where it runs. Read fresh on every render: Herdr's data is live.
 import { svg, image, div } from "gpui-kit";
-import { spaces, panes, agents, terminals, shared, setShared, home, layout, run } from "herdr";
+import { spaces, panes, agents, terminals, shared, home } from "herdr";
 
 export const ICON = (name) => `mods/threads-sidebar/icons/${name}.svg`;
 export const icon = (name, size, color) => {
@@ -185,50 +185,5 @@ export function openThread(th, run) {
   run("tab.select", { id: th.id });
 }
 
-export function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-/** Show a terminal in the panel's watch slot: add or retarget the "watch" block, then select it. */
-export function watch(address) {
-  const next = JSON.parse(JSON.stringify(layout()));
-  const body = find(next, "panel-body");
-  if (!body) return;
-  // A bar with its actions (threads-panel, part "watch") over the live terminal.
-  const slot = {
-    id: "watch", type: "column",
-    children: [
-      { id: "watch-bar", type: "block", size: { px: 38 }, content: { mod: "threads-panel", props: { part: "watch", terminal: address } } },
-      { id: "watch-term", type: "block", content: { terminal: address } },
-    ],
-  };
-  const at = (body.children ?? []).findIndex((c) => c.id === "watch");
-  if (at === -1) body.children.push(slot); else body.children[at] = slot;
-  body.active = "watch";
-  const panel = find(next, "panel");
-  if (panel) panel.hidden = false;
-  run("layout.set", { layout: next });
-  const open = (shared("threads.watch") ?? []).filter((a) => a !== address);
-  setShared("threads.watch", [...open, address]);
-  setShared("threads.watching", address);
-}
-
-export function unwatch(address) {
-  const open = (shared("threads.watch") ?? []).filter((a) => a !== address);
-  setShared("threads.watch", open);
-  if (shared("threads.watching") !== address) return;
-  if (open.length) { watch(open[open.length - 1]); return; }
-  const next = JSON.parse(JSON.stringify(layout()));
-  const body = find(next, "panel-body");
-  if (!body) return;
-  body.children = (body.children ?? []).filter((c) => c.id !== "watch");
-  body.active = "agents";
-  run("layout.set", { layout: next });
-  setShared("threads.watching", null);
-}
-
+// Window actions live in actions.js (link.js uses them without a view).
+export { find, watch, unwatch } from "./actions.js";

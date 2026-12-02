@@ -9,6 +9,7 @@
   "divider": { "width": 1, "color": "border" },
   "terminal_padding": [10, 14],
   "preview": "layouts/threads.svg",
+  "link_handlers": ["threads-preview"],
   "children": [
     {
       "id": "sidebar",
@@ -70,6 +71,8 @@
                   "active": "agents",
                   "children": [
                     { "id": "agents", "type": "block", "content": { "mod": "threads-agents" } },
+                    { "id": "mentions", "type": "block", "content": { "mod": "threads-mentions" } },
+                    { "id": "preview", "type": "block", "content": { "mod": "threads-preview" } },
                     { "id": "changes", "type": "block", "content": { "mod": "threads-changes" } },
                     { "id": "files", "type": "block", "content": { "mod": "huntaway-files" } }
                   ]

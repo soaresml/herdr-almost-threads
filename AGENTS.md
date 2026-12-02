@@ -6,9 +6,10 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 
 ## Where to edit
 
-- `threads/shared/model.js` is the one thread model. Mods can't import across folders, so
-  `install.ps1` (or `install.ps1 -Sync`) copies it into each `threads-*` mod that uses it. Never
-  edit a mod's `model.js` copy.
+- `threads/shared/*.js` (`model.js` the thread model, `actions.js` window actions, `refs.js`
+  reference finding) are the sources. Mods can't import across folders, so `install.ps1` (or
+  `install.ps1 -Sync`) copies them into each `threads-*` mod listed in it. Never edit a mod's copy.
+  `refs.js` has no imports: test it with node.
 - Icons live in `threads/mods/threads-sidebar/icons/`; other mods reference them by path
   (`mods/threads-sidebar/icons/<name>.svg`).
 - Install with `install.ps1`, then `herdr-app check ~/.config/herdr-app/mods/<mod>` for each
@@ -23,7 +24,10 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 - `writeTextFile(path, text, expected)` overwrites only when `expected` is the current content.
 - `window().visible` is false while the monitor sleeps; polling views pause then.
 - Closing an overlay from its own `init` timer cancels that copy's pending work.
-- Heredoc Python mangles JS regex escapes; use the Edit tool for regex lines.
+- Shell heredocs mangle JS escapes (backslash-n, backslash-t, regex backslashes): use the Edit
+  tool for those lines.
+- Herdr's `fs` has no `stat`; list the folder instead.
+- With the monitor asleep, `herdr-app shot` can show half-painted editors: judge layout, not scroll.
 
 ## Editing files here
 
