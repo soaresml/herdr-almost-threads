@@ -2,6 +2,6 @@
   "place": "none",
   "title": "Preview",
   "link_handlers": [
-    { "kind": "file", "pattern": "(?i)\\.(md|mdx|markdown|txt|log|js|mjs|cjs|jsx|ts|tsx|mts|cts|json|jsonc|json5|jsonl|yaml|yml|toml|ini|cfg|conf|env|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|fs|php|lua|sh|bash|zsh|ps1|psm1|bat|cmd|sql|graphql|html|htm|css|scss|less|vue|svelte|xml|svg|csv|tsv|gradle|dart|ex|exs|zig|nix|tf|proto|diff|patch|xaml|resx|csproj|sln|lock)$" }
+    { "kind": "file", "pattern": "." }
   ]
 }

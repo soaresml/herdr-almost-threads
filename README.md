@@ -23,6 +23,9 @@ type into, start with any flags, and share with the agent.
   somewhere (files with their line, even `src\db\schema.sql:10`, sub-agents by name or address,
   links, PRs and issues); one click opens the file, jumps to the agent's pane or opens the link.
   **Mention** puts `path:12-20` back in the agent's prompt.
+- **Preview beside the thread.** Every file opens in the side panel, not in another app: code with
+  syntax colors at its line, Markdown rendered (or split with its source), images with zoom, and
+  for zip, PDF and other binaries a card with Open with its app. Edit and save in place.
 - **Go to** (`Ctrl+Shift+G`): one box for every thread, agent, terminal and mentioned file.
 - Changes and Files tabs, a thread right-click menu, keys for everything.
 
@@ -55,5 +58,7 @@ without touching the rest), and takes `huntaway-files` from a sibling `herdr-hun
 
 See [`threads/RECIPE.md`](threads/RECIPE.md) for exactly how it looks and behaves.
 
-Two mods (`threads-pane`, `threads-changes`) start from mods shipped with Herdr App (Apache 2.0).
+Two mods (`threads-pane`, `threads-changes`) start from mods shipped with Herdr App (Apache 2.0);
+Preview's file display is vendored from [herdr-huntaway](https://github.com/Hon-Lu/herdr-huntaway)
+(Apache 2.0, `threads/mods/threads-preview/huntaway`).
 Icons are [Lucide](https://lucide.dev) (ISC).

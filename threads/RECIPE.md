@@ -63,12 +63,23 @@ Right of that:
     `· from review-orders` when a sub-agent said it; click opens Preview at the line; buttons put
     `path:42` in the lead's prompt and open VS Code), Pull requests & issues (`PR #131`,
     `Issue #88`; `gh pr|issue view --web`), Links (host, then the URL; browser; copy).
-  - **Preview** (`file-text`): a 40 px header (name, `L42`, folder; Mention, VS Code, Copy path,
-    Reload), an excerpt of the lines around the target with the target lit (`working` at 13%,
-    its number in `working`; × hides it), the whole file read-only with syntax colors and the
-    cursor on the line, and a 34 px strip of recent files at the bottom. Mention puts
-    `path:12-20` (the selected lines, else the opened line) in the agent's prompt: the agent whose
-    output was clicked, else the thread's lead. Images open with their app.
+  - **Preview** (`file-text`): every kind of file opens here, as in a chat app's side panel, not
+    in another app. A 40 px header: kind icon, name, `L42`, folder (or Saving… / Editing); then
+    Mention (text files), Copy path (with the line), Open in VS Code at the line (not for binary
+    files), Edit, Open with its app. Markdown gets a 36 px row with Preview / Split / Code (the
+    choice is remembered), an image a row with zoom (−, Fit/100%, +). Then, for a text file
+    opened at a line, an excerpt of the lines around it with the target lit (`working` at 13%,
+    its number in `working`; × hides it; a line past the end says so), then the file: code
+    read-only with syntax colors and the cursor on the line; Markdown rendered (its links open
+    here too); an image fitted, wheel or Ctrl+wheel to zoom, drag to move, double-click for 100%;
+    zip, PDF, Office files and other binaries a note with Open with its app and Show in folder;
+    files over 1 MB a note with the same buttons; non-UTF-8 text with replacement characters and
+    a line saying so. Edit makes it writable (Ctrl+S saves, keeping line endings and BOM; a file
+    changed on disk meanwhile isn't overwritten). A local file reloads when it changes on disk.
+    A 34 px strip of recent files at the bottom. Mention puts `path:12-20` (the selected lines,
+    else the opened line) in the agent's prompt: the agent whose output was clicked, else the
+    thread's lead. The file display is huntaway-files' Preview, vendored in
+    `threads-preview/huntaway/` (see its README for the two changes made there).
   - **Changes**: the git changes panel (a clone of Herdr's `changes`).
   - **Files**: `huntaway-files`.
   - **Watch**: a 38 px bar (program, name, `t5s · under t5r`, status; open as pane, peek, stop,
@@ -103,8 +114,9 @@ VS Code, Close thread (asks again).
   [--no-notify] -- <agent argv> <task>` and then watches the new terminal.
 - Code Mode adds `--settings {"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}` to `claude`.
 - The window title follows the thread: `<title> · <project>`.
-- Ctrl+click on a file path in any terminal (link handler `threads-preview`, text-like
-  extensions) opens it in Preview at its line; folders and other files go on to Herdr's opener.
+- Ctrl+click on a file path in any terminal (link handler `threads-preview`, any file) opens
+  it in Preview at its line; folders, paths Herdr couldn't resolve and other layouts go on to
+  Herdr's opener.
   Ctrl+click on a live address peeks at it (Herdr's own).
 - Mentions reads `hc read <terminal> --lines 2000` for the thread's agents, sub-agents and shells
   every 4 s while it shows (once per thread while the window is hidden). Claude Code redraws in

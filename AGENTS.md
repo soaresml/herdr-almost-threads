@@ -9,7 +9,10 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 - `threads/shared/*.js` (`model.js` the thread model, `actions.js` window actions, `refs.js`
   reference finding) are the sources. Mods can't import across folders, so `install.ps1` (or
   `install.ps1 -Sync`) copies them into each `threads-*` mod listed in it. Never edit a mod's copy.
-  `refs.js` has no imports: test it with node.
+  `refs.js` has no imports: `node tests/refs.test.mjs` tests it; add a case there with any rule
+  change.
+- `threads-preview/huntaway/` is vendored from herdr-huntaway; its README lists the only two
+  changes made there. Change Preview's behavior in `threads-preview/main.js` instead.
 - Icons live in `threads/mods/threads-sidebar/icons/`; other mods reference them by path
   (`mods/threads-sidebar/icons/<name>.svg`).
 - Install with `install.ps1`, then `herdr-app check ~/.config/herdr-app/mods/<mod>` for each

@@ -15,11 +15,18 @@ const PATH = new RegExp(
 const URL_RE = /\bhttps?:\/\/[^\s<>"'`⧉）」』]+/g;
 const PR_RE = /\b(?:PR|pull request|pull|issue|Issue)\s*#(\d{1,6})\b|\bgithub\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/(\d+)/g;
 const ADDR_RE = /(?<![\p{L}\p{N}_./\\-])((?:[\w-]+\/)?t\d[0-9a-z]{0,4})(?![\p{L}\p{N}_/\\-])/gu;
+// Well-known files without an extension (or that are only an extension), with an optional folder
+// and :line. Case matters: "license" in a sentence is a word, "LICENSE" is the file.
+const NAMED = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_.\\/:-])((?:[A-Za-z]:[\\/]|~[\\/]|\.{1,2}[\\/]|[\\/])?(?:${NAME}[\\/])*` +
+  String.raw`(?:Dockerfile|Containerfile|Makefile|GNUmakefile|Justfile|Rakefile|Gemfile|Procfile|Jenkinsfile|Vagrantfile|Brewfile|LICENSE|COPYING|NOTICE|CODEOWNERS|` +
+  String.raw`\.gitignore|\.gitattributes|\.dockerignore|\.editorconfig|\.npmrc|\.nvmrc|\.env|\.env\.local|\.prettierrc|\.eslintrc))` +
+  String.raw`(?::(\d{1,6}))?(?![\p{L}\p{N}_./\\-])`,
+  "gu");
 
 // Extensions that look like files but are mostly something else in prose.
 const NOT_FILES = new Set(["e.g", "i.e", "etc", "vs", "a.m", "p.m"]);
 const VERSION = /^v?\d+(\.\d+)+$/;
-const DOMAIN_END = /\.(com|org|net|io|dev|ai|app|co|tw|cn|jp|me|sh)$/i;
 
 const trimUrl = (u) => u.replace(/[).,;:!?\]}'"。，、；：！？]+$/, "");
 
@@ -52,12 +59,16 @@ export function extractRefs(text) {
     for (const m of line.matchAll(PATH)) {
       const path = m[1];
       const base = path.split(/[\\/]/).pop();
+      // No domain filter: "deploy.sh" and "Dockerfile.dev" are files, and a bare "example.com"
+      // goes away when the caller checks that the file exists.
       if (NOT_FILES.has(base.toLowerCase()) || VERSION.test(path)) continue;
-      // A bare "example.com" is a domain, not a file.
-      if (!/[\\/]/.test(path) && DOMAIN_END.test(path)) continue;
       const lineNo = m[2] ? Number(m[2]) : null;
       const end = m[3] && lineNo && Number(m[3]) >= lineNo && !m[0].includes(`:${m[2]}:${m[3]}`) ? Number(m[3]) : null;
       found.push({ at: m.index, key: "f:" + path.replace(/\\/g, "/").toLowerCase() + ":" + (lineNo ?? ""), ref: { kind: "file", raw: m[0], path, line: lineNo, endLine: end } });
+    }
+    for (const m of line.matchAll(NAMED)) {
+      const lineNo = m[2] ? Number(m[2]) : null;
+      found.push({ at: m.index, key: "f:" + m[1].replace(/\\/g, "/").toLowerCase() + ":" + (lineNo ?? ""), ref: { kind: "file", raw: m[0], path: m[1], line: lineNo, endLine: null } });
     }
     for (const m of line.matchAll(ADDR_RE)) found.push({ at: m.index, key: "a:" + m[1], ref: { kind: "address", address: m[1] } });
     // Right to left on a line, so "newest first" holds inside a line too.
