@@ -145,12 +145,12 @@ space (`space.new` with the folder, the agent and the first message); worktree i
 A tab in an existing space starts in that space's folder. Under RUN, Terminal (`terminal`)
 comes first and is the default (a Herdr tab is a terminal before it is an agent; the last choice
 is remembered after that), a divider, then agent chips from `knownAgents()` (Shift+click
-several: one tab each, same first message). Terminal swaps the first message and extra
-arguments for a monospace COMMAND field ("npm run dev"). Nothing in the dialog is required:
-labels say "optional" in a dimmer tone. No command: just a shell (a sub-agent too: `hc run` with
-no argv); a command runs in the tab's shell and names the tab, or for a sub-agent runs as one
-shell line (`hc run ... -- "<command>"`) named after its first words. No first message or task:
-the agent starts idle. Then the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
+several: one tab each, same first message). Terminal has nothing to fill in (the first message
+and extra arguments go, a one-line hint says where to type): it opens a shell, as a new tab or
+under the main agent (`hc run` with no argv, named `shell-xxxx` unless named, shown in the panel
+at once); you type commands into it, where you see them work. Nothing in the dialog is
+required: labels say "optional" in a dimmer tone; no first message or task starts the agent
+idle. Then the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
 branch field; neither switch shows while picking a folder) or, for a sub-agent, "Tell the main agent when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
 keeps you where you are).
 

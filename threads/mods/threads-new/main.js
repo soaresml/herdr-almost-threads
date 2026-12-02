@@ -4,8 +4,8 @@
 // (optionally in a new git worktree, through Herdr's worktree dialog).
 // New sub-agent: one under the shown tab's main agent (`hc run --bg --keep --parent`), shown live
 // in the side panel; Herdr types a note into the main agent when it finishes unless turned off.
-// Terminal, after the agents under RUN: a plain shell tab, or a command in it; as a sub-agent, a
-// command in the background (a dev server, a watcher), a shell line for hc run.
+// Terminal, first under RUN: a shell, as a new tab or under the main agent (shown in the panel at
+// once). Nothing to fill in: you type into the terminal itself, where you see what happens.
 // Add space: the last chip under SPACE (or the sidebar's new-space button) searches folders
 // under home and near the open spaces, or takes a pasted path; Start then makes the space in
 // that folder with this tab as its first.
@@ -14,13 +14,13 @@
 // keeps you here.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared, home, settings } from "herdr";
+import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared, home } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, watch } from "./model.js";
 import { isWindows } from "./actions.js";
 import { norm, listDirs, folderIndex, searchFolders } from "./folders.js";
 
 const CODE_MODE = '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}';
-// The Terminal choice beside the agents: a shell, or one command in it (a dev server, a watcher).
+// The Terminal choice before the agents: a plain shell.
 const TERMINAL = "terminal";
 // Folders where code usually lives, under home: their subfolders are suggested under Add space.
 const CODE_ROOTS = ["Code", "code", "src", "dev", "Projects", "projects", "repos", "Repos", "GitHub", "git",
@@ -51,8 +51,6 @@ export default class NewThread extends View {
     this.args = InputState.new({ value: last.args ?? "", placeholder: "Extra arguments, e.g. --model opus" });
     this.branch = InputState.new({ value: "", placeholder: "Branch name for the worktree" });
     this.name = InputState.new({ value: "", placeholder: "Name (optional): a-z 0-9 -" });
-    this.command = InputState.new({ value: "", placeholder: "e.g. npm run dev · empty: just a shell" });
-    this.command.on("submit", (_e, cx) => this.start(false, cx));
     // Add project: the folder search, and the folder chosen (this.space is "new" then).
     this.folder = InputState.new({ value: "", placeholder: "Search folders, or paste a path" });
     this.folder.on("change", (_e, cx) => this.folderChanged(cx));
@@ -71,16 +69,16 @@ export default class NewThread extends View {
   }
 
   close() {
-    for (const s of [this.task, this.args, this.branch, this.name, this.folder, this.command]) s?.release();
+    for (const s of [this.task, this.args, this.branch, this.name, this.folder]) s?.release();
     closeOverlay(props()?.overlay);
   }
 
   terminal() { return this.agent === TERMINAL; }
-  focusInput() { (this.terminal() ? this.command : this.task)?.focus(); }
+  focusInput() { (this.terminal() ? (this.mode === "delegate" ? this.name : null) : this.task)?.focus(); }
 
   argv(key = this.agent) {
-    // A command typed for the terminal runs in the tab's shell (which stays open after); none: a shell.
-    if (key === TERMINAL) return words(this.command.value());
+    // The terminal: no argv, the machine's default shell.
+    if (key === TERMINAL) return [];
     const a = (this.agents ?? []).find((x) => x.key === key);
     if (!a) return null;
     return [...a.run, ...(isClaude(a) && this.codeMode ? ["--settings", CODE_MODE] : []), ...words(this.args.value())];
@@ -93,7 +91,6 @@ export default class NewThread extends View {
     if (!argv) { this.error = "Pick an agent."; cx.notify(); return; }
     // tab.new / space.new: no argv is the machine's default shell.
     const launch = (a) => (a.length ? { argv: a } : {});
-    const named = term && argv.length ? { name: this.command.value().trim().slice(0, 40) } : {};
     setShared("threads.new.last", { agent: this.agent, codeMode: this.codeMode, notifyLead: this.notifyLead, args: this.args.value() });
     if (this.mode === "delegate") return this.delegate(task, argv, cx);
     if (this.space === "new") {
@@ -119,7 +116,7 @@ export default class NewThread extends View {
     }
     // The first agent's thread is shown (unless kept in the background); the others start beside it.
     const keys = [this.agent, ...[...this.extra].filter((k) => k !== this.agent)];
-    keys.forEach((key, i) => run("tab.new", { space: space?.id, ...(folder ? { folder } : {}), ...named, ...launch(this.argv(key)), ...(task ? { task } : {}), focus: !stay && i === 0 }));
+    keys.forEach((key, i) => run("tab.new", { space: space?.id, ...(folder ? { folder } : {}), ...launch(this.argv(key)), ...(task ? { task } : {}), focus: !stay && i === 0 }));
     this.close();
   }
 
@@ -257,16 +254,15 @@ export default class NewThread extends View {
     const th = currentThread();
     const lead = th?.lead;
     if (!lead) { this.error = "This tab has no main agent to start a sub-agent under."; cx.notify(); return; }
-    const term = this.terminal(), cmd = this.command.value().trim();
+    const term = this.terminal();
     const first = (s) => slug(s.split(/\s+/).slice(0, 3).join(" "));
     const tail = Date.now().toString(36).slice(-4);
-    // Nothing is required: no task starts the agent idle, no command starts a shell (hc run with no
-    // argv). A command runs as a shell line (hc run: one quoted string), named after its first words.
-    const name = slug(this.name.value()) || (term ? first(cmd) || `shell-${tail}`
+    // Nothing is required: no task starts the agent idle; a terminal is hc run with no argv (a shell).
+    const name = slug(this.name.value()) || (term ? `shell-${tail}`
       : `${slug(this.agent) || "agent"}-${first(task) || tail}`).slice(0, 32);
     const on = th.space.machine;
     const args = ["run", "--bg", "--keep", "--json", "--parent", lead.address, "--name", name.replace(/-+$/, ""),
-      ...(th.cwd ? ["--cwd", th.cwd] : []), ...(on ? ["--on", on] : []), ...(this.notifyLead ? [] : ["--no-notify"]), ...(term ? (cmd ? ["--", cmd] : []) : ["--", ...argv, ...(task ? [task] : [])])];
+      ...(th.cwd ? ["--cwd", th.cwd] : []), ...(on ? ["--on", on] : []), ...(this.notifyLead ? [] : ["--no-notify"]), ...(term ? [] : ["--", ...argv, ...(task ? [task] : [])])];
     this.busy = true; cx.notify();
     cx.spawn(async (cx) => {
       const r = await hc(args).catch((e) => ({ code: 1, stderr: String(e) }));
@@ -353,7 +349,7 @@ export default class NewThread extends View {
           // Herdr's terminals come first: a plain one is the default, the agents follow.
           .child(this.chip(t, "ag-terminal", term, h_flex().gap(7).items_center().child(icon("terminal", 14)).child("Terminal"),
             (_e, cx) => { this.agent = TERMINAL; this.extra.clear(); this.error = null; this.focusInput(); cx.notify(); })
-            .tooltip(delegate ? "A shell, or a command in the background under the main agent: a dev server, a watcher, tests" : "A shell in this space, or a command in it"))
+            .tooltip(delegate ? "A shell under the main agent, opened in the panel" : "A shell in this space"))
           .child(div().w(1).h(18).mx(2).flex_none().bg(t.border))
           .when(this.agents === null, (el) => el.child(div().text_size(12.5).text_color(t.dim).child("Looking for agents…")))
           .when(this.agents?.length === 0, (el) => el.child(div().text_size(12.5).text_color(t.dim).child("No agents found on this machine.")))
@@ -365,12 +361,10 @@ export default class NewThread extends View {
               cx.notify();
             }).when(this.extra.has(a.key) && !delegate, (el) => el.border_color(t.accent).bg(t.accent + "1c").text_color(t.foreground))))
           .when(!delegate && !term && (this.agents?.length ?? 0) > 1, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(this.extra.size ? `${this.extra.size + 1} tabs, same message` : "Shift+click: several at once"))))
-        .when(term, (el) => el.child(this.label(t, "COMMAND", "optional"))
-          .child(field(h_flex().flex_1().gap(8).items_center().child(icon("chevron-right", 13, t.dim))
-            .child(Input.new(this.command).flex_1().h(32).font_family(settings().font_family).text_size(13).text_color(t.foreground))))
-          .child(div().text_size(11.5).text_color(t.dim).child(delegate
-            ? "Runs in its own terminal under the main agent; watch it in the panel, stop it there. Empty: a shell."
-            : "Runs in the new tab's shell, which stays open after it ends. Empty: just the shell.")))
+        .when(term, (el) => el.child(h_flex().gap(8).items_center().text_size(12).text_color(t.dim)
+          .child(icon("terminal", 13, t.dim))
+          .child(delegate ? "A shell under the main agent, opened in the panel: type into it there."
+            : "A shell in the new tab: type into it there.")))
         .when(!term, (el) => el.child(this.label(t, delegate ? "TASK" : "FIRST MESSAGE", "optional"))
           .child(div().h(116).rounded(7).border_1().border_color(t.border).bg(t.surface).px(10).py(8)
             .child(Textarea.new(this.task).size_full().text_size(13.5).text_color(t.foreground)))

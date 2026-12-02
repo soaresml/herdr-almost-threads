@@ -17,10 +17,10 @@ agents and sub-agents.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents, time.
 - **Sub-agents side panel.** The tab's agents as a tree with each one's last line. Watch any
   sub-agent's **live terminal** in a panel tab, type into it, open it as a pane, peek, or stop it.
-- **New tab / New sub-agent.** A plain **Terminal** by default (a shell, or a command such as a
-  dev server), or an agent (Shift+click several: one tab each) with a first message, flags,
-  Claude's **Code Mode**, or a new worktree. New sub-agent starts either under the tab's main
-  agent (`hc run --parent`) and shows it in the panel. Every field is optional.
+- **New tab / New sub-agent.** A plain **Terminal** by default (a shell to type into), or an
+  agent (Shift+click several: one tab each) with a first message, flags, Claude's **Code Mode**,
+  or a new worktree. New sub-agent starts either under the tab's main agent (`hc run --parent`)
+  and shows it in the panel. Every field is optional.
 - **Clickable agent output.** Ctrl+click a file path in a terminal and it opens beside the terminals
   at its line. The **Mentions** tab lists everything the tab's agents printed that points
   somewhere (files with their line, even `src\db\schema.sql:10`, sub-agents by name or address,
