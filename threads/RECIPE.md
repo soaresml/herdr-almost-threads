@@ -121,7 +121,7 @@ Right of that:
 The **New tab** dialog (560×470, Ctrl+Shift+T, or the pen button): tabs New tab / New sub-agent;
 space chips, then Add space (`folder-plus`, dimmer): it turns the dialog into a folder
 picker — a search field ("Search folders, or paste a path") over 34 px rows (folder icon, name,
-`~\Codepp`); with nothing typed, "Suggested": the folders beside your spaces (never beside
+`~\Code\app`); with nothing typed, "Suggested": the folders beside your spaces (never beside
 or above home, so not `C:\Users\*`), then those in the usual code folders under home (`~\Code`,
 `~\Desktop\Code`, `~\source\repos`...); typed words search a
 background index of folders under home and near the spaces (Up/Down, Enter; Esc or ‹ goes
