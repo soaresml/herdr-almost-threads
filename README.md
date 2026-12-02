@@ -23,11 +23,15 @@ type into, start with any flags, and share with the agent.
   somewhere (files with their line, even `src\db\schema.sql:10`, sub-agents by name or address,
   links, PRs and issues); one click opens the file, jumps to the agent's pane or opens the link.
   **Mention** puts `path:12-20` back in the agent's prompt.
-- **Preview beside the thread.** Every file opens in the side panel, not in another app: code with
-  syntax colors at its line, Markdown rendered (or split with its source), images with zoom, and
-  for zip, PDF and other binaries a card with Open with its app. Edit and save in place.
+- **Files beside the thread.** The thread's folder as a tree (search, Git marks, live refresh)
+  and the file you pick, or the one you Ctrl+clicked, in a preview next to it: code with syntax
+  colors at its line, Markdown rendered (or split with its source), images with zoom, and for
+  zip, PDF and other binaries a card with Open with its app. Edit and save in place. Nothing
+  opens in a tab of its own: a tab is a thread.
+- **Add project.** Pick a folder in the New thread dialog (search, or paste a path) and its first
+  thread starts there.
 - **Go to** (`Ctrl+Shift+G`): one box for every thread, agent, terminal and mentioned file.
-- Changes and Files tabs, a thread right-click menu, keys for everything.
+- A Changes tab, a thread right-click menu, keys for everything.
 
 ## Install
 
@@ -38,8 +42,8 @@ herdr-app do layout.switch --name threads
 ```
 
 `install.ps1` syncs `threads/shared/*.js` into each mod, copies the mods, layout and theme
-into `~/.config/herdr-app`, adds the `layout:threads` keys to `keys.json` (only the ones missing,
-without touching the rest), and takes `huntaway-files` from a sibling `herdr-huntaway` checkout for the Files tab.
+into `~/.config/herdr-app`, and adds the `layout:threads` keys to `keys.json` (only the ones
+missing, without touching the rest). It needs nothing else installed.
 `Ctrl+Shift+L` switches back to your other layouts.
 
 ## Keys (while this layout shows)
@@ -49,7 +53,7 @@ without touching the rest), and takes `huntaway-files` from a sibling `herdr-hun
 | `Ctrl+Shift+T` | New thread / Delegate dialog |
 | `Ctrl+Shift+G` | Go to a thread, agent or file |
 | `Ctrl+Shift+M` | Mentions (files, agents, links the agents printed) |
-| `Ctrl+click` a path | Open it in Preview at its line |
+| `Ctrl+click` a path | Open it in the Files tab at its line |
 | `Ctrl+Shift+Up` / `Down` | Previous / next thread in the list |
 | `Ctrl+Shift+D` | Thread details card |
 | `Ctrl+Shift+J` | Side panel |
@@ -59,6 +63,7 @@ without touching the rest), and takes `huntaway-files` from a sibling `herdr-hun
 See [`threads/RECIPE.md`](threads/RECIPE.md) for exactly how it looks and behaves.
 
 Two mods (`threads-pane`, `threads-changes`) start from mods shipped with Herdr App (Apache 2.0);
-Preview's file display is vendored from [herdr-huntaway](https://github.com/Hon-Lu/herdr-huntaway)
-(Apache 2.0, `threads/mods/threads-preview/huntaway`).
+the Files tab and the folder search start from [herdr-huntaway](https://github.com/Hon-Lu/herdr-huntaway)'s
+huntaway-files and huntaway-newspace (Apache 2.0; `threads/mods/threads-files/lib`,
+`threads/mods/threads-new/folders.js`).
 Icons are [Lucide](https://lucide.dev) (ISC).

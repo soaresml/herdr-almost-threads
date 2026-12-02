@@ -11,8 +11,12 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
   `install.ps1 -Sync`) copies them into each `threads-*` mod listed in it. Never edit a mod's copy.
   `refs.js` has no imports: `node tests/refs.test.mjs` tests it; add a case there with any rule
   change.
-- `threads-preview/huntaway/` is vendored from herdr-huntaway; its README lists the only two
-  changes made there. Change Preview's behavior in `threads-preview/main.js` instead.
+- `threads-files/lib/` comes from herdr-huntaway; its README lists the only changes made there.
+  Change the Files tab in `threads-files/main.js`, `tree.js`, `viewer.js`, `menu.js` instead.
+  `threads-new/folders.js` likewise comes from huntaway-newspace (only its cache name differs).
+- Threads uses no huntaway mod at run time. Anything taken from huntaway is restyled to this
+  layout: flat panel tabs (44 px rows, `canvas`), no glass, and a file never opens in a tab (a
+  tab is a thread here).
 - Icons live in `threads/mods/threads-sidebar/icons/`; other mods reference them by path
   (`mods/threads-sidebar/icons/<name>.svg`).
 - Install with `install.ps1`, then `herdr-app check ~/.config/herdr-app/mods/<mod>` for each
@@ -30,6 +34,10 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 - Shell heredocs mangle JS escapes (backslash-n, backslash-t, regex backslashes): use the Edit
   tool for those lines.
 - Herdr's `fs` has no `stat`; list the folder instead.
+- `h_flex` centers its children vertically: a column inside one needs `h_full()` (or the row
+  `items_start()`), or it shrinks to its content.
+- `herdr-app check` only loads a mod with no props and no thread context: also look at the real
+  thing (`herdr-app shot`), and check the props-driven paths (menu, dialogs) by opening them.
 - With the monitor asleep, `herdr-app shot` can show half-painted editors: judge layout, not scroll.
 
 ## Editing files here

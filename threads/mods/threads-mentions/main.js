@@ -1,7 +1,7 @@
 // The side panel's Mentions tab: everything the thread's agents printed that points somewhere —
 // files (with their line), other agents and terminals, web links, pull requests and issues — as
 // rows you click instead of copying a path and hunting for it. Newest first, per kind.
-//   file   → Preview at the line (Mention puts `path:line` in the agent's prompt; VS Code too)
+//   file   → the Files tab's preview at the line (Mention puts `path:line` in the agent's prompt; VS Code too)
 //   agent  → its pane (space, tab, pane), or its live terminal in a panel tab when it has none
 //   link   → the browser;  PR/issue → `gh … view --web` in the thread's folder
 // Reads each agent's screen and history (`hc read --lines`) while this tab shows.

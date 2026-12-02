@@ -1,6 +1,6 @@
 // Go to (Ctrl+Shift+G): one box that jumps anywhere — any thread in any project, any live agent or
 // terminal (its pane, or its live terminal in the side panel), and the files the agents mentioned
-// or you opened (Preview at the line). Type to filter; Up/Down, Enter; Esc closes.
+// or you opened (the Files tab, at the line). Type to filter; Up/Down, Enter; Esc closes.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, terminals, shared } from "herdr";

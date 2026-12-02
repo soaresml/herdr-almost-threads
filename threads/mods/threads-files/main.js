@@ -1,0 +1,100 @@
+// threads-files: the side panel's Files tab. The thread's project as a tree, and the file you
+// pick — or the one an agent printed and you Ctrl+clicked, or chose under Mentions or Go to —
+// in a preview beside it. A wide panel (680 px and up) shows both side by side, as T3 Code's
+// file panel does; a narrow one shows one at a time, with ‹ back to the tree. Nothing opens in a
+// tab of its own: in threads a tab is a thread.
+// The same mod is the tree's right-click menu and its dialogs (props().role).
+// Shared state: "threads.file" = { path, line, endLine, on, from, at } (what to show; actions.js
+// openFile sets it), "threads.file.recent", "threads.folder" = { path, at } (a folder to reveal).
+import { View, div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { props, theme, shared, nextCommand, checking, layout, window } from "herdr";
+import { Tree } from "./tree.js";
+import { Viewer } from "./viewer.js";
+import { Menu, Dialog } from "./menu.js";
+import { icon, find } from "./model.js";
+import { showPanel, openFile } from "./actions.js";
+
+const ROLES = { menu: Menu, dialog: Dialog };
+const WIDE = 680, TREE_WIDTH = 250;
+
+export default class Files extends View {
+  init(_props, cx) {
+    const Role = ROLES[props()?.role];
+    this.handle = cx.focus_handle();
+    if (Role) { this.role = new Role(); this.role.init(cx, this.handle); return; }
+    this.viewHandle = cx.focus_handle();
+    this.viewer = new Viewer();
+    this.tree = new Tree();
+    this.tree.init(cx, this.handle, (path, on) => this.pick(path, on));
+    // A file asked for just now (the tab wasn't loaded while the panel was hidden) shows at once.
+    const r = shared("threads.file");
+    this.seen = r?.at ?? null; this.seenFolder = shared("threads.folder")?.at ?? null;
+    this.view = "tree";
+    if (r) { this.viewer.open(r, cx); this.tree.reveal(r.path, r.on, cx); if (Date.now() - r.at < 5000) this.view = "file"; }
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const f = shared("threads.file");
+        if (f && f.at !== this.seen) {
+          this.seen = f.at; this.view = "file";
+          this.viewer.open(f, cx); this.tree.reveal(f.path, f.on, cx);
+        }
+        const d = shared("threads.folder");
+        if (d && d.at !== this.seenFolder) { this.seenFolder = d.at; this.view = "tree"; this.tree.revealFolder(d.path, cx); }
+        if (this.viewer.poll()) cx.notify();
+        await cx.sleep(window()?.visible === false ? 2000 : 250);
+      }
+    });
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "focus") (this.view === "file" && !this.wide() ? this.viewHandle : this.handle).focus();
+        cx.notify();
+      }
+    });
+  }
+
+  /** A file picked in the tree: shown here, and remembered among the recent ones. */
+  pick(path, on) { openFile(path, null, on); }
+
+  wide() { return (find(layout(), "panel")?.size?.px ?? 420) >= WIDE; }
+
+  async close() { this.role?.close?.(); this.tree?.close(); this.viewer?.close(); }
+
+  empty(t) {
+    return v_flex().flex_1().gap(8).items_center().justify_center().px(28).text_color(t.dim)
+      .child(icon("file-text", 22, t.dim))
+      .child(div().text_size(13).font_medium().text_color(t.muted).child("No file open"))
+      .child(div().text_size(12).text_center().child("Pick one in the tree, Ctrl+click a path an agent printed, or look under Mentions."))
+      .child(h_flex().id("tf-mentions").h(26).px(8).gap(5).items_center().rounded(5).text_size(12).text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => showPanel("mentions"))
+        .child(icon("at-sign", 13)).child("Mentions"));
+  }
+
+  previewColumn(t, back) {
+    const pv = this.viewer.pv;
+    return v_flex().id("tf-view").flex_1().min_w(0).h_full().min_h(0)
+      .track_focus(this.viewHandle)
+      .on_key_down((e, cx) => { if (pv.key(e, cx)) cx.stop_propagation(); })
+      .on_mouse_down("left", () => this.viewHandle.focus())
+      .child(this.viewer.req && pv.path ? this.viewer.render(t, back) : this.empty(t));
+  }
+
+  treeColumn(t, cx, width) {
+    return v_flex().id("tf-tree-wrap").when(width, (el) => el.w(width).flex_none().border_r(1).border_color(t.border)).when(!width, (el) => el.flex_1()).min_w(0).h_full()
+      .track_focus(this.handle).on_key_down((e, cx) => this.tree.key(e, cx))
+      .child(this.tree.render(cx, t));
+  }
+
+  render(cx) {
+    if (this.role) return this.role.render(cx);
+    const t = theme();
+    this.tree.request(cx);
+    this.tree.sync(cx);
+    const root = h_flex().id("tf").size_full().min_h(0).items_start().bg(t.canvas).text_color(t.foreground).text_size(13);
+    if (this.wide()) return root.child(this.treeColumn(t, cx, TREE_WIDTH)).child(this.previewColumn(t, null));
+    if (this.view === "file" && this.viewer.req) return root.child(this.previewColumn(t, (_e, cx) => { this.view = "tree"; this.handle.focus(); cx.notify(); }));
+    return root.child(this.treeColumn(t, cx, null));
+  }
+}

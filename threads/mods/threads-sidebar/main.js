@@ -5,7 +5,7 @@
 // Settled folded at the bottom. props.part === "brand": the top row (window drag, sidebar toggle).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, appHome, readTextFile, checking } from "herdr";
+import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking } from "herdr";
 import { threads, icon, programIcon, badge, ago, elapsed, openThread, find, ICON } from "./model.js";
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -15,7 +15,7 @@ function toggleSidebar() {
   run("layout.resize", { id: "sidebar", px: narrow() ? (shared("threads.sidebar.width") ?? 288) : window()?.platform === "macos" ? 76 : 52 });
 }
 
-// The New thread dialog (threads-new); the New space dialog from huntaway when it is installed.
+// The New thread dialog (threads-new); `{ add: true }` opens it on Add project.
 export function newThread(extra = {}) {
   openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: extra });
 }
@@ -34,14 +34,9 @@ export default class Sidebar extends View {
     this.search.on("submit", (_e, cx) => { const first = this.visible?.[0]; if (first) openThread(first, run); this.search.blur(); });
     this.open = JSON.parse(localStorage.getItem("open") ?? '{"settled":false,"working":true}');
     this.collapsedSpaces = new Set(JSON.parse(localStorage.getItem("collapsedSpaces") ?? "[]"));
-    this.newspace = false;
     // Durations in the list ("Working 4m", "12m") move on: redraw once a minute, only while shown.
     cx.timer.every(30000, (cx) => { if (window()?.visible !== false) cx.notify(); });
     if (checking()) return;
-    cx.spawn(async (cx) => {
-      try { this.newspace = (await readTextFile(`${appHome()}/mods/huntaway-newspace/mod.json`)) !== null; } catch {}
-      cx.notify();
-    });
     // Keys (keys.json "layout:threads"): threads-sidebar.next / prev / search.
     cx.spawn(async (cx) => {
       for (;;) {
@@ -225,8 +220,7 @@ export default class Sidebar extends View {
             .hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.search.set_value(""); this.query = ""; cx.notify(); }).child(icon("x", 12)))))
         .child(this.iconButton(t, "group", "list-filter", grouped ? "Show threads by recency" : "Group threads by project", () => setShared("threads.grouped", !grouped))
           .when(grouped, (el) => el.text_color(t.accent)))
-        .child(this.iconButton(t, "new-space", "folder-plus", "New project space", () =>
-          this.newspace ? openOverlay({ mod: "huntaway-newspace", kind: "dialog", frame: "none", width: 520, height: 454, props: {} }) : run("space.new")))
+        .child(this.iconButton(t, "new-space", "folder-plus", "New project: pick its folder and start its first thread", () => newThread({ add: true })))
         .child(this.iconButton(t, "new-thread", "square-pen", "New thread (Ctrl+Shift+T)", () => newThread())))
       .child(v_flex().id("thread-list").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar().children(body))
       .child(this.footer(t));

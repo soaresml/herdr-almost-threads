@@ -7,7 +7,7 @@ $repo = Join-Path $PSScriptRoot 'threads'
 $home_ = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { Join-Path $HOME '.config\herdr-app' }
 
 # One model, copied beside each mod that uses it (Herdr mods can't import across folders).
-$users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu', 'threads-preview', 'threads-mentions', 'threads-goto'
+$users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu', 'threads-files', 'threads-mentions', 'threads-goto'
 $shared = Get-ChildItem (Join-Path $repo 'shared') -Filter *.js
 foreach ($m in $users) { foreach ($f in $shared) { Copy-Item -Force $f.FullName (Join-Path $repo "mods\$m\$($f.Name)") } }
 if ($Sync) { Write-Host 'Synced' $shared.Count 'shared files into' $users.Count 'mods.'; return }
@@ -25,12 +25,10 @@ Copy-Item -Force (Join-Path $repo 'layouts\threads.svg') (Join-Path $home_ 'layo
 # The installed layout file also changes at run time (the panel's watch tab): never copy it back here.
 Copy-Item -Force (Join-Path $repo 'layouts\threads.json') (Join-Path $home_ 'layouts\threads.json')
 
-# The Files tab uses huntaway-files (herdr-huntaway). Take it from a sibling checkout if missing.
-$files = Join-Path $home_ 'mods\huntaway-files'
-if (-not (Test-Path $files)) {
-  $sibling = Join-Path $PSScriptRoot '..\herdr-huntaway\huntaway-files\mods\huntaway-files'
-  if (Test-Path $sibling) { Copy-Item -Recurse $sibling $files }
-  else { Write-Warning 'huntaway-files is not installed: the Files tab stays empty. Get it from https://github.com/Hon-Lu/herdr-huntaway' }
+# Mods this layout no longer has (threads-preview became part of threads-files).
+foreach ($old in 'threads-preview') {
+  $dir = Join-Path $home_ "mods\$old"
+  if (Test-Path (Join-Path $dir 'mod.json')) { Remove-Item -Recurse -Force $dir }
 }
 
 # Keys: add the "layout:threads" section once, as text, leaving the rest of keys.json as it is.

@@ -52,7 +52,7 @@ export async function powershell(script, { on = null, timeout = 30000 } = {}) {
 }
 /** Runs a POSIX shell script with arguments ($1, $2, ...). */
 export async function sh(script, args, { on = null, timeout = 30000 } = {}) {
-  const r = await exec("sh", ["-c", script, "huntaway-files", ...args], { on, timeout });
+  const r = await exec("sh", ["-c", script, "threads-files", ...args], { on, timeout });
   if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim() || "Command failed");
   return r.stdout;
 }
@@ -453,8 +453,8 @@ export async function readText(path, on) {
 /** Saves only if the file still holds `expected`. */
 export const writeText = (path, text, expected) => writeTextFile(path, text, expected);
 
-// herdr-threads: a cache of its own, so huntaway-files' hourly sweep never takes an image shown here.
-const CACHE = ".cache/threads-preview";
+// A cache of its own, so huntaway-files' hourly sweep (when both are installed) never takes an image shown here.
+const CACHE = ".cache/threads-files";
 let cacheSwept = false;
 /** The cache folder, swept of files older than an hour the first time it is used. */
 async function cacheDir() {

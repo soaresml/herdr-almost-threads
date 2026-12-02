@@ -1,6 +1,7 @@
 {
   "place": "none",
-  "title": "Preview",
+  "title": "Files",
+  "focusable": true,
   "link_handlers": [
     { "kind": "file", "pattern": "." }
   ]

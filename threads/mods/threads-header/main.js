@@ -13,13 +13,13 @@ export default class Header extends View {
   init(_props, cx) {
     this.title = null;
     if (checking()) return;
-    // Keys (keys.json "layout:threads"): threads-header.mentions / preview show that side-panel tab,
+    // Keys (keys.json "layout:threads"): threads-header.mentions / files show that side-panel tab,
     // or hide the panel when it already shows. Here, not in the panel's strip: the strip isn't
     // loaded while the panel is hidden, so its commands don't exist then.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c !== "mentions" && c !== "preview") continue;
+        if (c !== "mentions" && c !== "files") continue;
         const panel = find(layout(), "panel"), body = find(layout(), "panel-body");
         if (panel && !panel.hidden && body?.active === c) run("layout.hide", { id: "panel" });
         else showPanel(c);

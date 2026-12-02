@@ -3,12 +3,18 @@
 // message (optionally in a new git worktree, through Herdr's worktree dialog).
 // Delegate: a sub-agent of the shown thread's lead agent (`hc run --bg --keep --parent`), shown live
 // in the side panel; Herdr types a note into the lead when it finishes unless that is turned off.
+// Add project: the last chip under PROJECT (or the sidebar's new-project button) searches folders
+// under home and near the open projects, or takes a pasted path; Start then makes the project
+// (a space in that folder) with this thread as its first.
 // Claude Code can start in Code Mode (`--settings` with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1).
-// props: { delegate?: boolean, space?: id }. Ctrl+Enter starts; Shift+Ctrl+Enter keeps you here.
+// props: { delegate?: boolean, space?: id, add?: boolean }. Ctrl+Enter starts; Shift+Ctrl+Enter
+// keeps you here.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared } from "herdr";
+import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared, home } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, watch } from "./model.js";
+import { isWindows } from "./actions.js";
+import { norm, listDirs, folderIndex, searchFolders } from "./folders.js";
 
 const CODE_MODE = '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}';
 const isClaude = (a) => a?.key === "claude" || /claude/i.test(a?.run?.[0] ?? "");
@@ -36,9 +42,15 @@ export default class NewThread extends View {
     this.args = InputState.new({ value: last.args ?? "", placeholder: "Extra arguments, e.g. --model opus" });
     this.branch = InputState.new({ value: "", placeholder: "Branch name for the worktree" });
     this.name = InputState.new({ value: "", placeholder: "Name (optional): a-z 0-9 -" });
+    // Add project: the folder search, and the folder chosen (this.space is "new" then).
+    this.folder = InputState.new({ value: "", placeholder: "Search folders, or paste a path" });
+    this.folder.on("change", (_e, cx) => this.folderChanged(cx));
+    this.folder.on("submit", (_e, cx) => { const f = this.folderRows()[this.folderAt]; if (f) this.choose(f.path, cx); });
+    this.newFolder = null; this.found = []; this.folderAt = 0; this.near = null;
     this.task.focus();
     cx.timer.after(200, () => this.task?.focus());
     if (checking()) return;
+    if (p.add && this.mode === "thread") this.addProject(cx);
     const on = spaces().find((s) => s.id === this.space)?.machine ?? null;
     cx.spawn(async (cx) => {
       try { this.agents = (await knownAgents({ on })).filter((a) => a.installed); } catch { this.agents = []; }
@@ -48,7 +60,7 @@ export default class NewThread extends View {
   }
 
   close() {
-    for (const s of [this.task, this.args, this.branch, this.name]) s?.release();
+    for (const s of [this.task, this.args, this.branch, this.name, this.folder]) s?.release();
     closeOverlay(props()?.overlay);
   }
 
@@ -63,13 +75,23 @@ export default class NewThread extends View {
     const argv = this.argv();
     if (!argv) { this.error = "Pick an agent."; cx.notify(); return; }
     setShared("threads.new.last", { agent: this.agent, codeMode: this.codeMode, notifyLead: this.notifyLead, args: this.args.value() });
-    const space = spaces().find((s) => s.id === this.space);
     if (this.mode === "delegate") return this.delegate(task, argv, cx);
+    if (this.space === "new") {
+      if (!this.newFolder) { this.error = "Pick the project's folder."; cx.notify(); return; }
+      // A new project: a space in that folder, this thread its first tab; more agents beside it.
+      const folder = this.native(this.newFolder);
+      run("space.new", { folder, argv, ...(task ? { task } : {}), focus: true });
+      for (const key of [...this.extra].filter((k) => k !== this.agent)) run("tab.new", { folder, argv: this.argv(key), ...(task ? { task } : {}), focus: false });
+      this.close();
+      return;
+    }
+    const space = spaces().find((s) => s.id === this.space);
+    // Where the project's threads work (else its folder): tab.new would take the focused terminal's.
+    const folder = threads().find((x) => x.space.id === space?.id)?.cwd ?? space?.folder ?? undefined;
     if (this.worktree) {
       const branch = this.branch.value().trim();
       if (!branch) { this.error = "Name the worktree's branch."; cx.notify(); return; }
       // The worktree dialog makes the checkout, then a space there running argv (the task as its prompt).
-      const folder = threads().find((x) => x.space.id === space?.id)?.cwd ?? space?.folder;
       this.close();
       openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280,
         props: { space: space?.id, folder, action: "new", branch, argv: task ? [...argv, task] : argv } });
@@ -77,8 +99,131 @@ export default class NewThread extends View {
     }
     // The first agent's thread is shown (unless kept in the background); the others start beside it.
     const keys = [this.agent, ...[...this.extra].filter((k) => k !== this.agent)];
-    keys.forEach((key, i) => run("tab.new", { space: space?.id, argv: this.argv(key), ...(task ? { task } : {}), focus: !stay && i === 0 }));
+    keys.forEach((key, i) => run("tab.new", { space: space?.id, ...(folder ? { folder } : {}), argv: this.argv(key), ...(task ? { task } : {}), focus: !stay && i === 0 }));
     this.close();
+  }
+
+  // ---- Add project ----------------------------------------------------------------
+
+  native(p) { return isWindows() ? norm(p).replace(/\//g, "\\") : norm(p); }
+  shown(p) {
+    const n = norm(p), h = norm(home());
+    const f = n.toLowerCase() === h.toLowerCase() ? "~" : n.toLowerCase().startsWith(h.toLowerCase() + "/") ? "~" + n.slice(h.length) : n;
+    return isWindows() ? f.replace(/\//g, "\\") : f;
+  }
+
+  /** Folders of the open projects (on this computer). */
+  projectFolders() {
+    const out = new Map();
+    for (const s of spaces()) {
+      if (s.machine) continue;
+      const f = threads().find((x) => x.space.id === s.id)?.cwd ?? s.folder;
+      if (f) out.set(norm(f).toLowerCase(), norm(f));
+    }
+    return [...out.values()];
+  }
+
+  /** The folder picker: search under home and near the open projects, starting the index now. */
+  addProject(cx) {
+    this.adding = true; this.error = null; this.folderAt = 0;
+    const projects = this.projectFolders();
+    this.index = folderIndex(projects);
+    this.folder.focus();
+    cx.timer.after(200, () => this.folder?.focus());
+    // With nothing typed: the folders beside your projects (C:\Code\* when one is C:\Code\app).
+    if (this.near === null) {
+      this.near = [];
+      const known = new Set(projects.map((p) => p.toLowerCase()));
+      const parents = [...new Set(projects.map((p) => p.slice(0, p.lastIndexOf("/"))).filter((p) => p && p.toLowerCase() !== norm(home()).toLowerCase()))];
+      cx.spawn(async (cx) => {
+        for (const dir of parents.slice(0, 6)) {
+          const names = await listDirs(dir);
+          for (const n of names) { const p = `${dir}/${n}`; if (!known.has(p.toLowerCase())) this.near.push(p); }
+        }
+        this.near = this.near.slice(0, 60);
+        cx.notify();
+      });
+    }
+    // The index grows in the background: redraw while it does and something is typed.
+    cx.spawn(async (cx) => {
+      while (this.adding && !this.index.done) { await cx.sleep(400); if (this.folder.value().trim()) { this.search(); cx.notify(); } }
+      if (this.adding) { this.search(); cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  /** A pasted path: offered as it is when it is a folder. */
+  looksLikePath(q) { return /^([a-z]:[\\/]?|~[\\/]?|[\\/]|\\\\)/i.test(q); }
+
+  folderChanged(cx) {
+    this.folderAt = 0;
+    const q = this.folder.value().trim();
+    this.typed = null;
+    if (this.looksLikePath(q)) {
+      const p = norm(q.replace(/^~(?=[\\/]|$)/, home()));
+      const token = this.typedToken = (this.typedToken ?? 0) + 1;
+      // listDirs answers [] for a folder it can't read and for one that isn't there: ask its parent.
+      const parent = p.slice(0, p.lastIndexOf("/")) || p, name = p.slice(p.lastIndexOf("/") + 1);
+      cx.spawn(async (cx) => {
+        const names = /^[a-z]:$/i.test(p) || p === "/" ? ["."] : await listDirs(parent, { hidden: true });
+        if (token !== this.typedToken) return;
+        this.typed = names.includes(".") || names.some((n) => n.toLowerCase() === name.toLowerCase()) ? p : false;
+        cx.notify();
+      });
+    }
+    this.search();
+    cx.notify();
+  }
+
+  search() {
+    const q = this.folder.value().trim();
+    this.found = q && !this.looksLikePath(q) ? searchFolders(this.index?.folders ?? [], q, 40) : [];
+  }
+
+  /** What the picker lists: the pasted path, else matches, else the folders beside your projects. */
+  folderRows() {
+    const q = this.folder.value().trim();
+    if (this.looksLikePath(q)) return this.typed ? [{ path: this.typed, use: true }] : [];
+    return (q ? this.found : this.near ?? []).map((path) => ({ path }));
+  }
+
+  choose(path, cx) {
+    const n = norm(path);
+    // A folder that already is a project: pick that project instead of making a second one.
+    const same = spaces().find((s) => !s.machine && [threads().find((x) => x.space.id === s.id)?.cwd, s.folder].some((f) => f && norm(f).toLowerCase() === n.toLowerCase()));
+    if (same) { this.space = same.id; this.newFolder = null; }
+    else { this.newFolder = n; this.space = "new"; this.worktree = false; }
+    this.adding = false; this.error = null;
+    this.task.focus();
+    cx.notify();
+  }
+
+  picker(t) {
+    const rows = this.folderRows(), q = this.folder.value().trim();
+    const status = this.looksLikePath(q)
+      ? (this.typed === false ? "No such folder" : this.typed === null ? "Looking…" : "")
+      : q ? (rows.length ? (this.index?.done ? "" : "Still looking…") : this.index?.done ? "No folder matches" : "Looking…")
+      : this.near === null || (!this.near.length && this.projectFolders().length) ? "" : rows.length ? "Beside your projects" : "Type a folder's name, or paste its path";
+    return v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
+      .child(h_flex().gap(8).items_center()
+        .child(div().id("add-back").size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Back (Esc)").on_click((_e, cx) => { this.adding = false; this.task.focus(); cx.notify(); })
+          .child(icon("chevron-left", 14)))
+        .child(this.label(t, "ADD PROJECT")).child(div().flex_1())
+        .child(div().text_size(11.5).text_color(t.dim).child(status)))
+      .child(h_flex().h(34).px(10).gap(8).items_center().rounded(7).border_1().border_color(t.accent).bg(t.surface)
+        .child(icon("search", 14, t.dim))
+        .child(Input.new(this.folder).flex_1().h(32).text_size(13).text_color(t.foreground)))
+      .child(v_flex().id("add-list").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
+        .children(rows.map((r, i) => {
+          const name = r.path.slice(r.path.lastIndexOf("/") + 1) || r.path;
+          return h_flex().id(`add-${i}`).flex_none().h(34).px(10).gap(9).items_center().rounded(7).cursor_pointer()
+            .when(i === this.folderAt, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => this.choose(r.path, cx))
+            .child(icon(r.use ? "folder-plus" : "folder", 15, t.accent))
+            .child(div().flex_none().max_w(200).truncate().text_size(13).text_color(t.foreground).child(r.use ? "Use this folder" : name))
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.shown(r.path)));
+        })));
   }
 
   delegate(task, argv, cx) {
@@ -134,6 +279,13 @@ export default class NewThread extends View {
     const field = (child) => h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface).child(child);
     return v_flex().id("new-root").size_full().rounded(12).border_1().border_color(t.input).bg(t.popover).overflow_hidden()
       .on_key_down((e, cx) => {
+        if (this.adding && (e.key === "escape" || e.key === "down" || e.key === "up")) {
+          const n = this.folderRows().length;
+          if (e.key === "escape") { this.adding = false; this.task.focus(); }
+          else if (n) this.folderAt = (this.folderAt + (e.key === "down" ? 1 : n - 1)) % n;
+          cx.stop_propagation(); cx.notify();
+          return;
+        }
         if (e.key === "escape") this.close();
         else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) this.start(Boolean(e.modifiers?.shift), cx);
       })
@@ -144,10 +296,18 @@ export default class NewThread extends View {
         .child(div().flex_1())
         .child(div().id("x").size(26).flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => this.close()).child(icon("x", 14))))
-      .child(v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
+      .when(this.adding && !delegate, (el) => el.child(this.picker(t)))
+      .when(!this.adding || delegate, (el) => el.child(v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
         .when(!delegate, (el) => el.child(this.label(t, "PROJECT")).child(h_flex().gap(6).flex_wrap()
           .children(spaces().slice(0, 8).map((s) => this.chip(t, `sp-${s.id}`, s.id === this.space, h_flex().gap(7).items_center().child(badge(s, 15)).child(div().max_w(120).truncate().child(s.name)),
-            (_e, cx) => { this.space = s.id; cx.notify(); })))))
+            (_e, cx) => { this.space = s.id; cx.notify(); })))
+          // The folder picked under Add project: a project made when this starts.
+          .when(Boolean(this.newFolder), (el) => el.child(this.chip(t, "sp-new", this.space === "new",
+            h_flex().gap(7).items_center().child(icon("folder", 14, t.accent)).child(div().max_w(140).truncate().child(this.newFolder.slice(this.newFolder.lastIndexOf("/") + 1)))
+              .child(div().text_size(11).text_color(t.dim).child("new")),
+            (_e, cx) => { this.space = "new"; this.worktree = false; cx.notify(); }).tooltip(this.shown(this.newFolder))))
+          .child(this.chip(t, "sp-add", false, h_flex().gap(6).items_center().child(icon("folder-plus", 13)).child("Add project"), (_e, cx) => this.addProject(cx))
+            .border_color(t.border).bg(t.canvas).tooltip("Start a thread in another folder: it becomes a project"))))
         .when(delegate, (el) => el.child(this.label(t, "UNDER")).child(h_flex().gap(8).items_center().text_size(13).text_color(t.muted)
           .child(programIcon(th?.lead?.program, 15, t.muted) ?? div())
           .child(div().text_color(t.foreground).child(th?.title ?? "—")).child(div().text_color(t.dim).child(th?.lead?.address ?? ""))))
@@ -168,12 +328,12 @@ export default class NewThread extends View {
           .child(Textarea.new(this.task).size_full().text_size(13.5).text_color(t.foreground)))
         .child(field(Input.new(this.args).flex_1().h(32).text_size(13).text_color(t.foreground)))
         .when(delegate, (el) => el.child(field(Input.new(this.name).flex_1().h(32).text_size(13).text_color(t.foreground))))
-        .when(!delegate && this.worktree, (el) => el.child(field(Input.new(this.branch).flex_1().h(32).text_size(13).text_color(t.foreground)))))
+        .when(!delegate && this.worktree, (el) => el.child(field(Input.new(this.branch).flex_1().h(32).text_size(13).text_color(t.foreground))))))
       .child(h_flex().h(56).px(16).gap(16).items_center().border_t(1).border_color(t.border)
         .when(isClaude(agent), (el) => el.child(this.toggle(t, "codemode", this.codeMode, h_flex().gap(5).items_center().child(icon("zap", 12)).child("Code Mode"),
           "Claude writes JavaScript that calls several tools at once (experimental). Not for computer use or Chrome.", (_e, cx) => { this.codeMode = !this.codeMode; cx.notify(); })))
         .when(delegate, (el) => el.child(this.toggle(t, "notify", this.notifyLead, "Tell the lead when done", "Herdr types a note into the lead agent when this finishes", (_e, cx) => { this.notifyLead = !this.notifyLead; cx.notify(); })))
-        .when(!delegate, (el) => el.child(this.toggle(t, "wt", this.worktree, "New worktree", "Its own branch and checkout (Herdr's worktree dialog)", (_e, cx) => { this.worktree = !this.worktree; cx.notify(); })))
+        .when(!delegate && this.space !== "new", (el) => el.child(this.toggle(t, "wt", this.worktree, "New worktree", "Its own branch and checkout (Herdr's worktree dialog)", (_e, cx) => { this.worktree = !this.worktree; cx.notify(); })))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.blocked).child(this.error ?? ""))
         .child(h_flex().id("go").flex_none().h(32).px(14).gap(7).items_center().rounded(8).bg(t.solid ?? t.foreground).cursor_pointer()
           .text_size(13).font_semibold().text_color(t.solid_foreground ?? t.background).hover((s) => s.opacity(0.9))

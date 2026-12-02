@@ -1,5 +1,5 @@
 // What the threads mods do to the window: jump to an agent, watch one in the side panel, open a
-// file in the preview tab, put text in an agent's prompt. Only "herdr" imports, so a link handler
+// file in the Files tab, put text in an agent's prompt. Only "herdr" imports, so a link handler
 // (link.js, which runs without a view) can use it too. Synced into each mod by install.ps1.
 import { spaces, panes, terminals, layout, run, shared, setShared, exec, window, notify } from "herdr";
 
@@ -73,12 +73,12 @@ export function jumpTo(address) {
   return null;
 }
 
-/** Open a file in the side panel's preview tab, at a line (1-based) when given. */
+/** Open a file in the side panel's Files tab (its preview), at a line (1-based) when given. */
 export function openFile(path, line = null, on = null, from = null) {
   setShared("threads.file", { path, line: line ?? null, on: on ?? null, from: from ?? null, at: Date.now() });
   const recent = (shared("threads.file.recent") ?? []).filter((f) => !(f.path === path && (f.on ?? null) === (on ?? null)));
   setShared("threads.file.recent", [{ path, on: on ?? null, line: line ?? null }, ...recent].slice(0, 12));
-  showPanel("preview");
+  showPanel("files");
 }
 
 /** Open a file in VS Code at a line. */

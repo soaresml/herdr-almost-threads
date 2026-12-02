@@ -1,24 +1,16 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { layout } from "herdr";
 import { extname } from "./paths.js";
 
-export const MOD = "huntaway-files";
-/** Requests from this mod's menus and dialogs to the panel. */
-export const REQUEST = "huntaway-files.request";
-/** In the huntaway layout (its wallpaper is ours), the panel is glass; anywhere else it is solid. */
-const huntaway = () => /^mods\/huntaway-chrome\//.test(layout()?.background?.image ?? "");
-/** Frosted glass on dark themes; nearly solid on light ones, so text keeps its contrast. */
-export const glass = c => !huntaway() || !/^#[0-9a-f]{6}$/i.test(c) ? c : c + (parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16) < 384 ? "cc" : "f5");
-/** Glass edges (dark themes): a faint light rim. */
-const darkTheme = t => { const m = /^#(..)(..)(..)/i.exec(t.background ?? ""); return !m || parseInt(m[1], 16) + parseInt(m[2], 16) + parseInt(m[3], 16) < 384; };
-export const rim = t => !huntaway() ? t.border : darkTheme(t) ? "#ffffff1f" : "#0000001a";
-// herdr-threads: icons come from threads-sidebar, so Preview works without huntaway-files.
+export const MOD = "threads-files";
+/** Requests from this mod's menus and dialogs to the Files tab. */
+export const REQUEST = "threads-files.request";
+// Icons are the layout's own (threads-sidebar/icons).
 export const icon = name => `mods/threads-sidebar/icons/${name}.svg`;
 
 const stop = (_e, cx) => cx.stop_propagation();
 export function iconButton(id, name, tooltip, onClick, t, active = false, size = 24) {
-  return h_flex().id(id).size(size).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+  return h_flex().id(id).size(size).flex_none().items_center().justify_center().rounded(5).cursor_pointer()
     .when(active, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).tooltip(tooltip)
     .on_mouse_down("left", stop).on_click(onClick)
     .child(svg(icon(name)).size(14).text_color(active ? t.foreground : t.muted));

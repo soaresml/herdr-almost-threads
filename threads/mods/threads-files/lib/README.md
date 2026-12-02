@@ -1,0 +1,21 @@
+# From herdr-huntaway
+
+`preview.js`, `system.js`, `paths.js`, `markdown.js` and `ui.js` come from
+[herdr-huntaway](https://github.com/Hon-Lu/herdr-huntaway) `huntaway/mods/huntaway-files`
+(commit `faa574c`, Apache 2.0). The Files tab uses its `Preview` class to draw a file (code with
+syntax colors, Markdown as Preview / Split / Code, images with zoom, cards for binary and large
+files, editing with Save), and its listing, Git and search helpers for the tree.
+
+The tree (`../tree.js`) and the menu (`../menu.js`) started from huntaway-files' `panel.js` and
+`menu.js` but are threads' own now: they follow the thread, open files in this tab, and look like
+the other panel tabs. Change those freely.
+
+Changed in this folder, and nothing else (keep it that way, so an update is a plain copy plus
+these):
+
+- `ui.js`: `MOD` and `REQUEST` name this mod (`threads-files`); no glass or rim (huntaway's
+  wallpaper look); `icon()` reads `mods/threads-sidebar/icons/`; icon buttons round 5 px.
+- `system.js`: the image cache is `.cache/threads-files` (each mod sweeps its own cache of files
+  older than an hour, which would take the other's shown images); `sh`'s `$0` is `threads-files`.
+
+To update: copy the five files again from herdr-huntaway, then redo the changes above.
