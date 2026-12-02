@@ -1,0 +1,108 @@
+// The side panel's tab strip: Agents, Changes, Files, then one tab per sub-agent you opened to
+// watch. A watched sub-agent's live terminal fills the panel (a layout terminal block, swapped in
+// with layout.set): you can read it and type into it while the thread keeps the main view.
+// Shared state: "threads.watch" = [address...] (open tabs), the stack's active child says which shows.
+import { View, div, svg } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking } from "herdr";
+import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
+
+const BASE = [
+  { id: "agents", label: "Agents", icon: "bot" },
+  { id: "changes", label: "Changes", icon: "git-compare" },
+  { id: "files", label: "Files", icon: "files" },
+];
+
+export default class PanelTabs extends View {
+  init(_props, cx) {
+    this.stopping = false;
+    // The watch bar is a second copy: only the strip answers keys.
+    if (checking() || props()?.part) return;
+    // Keys (keys.json "layout:threads"): threads-panel.next / prev walk the panel's tabs.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        const body = find(layout(), "panel-body");
+        if (c === "next" || c === "prev") {
+          const order = [...BASE.map((b) => b.id), ...((shared("threads.watch") ?? []).length ? ["watch"] : [])];
+          const at = order.indexOf(body?.active);
+          const to = order[(at + (c === "next" ? 1 : order.length - 1)) % order.length];
+          if (to === "watch") watch(shared("threads.watching") ?? shared("threads.watch")[0]);
+          else run("layout.select", { stack: "panel-body", child: to });
+        }
+        cx.notify();
+      }
+    });
+  }
+
+  button(t, id, name, tip, action, color) {
+    return div().id(id).size(28).flex_none().flex().items_center().justify_center().rounded(6).text_color(color ?? t.dim)
+      .hover((s) => s.bg(t.hover).text_color(color ?? t.foreground)).tooltip(tip).on_click(action).child(icon(name, 14));
+  }
+
+  // Over a watched sub-agent's terminal: what it is, and where it can go.
+  watchBar(t) {
+    const address = props().terminal;
+    const k = terminals().find((x) => x.address === address);
+    if (!k) return h_flex().size_full().px(12).items_center().text_size(12.5).text_color(t.dim).bg(t.surface).child("It has ended.");
+    const st = k.status === "error" ? "blocked" : k.status;
+    const parent = k.parent;
+    return h_flex().size_full().pl(12).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_size(12.5)
+      .child(programIcon(k.program, 14, t.muted) ?? icon("bot", 14, t.muted))
+      .child(div().min_w(0).truncate().font_medium().text_color(t.foreground).child(k.name || k.template || address))
+      .child(div().flex_none().text_size(11.5).text_color(t.dim).child(parent ? `${address} · under ${parent}` : address))
+      .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
+      .when(st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
+      .child(div().flex_1())
+      .child(this.button(t, "wb-keep", "maximize", "Open in the thread as a pane", () => { run("terminal.keep", { terminal: address, place: "right" }); unwatch(address); }))
+      .child(this.button(t, "wb-peek", "external", "Peek over the thread", () => run("terminal.peek", { terminal: address })))
+      .child(this.stopping
+        ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
+          .on_click((_e, cx) => { this.stopping = false; run("terminal.kill", { terminal: address }); unwatch(address); notify({ title: "Stopped", body: k.name || address, level: "info", timeout: 2500 }); cx.notify(); })
+          .child("Stop?")
+        : this.button(t, "wb-stop", "square", "Stop it and what it started", (_e, cx) => { this.stopping = true; cx.notify(); }, t.blocked))
+      .child(this.button(t, "wb-close", "x", "Close this tab (it keeps running)", () => unwatch(address)));
+  }
+
+  tab(t, id, label, pic, on, action, close) {
+    return h_flex().id(`pt-${id}`).flex_none().h(28).pl(9).pr(close ? 4 : 10).gap(6).items_center().rounded(6).cursor_pointer()
+      .text_size(12.5).text_color(on ? t.foreground : t.muted)
+      .when(on, (el) => el.bg(t.raised))
+      .when(!on, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .on_click(action)
+      .when(Boolean(pic), (el) => el.child(pic))
+      .when(Boolean(label), (el) => el.child(div().max_w(130).truncate().child(label)))
+      .when(Boolean(close), (el) => el.child(div().id(`pt-x-${id}`).size(18).flex().items_center().justify_center().rounded(4).text_color(t.dim)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); close(); }).child(icon("x", 11))));
+  }
+
+  render() {
+    const t = theme();
+    if (props()?.part === "watch") return this.watchBar(t);
+    const body = find(layout(), "panel-body");
+    const active = body?.active ?? "agents";
+    const th = currentThread(threads());
+    const term = new Map(terminals().map((k) => [k.address, k]));
+    // Watched terminals that ended drop out.
+    const open = (shared("threads.watch") ?? []).filter((a) => term.has(a));
+    const watching = shared("threads.watching");
+    const subs = th?.subs.filter((k) => k.agent) ?? [];
+    return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
+      .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()
+        // With sub-agent tabs open, the fixed tabs keep only their icons (the shown one its label).
+        .children(BASE.map((b) => this.tab(t, b.id, open.length && active !== b.id ? (b.id === "agents" && subs.length ? String(subs.length) : "") : b.id === "agents" && subs.length ? `${b.label} ${subs.length}` : b.label,
+          icon(b.icon, 13), active === b.id, () => run("layout.select", { stack: "panel-body", child: b.id }))
+          .tooltip(b.label)))
+        .when(open.length > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(t.border)))
+        .children(open.map((a) => {
+          const k = term.get(a);
+          const st = k?.status;
+          const dot = div().size(6).rounded(3).flex_none().bg(st === "working" ? t.working : st === "blocked" || st === "error" ? t.blocked : t.dim);
+          return this.tab(t, a, k?.name || k?.template || a, h_flex().gap(5).items_center().child(dot).child(programIcon(k?.program, 13, t.muted) ?? div()),
+            active === "watch" && watching === a, () => watch(a), () => unwatch(a));
+        })))
+      .child(this.button(t, "pt-delegate", "split", "Delegate a task to a sub-agent",
+        () => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: { delegate: true } })))
+      .child(this.button(t, "pt-close", "x", "Close panel", () => run("layout.hide", { id: "panel" })));
+  }
+}

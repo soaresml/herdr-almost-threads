@@ -1,0 +1,11 @@
+{
+  "layout:threads": {
+    "ctrl-shift-t": "mod.open:threads-new",
+    "ctrl-shift-d": "threads-details.toggle",
+    "ctrl-shift-j": "layout.toggle:panel",
+    "ctrl-shift-up": "threads-sidebar.prev",
+    "ctrl-shift-down": "threads-sidebar.next",
+    "ctrl-shift-]": "threads-panel.next",
+    "ctrl-shift-[": "threads-panel.prev"
+  }
+}

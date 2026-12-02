@@ -1,0 +1,39 @@
+# Working on herdr-threads
+
+A Herdr App layout (`threads/`). Read `threads/RECIPE.md` for how it looks and behaves. Herdr's own
+guide is `~/.config/herdr-app/AGENTS.md`; `gpui-kit.d.ts` and `herdr.d.ts` beside it are the truth
+for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
+
+## Where to edit
+
+- `threads/shared/model.js` is the one thread model. Mods can't import across folders, so
+  `install.ps1` (or `install.ps1 -Sync`) copies it into each `threads-*` mod that uses it. Never
+  edit a mod's `model.js` copy.
+- Icons live in `threads/mods/threads-sidebar/icons/`; other mods reference them by path
+  (`mods/threads-sidebar/icons/<name>.svg`).
+- Install with `install.ps1`, then `herdr-app check ~/.config/herdr-app/mods/<mod>` for each
+  changed mod and `herdr-app status` for errors. Never copy the installed layout back: the panel's
+  watch tab rewrites it at run time.
+- `threads-pane` and `threads-changes` started from Herdr's shipped `pane` and `changes`
+  (Apache 2.0; their first line says so).
+- A change in look or behavior also updates `threads/RECIPE.md`, and `README.md` if users see it.
+
+## Gotchas
+
+- `writeTextFile(path, text, expected)` overwrites only when `expected` is the current content.
+- `window().visible` is false while the monitor sleeps; polling views pause then.
+- Closing an overlay from its own `init` timer cancels that copy's pending work.
+- Heredoc Python mangles JS regex escapes; use the Edit tool for regex lines.
+
+## Editing files here
+
+- Files are UTF-8 without BOM, CRLF.
+- Commit messages are one line, `type: 內容` (feat / fix / chore / refactor / test). Push only when
+  the person says so.
+
+## Testing
+
+- Fake agents: a PowerShell script that writes `ESC ]7501;state=working:app=claude-code ESC \`
+  and an OSC 0 title; sub-agents with `hc run --bg --keep --parent <terminal> --no-notify -- ...`.
+- `herdr-app shot` to look; clean up demo spaces (`space.close` with `"confirmed": true`) and
+  `zz-*` mods afterwards.
