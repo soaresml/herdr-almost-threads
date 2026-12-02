@@ -1,5 +1,5 @@
 // The thread list: every Herdr tab as a thread card, the way a control plane for agents lists
-// its work. Three lines per card: the project badge and name with the status (or how long ago it
+// its work. One line per tab: the program icon, the title, its sub-agents and status (or how long ago it
 // last changed), the thread's title, then its branch, running sub-agents and the agent's icon.
 // Sections: Pinned, the active list (newest return first, waiting-on-you first), Working, and
 // Settled folded at the bottom. Grouped by space instead: each space a header with its tabs
@@ -79,17 +79,18 @@ export default class Sidebar extends View {
         .child(div().text_color(t.muted).child("Threads"))));
   }
 
-  // Line one: the project, then the status where the time would be.
+  // The right end of a row: the status while there is one (Working 3m, Approval, Done), else how
+  // long ago the tab last changed.
   statusNode(t, th) {
     if (th.status === "working") {
       return h_flex().flex_none().gap(5).items_center().text_size(12).text_color(t.working)
-        .child(svg(ICON("spinner")).size(12).flex_none().spin(900))
+        .child(svg(ICON("spinner")).size(11).flex_none().spin(900))
         .child(div().font_medium().child(`Working ${elapsed(th.working_since)}`.trim()));
     }
     const s = STATUS[th.status];
     if (s) {
-      return h_flex().flex_none().gap(5).items_center().text_size(12).font_semibold().text_color(s.color(t))
-        .child(icon(s.icon, 13)).child(s.label);
+      return h_flex().flex_none().gap(4).items_center().text_size(12).font_semibold().text_color(s.color(t))
+        .child(icon(s.icon, 12)).child(s.label);
     }
     return div().flex_none().text_size(12).text_color(t.dim).child(ago(th.changed_at));
   }
@@ -98,14 +99,30 @@ export default class Sidebar extends View {
   subAgent(th) { openThread(th, run); newThread({ delegate: true }); }
   showSubs(th) { openThread(th, run); run("layout.select", { stack: "panel-body", child: "agents" }); run("layout.show", { id: "panel" }); }
 
+  /** A small button at a row's right end; its press never selects or drags the row. */
+  rowButton(t, id, name, tip, action) {
+    return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+      .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); action(); })
+      .child(icon(name, 13));
+  }
+
+  /** One tab, one 32 px line, as agent harnesses list their work: the program's icon, the title
+   *  (cut with …), then on the right its sub-agents when it has any, and its status, which only
+   *  shows when there is one (else how long ago it changed). Listed by recency, the space's
+   *  badge ends the row (one column); grouped, the space is the header above. On hover the time
+   *  gives way to New sub-agent (a tab with a main agent): the list's way to start one. */
   card(t, th, grouped, drag) {
     const on = th.active;
     const subs = th.runningSubs;
     const allSubs = th.subs.filter((k) => k.agent).length;
-    const pic = programIcon(th.program, 14, t.dim);
+    const pic = programIcon(th.program, 14, on ? t.muted : t.dim) ?? icon("terminal", 14, t.dim);
     const hover = this.hovered === th.id && !this.dragging();
     const mark = drag ? this.mark(t, "tab", th.id) : null;
-    return v_flex().id(`th-${th.id}`).flex_none().relative().px(10).py(8).gap(3).rounded(8).cursor_pointer()
+    const status = th.status === "working" || Boolean(STATUS[th.status]);
+    const offer = hover && Boolean(th.lead);
+    return h_flex().id(`th-${th.id}`).flex_none().relative().h(32).pl(9).pr(6).gap(8).items_center().rounded(7).cursor_pointer()
       .when(Boolean(drag), (el) => el
         .on_mouse_down("left", () => this.press("tab", drag, th.id))
         .on_mouse_move((e, cx) => this.dragOver("tab", th.id, e, cx)))
@@ -114,36 +131,25 @@ export default class Sidebar extends View {
       .when(!(this.dragging() && this.drag.id === th.id), (el) => el.active((s) => s.opacity(0.8)))
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .tooltip(grouped ? th.title : `${th.title} · ${th.space.name}`)
       .on_hover((h, cx) => { if (h) this.hovered = th.id; else if (this.hovered === th.id) this.hovered = null; cx.notify(); })
       .on_click(() => { if (!this.dragging()) openThread(th, run); })
       .on_mouse_down("right", () => openOverlay({ mod: "threads-menu", kind: "popup", width: 220, height: 300, props: { thread: th.id } }))
-      .when(!grouped, (el) => el.child(h_flex().h(18).gap(7).items_center()
-        .child(badge(th.space, 15))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(th.space.name))
-        .child(this.statusNode(t, th))))
-      .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(14).font_medium().text_color(on || th.status === "blocked" || th.status === "done" ? t.foreground : t.muted)
-          .when(th.status === "working", (el) => el.loop("opacity", { from: 0.55, to: 1, period: 1600 }))
-          .child(th.title))
-        .when(grouped, (el) => el.child(this.statusNode(t, th))))
-      .when(Boolean(th.branch || pic || allSubs || th.pinned), (el) => el.child(h_flex().h(18).gap(6).items_center().text_size(12).text_color(t.dim)
-        .when(Boolean(th.branch), (el) => el.child(icon("folder-git-2", 13)).child(div().flex_1().min_w(0).truncate().child(th.branch)))
-        .when(!th.branch, (el) => el.child(div().flex_1()))
-        .when(th.pinned, (el) => el.child(icon("pin", 12)))
-        // On hover, a tab with a main agent offers a sub-agent: the way to start one from the list.
-        .when(hover && Boolean(th.lead), (el) => el.child(h_flex().id(`th-sub-${th.id}`).flex_none().h(18).px(5).gap(4).items_center().rounded(4)
-          .text_size(11.5).text_color(t.muted).bg(t.raised).hover((s) => s.text_color(t.foreground))
-          .tooltip("New sub-agent under this tab's main agent")
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); this.subAgent(th); })
-          .child(icon("split", 11)).child("Sub-agent")))
-        .when(allSubs > 0, (el) => el.child(h_flex().id(`th-subs-${th.id}`).flex_none().h(18).px(3).gap(3).items_center().rounded(4)
-          .tooltip(`${subs} of ${allSubs} sub-agents working: show them`)
-          .text_color(subs ? t.working : t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground))
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); this.showSubs(th); })
-          .child(icon("bot", 13)).child(String(subs || allSubs))))
-        .when(Boolean(pic), (el) => el.child(pic))))
+      .child(pic)
+      .child(div().flex_1().min_w(0).truncate().text_size(13.5).when(on, (el) => el.font_medium())
+        .text_color(on || th.status === "blocked" || th.status === "done" ? t.foreground : t.muted)
+        .when(th.status === "working", (el) => el.loop("opacity", { from: 0.55, to: 1, period: 1600 }))
+        .child(th.title))
+      .when(allSubs > 0, (el) => el.child(h_flex().id(`th-subs-${th.id}`).flex_none().h(20).px(4).gap(3).items_center().rounded(5)
+        .text_size(11.5).text_color(subs ? t.working : t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground))
+        .tooltip(`${subs} of ${allSubs} sub-agents working: show them`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.showSubs(th); })
+        .child(icon("bot", 12)).child(String(subs || allSubs))))
+      .when(status || !offer, (el) => el.child(this.statusNode(t, th)))
+      .when(offer, (el) => el.child(this.rowButton(t, `th-sub-${th.id}`, "split", "New sub-agent under this tab's main agent", () => this.subAgent(th))))
+      // Listed by recency: the space's badge last, so the badges line up in one column.
+      .when(!grouped, (el) => el.child(badge(th.space, 14)))
       .when(Boolean(mark), (el) => el.child(mark));
   }
 
@@ -229,7 +235,7 @@ export default class Sidebar extends View {
       .when(Boolean(ids), (el) => el.on_mouse_move((e, cx) => this.dragOver("space", id, e, cx)))
       .when(this.dragging() && this.drag.id === id, (el) => el.opacity(0.45))
       .child(head)
-      .when(!closed, (el) => el.child(v_flex().ml(15).pl(7).mt(2).gap(2).border_l(1).border_color(t.border)
+      .when(!closed, (el) => el.child(v_flex().ml(15).pl(6).mt(1).gap(1).border_l(1).border_color(t.border)
         .children(mine.map((th) => this.card(t, th, true, ids ? tabIds : null)))))
       .when(Boolean(mark), (el) => el.child(mark));
   }

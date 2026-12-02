@@ -31,25 +31,24 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   names; Enter opens the first match), then three 28 px icon buttons: group by space
   (`list-filter`, accent while on), new space (`folder-plus`: the New tab dialog on Add
   space), new tab (`square-pen`).
-- **Tab cards**, 8 px corners, 10×8 px padding, three lines:
-  1. a two-letter space badge (15 px tall; "harbor-api" HA, "harbor" HR; the space's color at
-     14% behind the letters in that color), the space name (12.5 px, `muted`), and on the right
-     the status: `Approval` with a shield (`blocked`), `Done` with a check (`done`),
-     `Working 4m` with a spinner (`working`), else how long ago it last
-     changed (`12m`, `3h`, `dim`).
-  2. the title, 14 px medium: the tab's name if someone named it, else the main agent's terminal
-     title (Claude Code sets it to the task), else the folder for a shell. Breathes (opacity
-     0.55–1, 1.6 s) while working.
-  3. branch with `folder-git-2`, a pin when pinned, running sub-agents (`bot` + count, `working`
-     color when any work; a click opens them in the Agents tab) and the agent's program icon. On
-     hover, a tab with a main agent shows a `split` "Sub-agent" chip there: New sub-agent under
-     it, the list's own way to start one.
-  The shown tab has the `selected` fill (#1f1f24).
+- **Tab rows**, one 32 px line each, 7 px corners, as agent harnesses list their work: the
+  program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
+  if someone named it, else the main agent's terminal title, which Claude Code sets to the task,
+  else the folder for a shell; breathes, opacity 0.55–1 over 1.6 s, while working; medium weight
+  on the shown tab), then on the right: its sub-agents when it has any (`bot` + count, `working`
+  color while any work; a click opens them in the Agents tab), and its status, which only shows
+  when there is one (`Approval` with a shield in `blocked`, `Done` with a check in `done`,
+  `Working 4m` with a spinner in `working`), else how long ago it last changed (`12m`, `3h`,
+  `dim`). On hover the time gives way to a `split` button, New sub-agent under the tab's main
+  agent (a tab with one): the list's own way to start one. Listed by recency, the space's
+  two-letter badge (14 px; "harbor-api" HA; its color at 14% behind the letters) ends the row,
+  one column for all; grouped, the space is the header above. The branch lives in the details
+  card. The shown tab has the `selected` fill (#1f1f24); the tooltip is the full title.
 - **Sections**: Pinned (agents pinned with `terminal.pin`), the main list (Approval first, then
   newest change), Working (tabs whose agent is working, oldest start first), Settled (folded,
   with its count). Grouped mode lists the main list by space, in Herdr's order: a 30 px header
   (chevron, badge, name semibold, the tab count while folded, `+` New tab in it) and its tabs
-  nested under it, 15 px in on a 1 px `border` guide line, so spaces and tabs read as two
+  nested under it, 15 px in on a 1 px `border` guide line, 1 px apart, so spaces and tabs read as two
   levels. Drag a space's header to move the space, or a tab to move it within its space
   (`space.move`, `tab.move`), as huntaway's lists do: the dragged one dims to 0.45, and a 2 px
   `accent` line on the item under the pointer shows where it lands (below it when coming from
