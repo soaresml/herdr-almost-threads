@@ -107,9 +107,20 @@ export default class NewThread extends View {
       if (!this.newFolder) { this.error = "Pick the space's folder."; cx.notify(); return; }
       // A new project: a space in that folder, this thread its first tab; more agents beside it.
       const folder = this.native(this.newFolder);
-      run("space.new", { folder, ...launch(argv), ...(task ? { task } : {}), focus: true });
+      // Made in the background, then shown: a space made shown (focus: true) often cuts Claude
+      // Code's fullscreen start short (3 in 4 tries; it falls back to its classic screen and says
+      // so), while one shown a moment after it is made starts fine (4 in 4).
+      const before = new Set(spaces().map((s) => s.id));
+      run("space.new", { folder, ...launch(argv), ...(task ? { task } : {}), focus: false });
       for (const key of [...this.extra].filter((k) => k !== this.agent)) run("tab.new", { folder, argv: this.argv(key), ...(task ? { task } : {}), focus: false });
-      this.close();
+      cx.spawn(async (cx) => {
+        for (let i = 0; i < 40; i++) {
+          const made = spaces().find((s) => !before.has(s.id) && s.tabs?.length);
+          if (made) { run("tab.select", { id: made.tabs[0].id }); break; }
+          await cx.sleep(50);
+        }
+        this.close();
+      });
       return;
     }
     const space = spaces().find((s) => s.id === this.space);
