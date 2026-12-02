@@ -1,15 +1,17 @@
-// The side panel's Agents tab: the thread's agents as a tree (the lead, then what each one started
-// with `hc run`), each a card with its status and the last thing it printed. Actions on each card:
-// watch it live in a panel tab, peek, give it a pane in the thread, focus it, stop it (asks twice;
+// The side panel's Agents tab: the tab's agents as a tree (the main agent, then what each one
+// started with `hc run`), each a card with its status and the last thing it printed.
+// A click looks at it, as everywhere (actions.js jumpTo): an agent with a pane gets focus, one
+// without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
-// or finished) stays, dimmed, with how it ended; the eye
-// shows its last lines in the card; × removes it (hc rm), "Clear ended" all of them. terminals()
-// lists only live terminals, so the ended ones come from hc ls --all, read with the last lines.
+// or finished) stays, dimmed, with how it ended: a click shows its last lines in the card, ×
+// removes it (hc rm), "Clear ended" all of them. terminals() lists only live terminals, so the
+// ended ones come from hc ls --all.
 // The bottom button delegates a new task to a sub-agent of the lead (threads-new).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme, hc, layout, window, openOverlay, notify, checking, settings } from "herdr";
-import { threads, currentThread, agentTree, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
+import { threads, currentThread, agentTree, icon, programIcon, find, unwatch, folderLabel, ICON } from "./model.js";
+import { jumpTo, openInPanel, openAsPane } from "./actions.js";
 
 // The last line worth reading from a terminal's screen: above an agent's input box (the last two
 // rules of ─), skipping blank and decoration lines.
@@ -36,8 +38,7 @@ const STATUS = {
 const ended = (r, t) => r.reason === "killed" ? { text: "Stopped", color: t.dim }
   : r.exit === 0 ? { text: "Done", color: t.done } : { text: r.exit != null ? `Exited ${r.exit}` : "Ended", color: t.blocked };
 
-/** A terminal's command as typed: hc keeps a shell line as one argument. */
-const command = (r) => (r.argv?.length ? r.argv.join(" ") : "");
+
 
 export default class Agents extends View {
   init(_props, cx) {
@@ -145,7 +146,8 @@ export default class Agents extends View {
   card(t, r) {
     const s = r.ended ? ended(r, t) : (STATUS[r.status] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
-    const cmd = !r.agent ? command(r) : "";
+    // A terminal says where it is (its own argv is how hc started the shell: no use to read).
+    const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
     const tail = r.ended && this.tail?.address === r.address ? this.tail : null;
     const line = this.lines[r.address];
     const label = r.name || (r.paneless ? r.program?.name || r.address : r.title);
@@ -154,7 +156,8 @@ export default class Agents extends View {
       .when(r.depth > 0, (el) => el.child(div().w(12).h(22).mr(6).flex_none().border_l(1.5).border_b(1.5).border_color(t.input).rounded_bl(6)))
       .child(v_flex().id(`agc-${r.address}`).flex_1().min_w(0).px(10).py(8).gap(4).rounded(8).border_1().border_color(r.focused ? t.input : t.border).bg(t.surface)
         .cursor_pointer().hover((st) => st.border_color(t.input))
-        .on_click(() => (r.paneless ? watch(r.address) : run("pane.focus", { pane: r.pane })))
+        .tooltip(r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane")
+        .on_click((_e, cx) => (r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
         .child(h_flex().gap(8).items_center()
           .child((r.agent ? programIcon(r.program, 15, t.muted) : null) ?? icon(r.agent ? "bot" : "terminal", 15, t.muted))
           .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(label))
@@ -168,14 +171,12 @@ export default class Agents extends View {
           .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " ")))))
         .child(h_flex().gap(2).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-            .child(r.paneless ? [r.agent ? "sub-agent" : "terminal", cmd, r.children ? `started ${r.children}` : ""].filter(Boolean).join(" · ")
+            .child(r.paneless ? [r.agent ? "sub-agent" : "terminal", where, r.children ? `started ${r.children}` : ""].filter(Boolean).join(" · ")
               : r.children ? `in this tab · started ${r.children}` : "in this tab"))
-          .when(r.paneless, (el) => el
-            .child(this.action(t, `w-${r.address}`, tail ? "eye-off" : "eye", r.ended ? (tail ? "Hide its last lines" : "Its last lines") : "Watch live in the panel",
-              (cx) => (r.ended ? this.toggleTail(r.address, cx) : watch(r.address))))
-            .when(!r.ended, (el) => el.child(this.action(t, `k-${r.address}`, "maximize", "Open in the tab as a pane", () => run("terminal.keep", { terminal: r.address, place: "right" })))))
-          .when(!r.paneless, (el) => el.child(this.action(t, `f-${r.address}`, "terminal", "Focus its pane", () => run("pane.focus", { pane: r.pane }))))
-          .when(!r.ended, (el) => el.child(this.action(t, `p-${r.address}`, "external", "Peek over the tab", () => run("terminal.peek", { terminal: r.address }))))
+          // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
+          .when(r.paneless && !r.ended, (el) => el
+            .child(this.action(t, `w-${r.address}`, "panel-right", "Open in the side panel", () => openInPanel(r.address)))
+            .child(this.action(t, `k-${r.address}`, "split-right", "Open as a pane in this tab", () => openAsPane(r.address))))
           .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
           .when(r.paneless && !r.ended, (el) => el.child(stopping
             ? div().id(`s2-${r.address}`).h(22).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)

@@ -63,16 +63,18 @@ Right of that:
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
   - **Agents**: the tab's agents as a tree (each level 18 px in, a rounded `input`-colored
-    elbow): program icon, name, address, status, the last line it printed, and actions: watch,
-    open as a pane, peek, focus, stop ("Stop this agent" / "Stop this terminal"; the first click
-    turns it into "Stop?" for 3 s, the second ends it and removes its record). A terminal shows
-    `terminal` and its command in the footer. One that ended by itself (from `hc ls --all`:
-    `terminals()` lists only live ones) stays dimmed with Exited N (`blocked`) or Done; stopped
-    ones (killed: Stop, `exit`, closed elsewhere) were ended on purpose, so they never show and
-    their records are removed;
-    its eye shows its last 14 lines in the card, × removes it (`hc rm`), and "Clear ended (n)" at
-    the top removes them all. A New sub-agent button at the bottom. The watch bar's × is "Back
-    to Agents (it keeps running)": closing the shown one goes to the next watched one still
+    elbow): program icon (a terminal's: `terminal`), name, address, status, the last line it
+    printed, and a footer (`in this tab`, `sub-agent`, or `terminal · ~\folder`; a shell's argv
+    is how hc started it, never shown). A click looks at it (see "Looking at an agent"). Buttons
+    on a paneless one: Open in the side panel (`panel-right`), Open as a pane in this tab
+    (`split-right`), Stop ("Stop this agent" / "Stop this terminal"; the first click turns it
+    into "Stop?" for 3 s, the second ends it and removes its record). One that ended by itself
+    (from `hc ls --all`: `terminals()` lists only live ones) stays dimmed with Exited N
+    (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
+    and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
+    closed elsewhere) were ended on purpose: they never show and their records are removed. A
+    New sub-agent button at the bottom. The watch bar: Open as a pane, Stop, and × "Back to
+    Agents (it keeps running)": closing the shown one goes to the next watched one still
     running, else back to Agents (`unwatch` reads the slot itself); one that ends does the same.
   - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
     newest first, each row 40 px with an icon, a name and a dim second line:
@@ -165,6 +167,22 @@ Pin/Unpin, Settle/Un-settle, New sub-agent…, New tab in this space…, Copy ad
 VS Code, Close tab (asks again).
 
 ## How it behaves
+
+### Looking at an agent
+
+One rule in every mod (`actions.js` `jumpTo`, `openInPanel`, `openAsPane`), so a click means the
+same thing on an Agents card, a details-card row, a Mentions row and a Go to result:
+
+- An agent or terminal with a pane in a tab: the click goes there and focuses the pane.
+- One without (a sub-agent, a background terminal): the click peeks at it over its tab, with
+  Herdr's own peek (Ctrl+click on an address does the same; Esc closes; its Keep gives it a
+  tab). A glance should cost nothing, so it never moves the layout.
+- One that ended by itself: the click shows its last lines in place.
+- Keeping one in view is a deliberate second step, with the same buttons in the same order
+  everywhere: Open in the side panel (`panel-right`, a watch tab), Open as a pane in this tab
+  (`split-right`, `terminal.keep`), then Stop.
+- Started from New sub-agent: one that waits for you (a terminal, or an agent with no task) is
+  peeked at, ready to type into; one with a task works on its own and shows in the lists.
 
 - working: spinner and duration on the card and header, the card moves to Working; blocked:
   `Approval` / `Needs approval`, listed first; done: `Done` until you look (then idle); idle: the

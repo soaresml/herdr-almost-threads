@@ -10,7 +10,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, hc, exec, run, home, readTextFile, layout, terminals, setShared, checking, window } from "herdr";
 import * as fs from "fs/promises";
 import { threads, currentThread, icon, programIcon, ICON, find } from "./model.js";
-import { jumpTo, openFile, openInEditor, openUrl, insertText, mentionText } from "./actions.js";
+import { jumpTo, openInPanel, openFile, openInEditor, openUrl, insertText, mentionText } from "./actions.js";
 import { extractRefs, resolvePath, rootsIn } from "./refs.js";
 import { transcriptText } from "./transcript.js";
 
@@ -210,9 +210,9 @@ export default class Mentions extends View {
             .child(div().flex_none().text_size(11.5).text_color(t.dim).child(r.address))
             .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(10).flex_none().text_color(color).spin(900)))
             .when(st && st !== "working" && st !== "idle", (el) => el.child(div().size(6).rounded(3).flex_none().bg(color))),
-          (k?.cwd ? base(k.cwd) : "") + fromLabel(r), "Go to it",
+          (k?.cwd ? base(k.cwd) : "") + fromLabel(r), "Look at it (a pane, or a peek)",
           () => jumpTo(r.address),
-          [this.btn(t, id + "-p", "external", "Peek", () => run("terminal.peek", { terminal: r.address }))]);
+          [this.btn(t, id + "-p", "panel-right", "Open in the side panel", () => openInPanel(r.address))]);
       }
       if (r.kind === "pr") {
         const what = r.issue ? "issue" : "pr";

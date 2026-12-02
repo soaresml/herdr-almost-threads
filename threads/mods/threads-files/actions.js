@@ -64,20 +64,47 @@ export function unwatch(address) {
   setShared("threads.watching", null);
 }
 
-/** Go to a terminal: its space, tab and pane when it has one; else watch it in the side panel. */
+// Looking at an agent or terminal: one rule in every mod (RECIPE, "Looking at an agent").
+//   It has a pane: go to its tab and focus the pane.
+//   It has none (a sub-agent, a background terminal): peek at it over its tab, Herdr's own way
+//   (Ctrl+click on an address does the same; Esc closes; the peek's Keep gives it a tab).
+//   Kept in view on purpose: the side panel (watch) or a pane (terminal.keep), from buttons.
+
+/** Shows a tab: its space first when another one shows. */
+function showTab(tab) {
+  const space = spaces().find((s) => s.tabs.some((t) => t.id === tab));
+  if (space && !space.active) run("space.select", { id: space.id });
+  run("tab.select", { id: tab });
+}
+
+/** Look at a terminal (see above): "pane", "peek", or null when it has ended. */
 export function jumpTo(address) {
   const pane = panes().find((p) => p.terminal === address);
   if (pane) {
-    const space = spaces().find((s) => s.tabs.some((t) => t.id === pane.tab));
-    if (space && !space.active) run("space.select", { id: space.id });
-    run("tab.select", { id: pane.tab });
+    showTab(pane.tab);
     run("pane.focus", { pane: pane.pane });
     return "pane";
   }
-  if (terminals().some((k) => k.address === address && k.state === "live")) { watch(address); return "watch"; }
-  notify({ title: "Not running", body: `${address} has ended.`, level: "info", timeout: 2500 });
-  return null;
+  const term = new Map(terminals().map((k) => [k.address, k]));
+  if (term.get(address)?.state !== "live") {
+    notify({ title: "Not running", body: `${address} has ended.`, level: "info", timeout: 2500 });
+    return null;
+  }
+  // Over the tab it belongs to: the nearest ancestor with a pane.
+  const seen = new Set();
+  for (let a = term.get(address)?.parent; a && !seen.has(a); a = term.get(a)?.parent) {
+    seen.add(a);
+    const p = panes().find((x) => x.terminal === a);
+    if (p) { showTab(p.tab); break; }
+  }
+  run("terminal.peek", { terminal: address });
+  return "peek";
 }
+
+/** Keep one in view beside the tab: the side panel's watch tab. */
+export const openInPanel = (address) => watch(address);
+/** Keep one in view as a pane of the tab it is shown in. */
+export const openAsPane = (address) => { run("terminal.keep", { terminal: address, place: "right" }); unwatch(address); };
 
 /** Open a file in the side panel's Files tab (its preview), at a line (1-based) when given. */
 export function openFile(path, line = null, on = null, from = null) {

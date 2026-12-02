@@ -278,8 +278,11 @@ export default class NewThread extends View {
       try { address = JSON.parse(r.stdout).address ?? JSON.parse(r.stdout).terminal; } catch {}
       address ??= (r.stdout.match(/\b(?:[\w-]+\/)?t[0-9a-z]+\b/) ?? [])[0];
       this.close();
-      if (address) watch(address);
-      notify({ title: "Sub-agent started", body: `${name} is working under ${lead.address}`, level: "success", timeout: 3000 });
+      // Waiting for you (a terminal, or an agent with no task): peeked at, ready to type into.
+      // With a task it works on its own: listed in the details card and the Agents tab.
+      const waits = term || !task;
+      if (address && waits) run("terminal.peek", { terminal: address });
+      notify({ title: term ? "Terminal started" : "Sub-agent started", body: waits ? `${name} under ${lead.address}` : `${name} is working under ${lead.address}`, level: "success", timeout: 3000 });
     });
   }
 

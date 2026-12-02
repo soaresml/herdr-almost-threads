@@ -6,6 +6,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
+import { openAsPane } from "./actions.js";
 
 const BASE = [
   { id: "agents", label: "Agents", icon: "bot" },
@@ -59,8 +60,7 @@ export default class PanelTabs extends View {
       .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .child(div().flex_1())
-      .child(this.button(t, "wb-keep", "maximize", "Open in the tab as a pane", () => { run("terminal.keep", { terminal: address, place: "right" }); unwatch(address); }))
-      .child(this.button(t, "wb-peek", "external", "Peek over the tab", () => run("terminal.peek", { terminal: address })))
+      .child(this.button(t, "wb-keep", "split-right", "Open as a pane in this tab", () => openAsPane(address)))
       .child(this.stopping
         ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
           .tooltip("Click again to stop it")
