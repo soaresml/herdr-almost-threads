@@ -49,9 +49,17 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Footer**, 44 px: Settings, Changes, Add machine, and Switch layout on the right.
 
 Right of that:
-- **Header**, 52 px: breadcrumb `badge space / title` (click the space to rename the space,
-  the title to rename the tab), the status chip (Working 2m / Needs approval / Done), a sub-agent
-  chip (`2/3 working`, opens the Agents panel). On the right two 30 px toggles, as in T3 Code: details card
+- **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the
+  space to rename it), then the space's tabs as Herdr's bar (28 px pills, 7 px corners: program
+  icon, title up to 200 px; the shown one `raised` with a `border`, medium weight and × to
+  close; the others `muted`, a spinner or a 6 px `blocked` / `done` dot for their state). Click
+  shows a tab, double-click renames it, dragging one onto another moves it, right-click is the
+  sidebar's tab menu, the wheel steps through them; settled tabs stay in the sidebar. `+` after
+  the last opens New tab in this space. The strip scrolls when full, keeping the shown tab in
+  view. The sidebar still lists every space's tabs with their details; the strip is the quick
+  way between the tabs at hand, and the only one with the sidebar hidden. On the right, the
+  shown tab's state spelled out (Working 2m / Needs approval / Done), a sub-agent chip
+  (`2/3 working`, opens the Agents panel), then two 30 px toggles, as in T3 Code: details card
   (`square-menu`) and side panel (`panel-right`), lit while open (a split stays Herdr's own,
   Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons (close
   turns #e81123). The rest of the bar drags the window; a double-click maximizes it.

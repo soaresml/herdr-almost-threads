@@ -13,7 +13,8 @@ agents and sub-agents.
 - **Tab list.** Each tab is a card: space badge, title (the agent's own task title), status
   (`Approval`, `Done`, `Working 4m`, or how long ago), branch, running sub-agents, the agent's icon.
   Pinned, Working and Settled sections; search; group by space; a folded rail.
-- **Header.** `space / tab` breadcrumb, status, sub-agent chip, panel toggles.
+- **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder,
+  close, +), the shown tab's status and sub-agents as T3 Code shows them, panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents, time.
 - **Sub-agents side panel.** The tab's agents as a tree with each one's last line. Watch any
   sub-agent's **live terminal** in a panel tab, type into it, open it as a pane, peek, or stop it.
