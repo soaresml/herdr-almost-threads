@@ -311,6 +311,8 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 - A layout node's floating block can sit over a split pane's header buttons; hide it with
   Ctrl+Shift+D.
 - Re-running `install.ps1` replaces the installed layout file (and the panel's watch tab).
+- The theme is a file of its own: copy `themes/threads.json` into the home's `themes/` along with
+  the layout and mods: the layout names it (`"theme": { "dark": "threads" }`).
 - Herdr's own link detection skips backslash paths and bare file names, so on Windows many paths
   an agent prints aren't Ctrl+clickable: Mentions finds them.
 - Herdr's `fs` has no `stat`: check a file by listing its folder.
