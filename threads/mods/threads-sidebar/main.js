@@ -23,10 +23,6 @@ export function newThread(extra = {}) {
   openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: extra });
 }
 
-// Dragging in the grouped list: how far before a press becomes a drag, and the slide.
-const DRAG_START_PX = 4;
-const SLIDE = { duration: 160, easing: "ease-out" };
-
 const STATUS = {
   blocked: { label: "Approval", icon: "shield-alert", color: (t) => t.blocked },
   done: { label: "Done", icon: "circle-check", color: (t) => t.done },
@@ -41,12 +37,9 @@ export default class Sidebar extends View {
     this.search.on("submit", (_e, cx) => { const first = this.visible?.[0]; if (first) openThread(first, run); this.search.blur(); });
     this.open = JSON.parse(localStorage.getItem("open") ?? '{"settled":false,"working":true}');
     this.collapsedSpaces = new Set(JSON.parse(localStorage.getItem("collapsedSpaces") ?? "[]"));
-    // Hovered card (its New sub-agent button); a vertical drag { kind: "space" | "tab", ids, from,
-    // id, y0, dy, moved, to }; a drop held until Herdr's order shows it; measured heights.
+    // Hovered card (its New sub-agent button); a drag { kind: "space" | "tab", ids, id, over }.
     this.hovered = null;
     this.drag = null;
-    this.landed = null;
-    this.heights = {};
     // Durations in the list ("Working 4m", "12m") move on: redraw once a minute, only while shown.
     cx.timer.every(30000, (cx) => { if (window()?.visible !== false) cx.notify(); });
     if (checking()) return;
@@ -110,18 +103,19 @@ export default class Sidebar extends View {
     const subs = th.runningSubs;
     const allSubs = th.subs.filter((k) => k.agent).length;
     const pic = programIcon(th.program, 14, t.dim);
-    const hover = this.hovered === th.id && !this.drag?.moved;
-    const at = drag ? this.offset("tab", th.id) : { px: 0, slide: true };
-    const lifted = this.drag?.moved && this.drag.id === th.id;
-    return v_flex().id(`th-${th.id}`).flex_none().px(10).py(8).gap(3).rounded(8).cursor_pointer()
-      .when(Boolean(drag), (el) => el.relative().top(at.px).when(at.slide && !this.snap, (el) => el.transition("top", SLIDE))
-        .on_size_change((size) => { this.heights[th.id] = size.height; })
-        .on_mouse_down("left", (e) => { this.drag = { kind: "tab", ids: drag, from: drag.indexOf(th.id), id: th.id, y0: e.position.y, dy: 0, moved: false }; }))
-      .when(on || lifted, (el) => el.bg(t.selected))
-      .when(!on && !lifted, (el) => el.hover((s) => s.bg(t.hover)))
-      .active((s) => s.opacity(0.8))
+    const hover = this.hovered === th.id && !this.dragging();
+    const mark = drag ? this.mark(t, "tab", th.id) : null;
+    return v_flex().id(`th-${th.id}`).flex_none().relative().px(10).py(8).gap(3).rounded(8).cursor_pointer()
+      .when(Boolean(drag), (el) => el
+        .on_mouse_down("left", () => this.press("tab", drag, th.id))
+        .on_mouse_move((e, cx) => this.dragOver("tab", th.id, e, cx)))
+      // Dragged: dimmed (the press style would hold it at 0.8 while the button is down).
+      .when(this.dragging() && this.drag.id === th.id, (el) => el.opacity(0.45))
+      .when(!(this.dragging() && this.drag.id === th.id), (el) => el.active((s) => s.opacity(0.8)))
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .on_hover((h, cx) => { if (h) this.hovered = th.id; else if (this.hovered === th.id) this.hovered = null; cx.notify(); })
-      .on_click(() => { if (!this.drag?.moved) openThread(th, run); })
+      .on_click(() => { if (!this.dragging()) openThread(th, run); })
       .on_mouse_down("right", () => openOverlay({ mod: "threads-menu", kind: "popup", width: 220, height: 300, props: { thread: th.id } }))
       .when(!grouped, (el) => el.child(h_flex().h(18).gap(7).items_center()
         .child(badge(th.space, 15))
@@ -149,7 +143,8 @@ export default class Sidebar extends View {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.showSubs(th); })
           .child(icon("bot", 13)).child(String(subs || allSubs))))
-        .when(Boolean(pic), (el) => el.child(pic))));
+        .when(Boolean(pic), (el) => el.child(pic))))
+      .when(Boolean(mark), (el) => el.child(mark));
   }
 
   section(t, key, label, count, open, extra) {
@@ -195,7 +190,6 @@ export default class Sidebar extends View {
         this.order[id] = mine.map((th) => th.id).join(",");
         out.push(this.group(t, id, mine, canDrag ? spaceIds : null));
       }
-      this.settle();
     } else {
       out.push(...active.map((th) => this.card(t, th, false)));
     }
@@ -216,12 +210,11 @@ export default class Sidebar extends View {
    *  whole space; a click folds it. */
   group(t, id, mine, ids) {
     const sp = mine[0].space, closed = this.collapsedSpaces.has(id);
-    const at = ids ? this.offset("space", id) : { px: 0, slide: true };
-    const lifted = this.drag?.moved && this.drag.id === id;
+    const mark = ids ? this.mark(t, "space", id) : null;
     const head = h_flex().id(`grp-${id}`).flex_none().h(30).px(8).gap(8).items_center().rounded(6).cursor_pointer()
-      .when(lifted, (el) => el.bg(t.selected)).when(!lifted, (el) => el.hover((s) => s.bg(t.hover)))
-      .when(Boolean(ids), (el) => el.on_mouse_down("left", (e) => { this.drag = { kind: "space", ids, from: ids.indexOf(id), id, y0: e.position.y, dy: 0, moved: false }; }))
-      .on_click((_e, cx) => { if (this.drag?.moved) return; closed ? this.collapsedSpaces.delete(id) : this.collapsedSpaces.add(id); this.save(); cx.notify(); })
+      .hover((s) => s.bg(t.hover))
+      .when(Boolean(ids), (el) => el.on_mouse_down("left", () => this.press("space", ids, id)))
+      .on_click((_e, cx) => { if (this.dragging()) return; closed ? this.collapsedSpaces.delete(id) : this.collapsedSpaces.add(id); this.save(); cx.notify(); })
       .child(icon(closed ? "chevron-right" : "chevron-down", 13, t.dim))
       .child(badge(sp, 16))
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(sp.name))
@@ -232,87 +225,53 @@ export default class Sidebar extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); newThread({ space: id }); })
         .child(icon("plus", 13)));
     const tabIds = mine.map((th) => th.id);
-    return v_flex().id(`grpw-${id}`).flex_none().pt(6)
-      .when(Boolean(ids), (el) => el.relative().top(at.px).when(at.slide && !this.snap, (el) => el.transition("top", SLIDE))
-        .on_size_change((size) => { this.heights[id] = size.height; }))
+    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(6)
+      .when(Boolean(ids), (el) => el.on_mouse_move((e, cx) => this.dragOver("space", id, e, cx)))
+      .when(this.dragging() && this.drag.id === id, (el) => el.opacity(0.45))
       .child(head)
       .when(!closed, (el) => el.child(v_flex().ml(15).pl(7).mt(2).gap(2).border_l(1).border_color(t.border)
-        .children(mine.map((th) => this.card(t, th, true, ids ? tabIds : null)))));
+        .children(mine.map((th) => this.card(t, th, true, ids ? tabIds : null)))))
+      .when(Boolean(mark), (el) => el.child(mark));
   }
 
-  /** Where a vertical drag of `d.dy` px would put the dragged item among `d.ids`. */
-  target(d) {
-    let to = d.from, acc = 0;
-    const step = Math.sign(d.dy), gap = d.kind === "tab" ? 2 : 2;
-    for (let j = d.from + step; j >= 0 && j < d.ids.length; j += step) {
-      const h = this.heights[d.ids[j]] ?? 0;
-      if (Math.abs(d.dy) <= acc + h / 2) break;
-      to = j;
-      acc += h + gap;
-    }
-    return to;
-  }
+  // Dragging, as huntaway's lists do it: a press on a space's header or on a tab starts it; the
+  // item under the pointer is where it lands, marked by a 2 px accent line on the side it will
+  // take; the dragged one dims. Release moves it in Herdr; leaving the list drops nothing.
+  press(kind, ids, id) { this.drag = { kind, ids, id, over: id }; }
 
-  /** How far an item sits from its place: the dragged one with the pointer, those it passed one
-   *  of its heights aside; after the drop, its new place until Herdr's order catches up. */
-  offset(kind, id) {
-    const d = this.drag?.moved ? this.drag : this.landed;
-    if (!d || d.kind !== kind) return { px: 0, slide: true };
-    const i = d.ids.indexOf(id);
-    if (i < 0) return { px: 0, slide: true };
-    const gap = 2, size = (this.heights[d.id] ?? 0) + gap;
-    if (i === d.from) {
-      if (this.drag?.moved) return { px: d.dy, slide: false };
-      let px = 0;
-      const lo = Math.min(d.from, d.to), hi = Math.max(d.from, d.to);
-      for (let j = lo; j <= hi; j++) if (j !== d.from) px += (this.heights[d.ids[j]] ?? 0) + gap;
-      return { px: d.to > d.from ? px : -px, slide: true };
-    }
-    if (d.to > d.from && i > d.from && i <= d.to) return { px: -size, slide: true };
-    if (d.to < d.from && i >= d.to && i < d.from) return { px: size, slide: true };
-    return { px: 0, slide: true };
-  }
+  dragging() { return Boolean(this.drag && this.drag.over !== this.drag.id); }
 
-  dragMove(e, cx) {
+  dragOver(kind, id, e, cx) {
     const d = this.drag;
-    if (!d) return;
+    if (!d || d.kind !== kind || !d.ids.includes(id)) return;
     if (e.pressed_button !== "left") { this.drag = null; cx.notify(); return; }
-    d.dy = e.position.y - d.y0;
-    if (!d.moved && Math.abs(d.dy) < DRAG_START_PX) return;
-    d.moved = true;
-    d.to = this.target(d);
-    cx.notify();
+    if (d.over !== id) { d.over = id; cx.notify(); }
   }
 
-  /** Released: Herdr moves the space or tab (1-based places, as its own bars do). */
+  /** The landing line on the item under the pointer: below it when the dragged one comes from
+   *  above, else above it. */
+  mark(t, kind, id) {
+    const d = this.drag;
+    if (!this.dragging() || d.kind !== kind || d.over !== id) return null;
+    const down = d.ids.indexOf(d.id) < d.ids.indexOf(id);
+    return div().absolute().left(0).right(0).h(2).rounded(1).bg(t.accent).when(down, (l) => l.bottom(0)).when(!down, (l) => l.top(0));
+  }
+
+  /** Released: Herdr moves the space or tab to the marked place (1-based, as its own bars do). */
   dragEnd(cx) {
     const d = this.drag;
-    if (!d?.moved) { this.drag = null; return; }
-    // Cleared after this event, so the card's or header's click, which runs first, sees the drag.
+    if (!d) return;
+    // Cleared after this event: the item's own click, which runs first, must still see the drag.
     Promise.resolve().then(() => { this.drag = null; cx.notify(); });
-    if (d.to === d.from) return;
-    const ids = [...d.ids];
-    const [id] = ids.splice(d.from, 1);
-    ids.splice(d.to, 0, id);
-    this.landed = { ...d, order: ids.join(","), until: Date.now() + 1000 };
+    if (d.over === d.id) return;
     if (d.kind === "space") {
-      const index = spaces().findIndex((s) => s.id === d.ids[d.to]);
+      const index = spaces().findIndex((s) => s.id === d.over);
       if (index >= 0) run("space.move", { id: d.id, index: index + 1 });
     } else {
-      const th = threads().find((x) => x.id === d.ids[d.to]);
-      const index = th ? th.space.tabs.findIndex((c) => c.id === th.id) : -1;
+      const th = threads().find((x) => x.id === d.over);
+      const index = th ? th.space.tabs.findIndex((c) => c.id === d.over) : -1;
       if (index >= 0) run("tab.move", { id: d.id, index: index + 1 });
     }
-  }
-
-  /** A drop lands once the list shows Herdr's new order (or after a second): every item then sits
-   *  at its place with no slide this once, so nothing jumps. */
-  settle() {
-    this.snap = false;
-    const l = this.landed;
-    if (!l) return;
-    const now = l.kind === "space" ? this.order.space : this.order[threads().find((x) => x.id === l.id)?.space.id];
-    if (now === l.order || Date.now() > l.until) { this.landed = null; this.snap = true; }
   }
 
   rail(t, all) {
@@ -357,8 +316,9 @@ export default class Sidebar extends View {
         .child(this.iconButton(t, "new-space", "folder-plus", "New space: pick its folder and start its first tab", () => newThread({ add: true })))
         .child(this.iconButton(t, "new-thread", "square-pen", "New tab (Ctrl+Shift+T)", () => newThread())))
       .child(v_flex().id("thread-list").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar()
-        .on_mouse_move((e, cx) => this.dragMove(e, cx))
         .on_mouse_up("left", (_e, cx) => this.dragEnd(cx))
+        // A drag that leaves the list is dropped where it started.
+        .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
         .children(body))
       .child(this.footer(t));
   }

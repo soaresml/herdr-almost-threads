@@ -51,8 +51,10 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   (chevron, badge, name semibold, the tab count while folded, `+` New tab in it) and its tabs
   nested under it, 15 px in on a 1 px `border` guide line, so spaces and tabs read as two
   levels. Drag a space's header to move the space, or a tab to move it within its space
-  (`space.move`, `tab.move`): the dragged one follows the pointer, the others slide aside in
-  160 ms, and it settles into its place on release. Not while searching (the list is partial).
+  (`space.move`, `tab.move`), as huntaway's lists do: the dragged one dims to 0.45, and a 2 px
+  `accent` line on the item under the pointer shows where it lands (below it when coming from
+  above, else above); release moves it, leaving the list drops nothing. Not while searching
+  (the list is partial).
 - **Footer**, 44 px: Settings, Changes, Add machine, and Switch layout on the right.
 
 Right of that:
