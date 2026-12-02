@@ -183,13 +183,10 @@ export function toggleFiles() { if (filesExpanded()) collapseFiles(); else expan
 
 // A terminal hc just started is not in terminals() for a moment, and the dialog that started it
 // closes at once: it asks for a peek here (shared "threads.peek.soon"), and threads-header's
-// timer peeks once the terminal shows up (given up after 8 s). An agent is left alone for its
-// first 2.5 s: showing it (a new size) while it starts can cut Claude Code's fullscreen start
-// short, and it falls back to its classic screen.
-const PEEK_WAIT_MS = 8000;
-const AGENT_BOOT_MS = 2500;
+// timer peeks once the terminal shows up (given up after 5 s).
+const PEEK_WAIT_MS = 5000;
 
-/** Peek at a terminal once Herdr lists it (an agent, once it has had time to start). */
+/** Peek at a terminal as soon as Herdr lists it. */
 export function peekSoon(address) {
   setShared("threads.peek.soon", { address, at: Date.now() });
 }
@@ -201,7 +198,6 @@ export function flushPeek() {
   if (Date.now() - (want.at ?? 0) > PEEK_WAIT_MS) { setShared("threads.peek.soon", null); return; }
   const k = terminals().find((x) => x.address === want.address && x.state === "live");
   if (!k) return;
-  if (k.program?.agent && Date.now() - (want.at ?? 0) < AGENT_BOOT_MS) return;
   setShared("threads.peek.soon", null);
   peek(want.address);
 }

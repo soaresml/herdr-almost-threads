@@ -179,9 +179,7 @@ space does: its folder's subfolders, narrowed by the name being typed ("Use this
 when the path is one); Tab goes into the highlighted one (or the first), Shift+Tab up a folder,
 and each row's › looks inside. The chosen folder becomes a chip
 marked `new` (an existing space's folder picks that space instead), and Start makes the
-space (`space.new` with the folder, the agent and the first message, made in the background
-and shown once it is listed: made shown, Claude Code's fullscreen start often fails); worktree
-is off for it.
+space (`space.new` with the folder, the agent and the first message); worktree is off for it.
 A tab in an existing space starts in that space's folder. Under RUN, Terminal (`terminal`)
 comes first and is the default (a Herdr tab is a terminal before it is an agent; the last choice
 is remembered after that), a divider, then agent chips from `knownAgents()` (Shift+click
@@ -227,8 +225,7 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   everywhere: Open in the side panel (`panel-right`, a watch tab), Open as a pane in this tab
   (`external`, `terminal.keep`), then Stop.
 - Started from New sub-agent: one that waits for you (a terminal, or an agent with no task) is
-  peeked at, ready to type into (an agent after its first 2.5 s: shown while it starts, Claude
-  Code's fullscreen start can fail and fall back to its classic screen); one with a task works on its own and shows in the lists.
+  peeked at, ready to type into; one with a task works on its own and shows in the lists.
 
 - working: spinner and duration on the card and header, the card moves to Working; blocked:
   `Approval` / `Needs approval`, listed first; done: `Done` until you look (then idle); idle: the
