@@ -72,7 +72,8 @@ Right of that:
   view. The sidebar still lists every space's tabs with their details; the strip is the quick
   way between the tabs at hand, and the only one with the sidebar hidden. On the right, the
   shown tab's state spelled out (Working 2m / Needs approval / Done), a sub-agent chip
-  (`2/3 working`, opens the Agents panel), then two 30 px toggles, as in T3 Code: details card
+  (`2/3 working`; a toggle: opens the Agents tab, and closes the panel when that tab shows,
+  `selected` fill and `border` then), then two 30 px toggles, as in T3 Code: details card
   (`square-menu`) and side panel (`panel-right`), lit while open (a split stays Herdr's own,
   Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons (close
   turns #e81123). The rest of the bar drags the window; a double-click maximizes it.
@@ -178,7 +179,9 @@ space does: its folder's subfolders, narrowed by the name being typed ("Use this
 when the path is one); Tab goes into the highlighted one (or the first), Shift+Tab up a folder,
 and each row's › looks inside. The chosen folder becomes a chip
 marked `new` (an existing space's folder picks that space instead), and Start makes the
-space (`space.new` with the folder, the agent and the first message); worktree is off for it.
+space (`space.new` with the folder, the agent and the first message, made in the background
+and shown once it is listed: made shown, Claude Code's fullscreen start often fails); worktree
+is off for it.
 A tab in an existing space starts in that space's folder. Under RUN, Terminal (`terminal`)
 comes first and is the default (a Herdr tab is a terminal before it is an agent; the last choice
 is remembered after that), a divider, then agent chips from `knownAgents()` (Shift+click
@@ -211,15 +214,21 @@ One rule in every mod (`actions.js` `jumpTo`, `openInPanel`, `openAsPane`), so a
 same thing on an Agents card, a details-card row, a Mentions row and a Go to result:
 
 - An agent or terminal with a pane in a tab: the click goes there and focuses the pane.
-- One without (a sub-agent, a background terminal): the click peeks at it over its tab, with
-  Herdr's own peek (Ctrl+click on an address does the same; Esc closes; its Keep gives it a
-  tab). A glance should cost nothing, so it never moves the layout.
+- One without (a sub-agent, a background terminal): the click peeks at it over its tab: a
+  dialog (72% of the window) holding a 36 px bar (`threads-peek`) over the live terminal (an
+  overlay layout with a terminal block), so the terminal can be read and typed into. The bar:
+  program icon, name, status, "under <parent>", then Open in the side panel (`panel-right`, for
+  a longer look) and ×; a click beside it closes it too (Esc goes to the terminal). This is
+  `actions.js` `peek`, in place of Herdr's `terminal.peek`, whose Keep button would make it a
+  pane of the tab; only Ctrl+click on an address in terminal text still opens Herdr's own. A
+  glance should cost nothing, so it never moves the layout.
 - One that ended by itself: the click shows its last lines in place.
 - Keeping one in view is a deliberate second step, with the same buttons in the same order
   everywhere: Open in the side panel (`panel-right`, a watch tab), Open as a pane in this tab
   (`external`, `terminal.keep`), then Stop.
 - Started from New sub-agent: one that waits for you (a terminal, or an agent with no task) is
-  peeked at, ready to type into; one with a task works on its own and shows in the lists.
+  peeked at, ready to type into (an agent after its first 2.5 s: shown while it starts, Claude
+  Code's fullscreen start can fail and fall back to its classic screen); one with a task works on its own and shows in the lists.
 
 - working: spinner and duration on the card and header, the card moves to Working; blocked:
   `Approval` / `Needs approval`, listed first; done: `Done` until you look (then idle); idle: the

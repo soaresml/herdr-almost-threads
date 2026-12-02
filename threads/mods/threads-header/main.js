@@ -8,7 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, elapsed, find, ICON } from "./model.js";
-import { showPanel, toggleFiles, guardFiles, flushPeek } from "./actions.js";
+import { togglePanel, panelShows, toggleFiles, guardFiles, flushPeek } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
 // Tab dragging: the gap between tabs, how far the pointer moves before a press becomes a drag,
@@ -39,9 +39,7 @@ export default class Header extends View {
         const c = await nextCommand();
         if (c === "expand") { toggleFiles(); continue; }
         if (c !== "mentions" && c !== "files") continue;
-        const panel = find(layout(), "panel"), body = find(layout(), "panel-body");
-        if (panel && !panel.hidden && body?.active === c) run("layout.hide", { id: "panel" });
-        else showPanel(c);
+        togglePanel(c);
         cx.notify();
       }
     });
@@ -222,10 +220,12 @@ export default class Header extends View {
           .text_size(12).font_semibold().text_color(t.blocked).child(icon("shield-alert", 13)).child("Needs approval")))
         .when(th.status === "done", (el) => el.child(h_flex().flex_none().gap(5).items_center().text_size(12).font_semibold().text_color(t.done)
           .child(icon("circle-check", 13)).child("Done")))
+        // A toggle: shows the Agents tab, and closes the panel when it already shows (lit then).
         .when(subs.length > 0, (el) => el.child(h_flex().id("crumb-subs").flex_none().gap(5).h(22).px(8).items_center().rounded(6).cursor_pointer()
-          .bg(t.raised).text_size(12).text_color(working ? t.working : t.muted).hover((s) => s.text_color(t.foreground))
-          .tooltip("Show sub-agents").on_mouse_down("left", stop)
-          .on_click(() => { run("layout.select", { stack: "panel-body", child: "agents" }); run("layout.show", { id: "panel" }); })
+          .bg(panelShows("agents") ? t.selected : t.raised).border_1().border_color(panelShows("agents") ? t.border : t.raised)
+          .text_size(12).text_color(working ? t.working : panelShows("agents") ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
+          .tooltip(panelShows("agents") ? "Hide sub-agents" : "Show sub-agents").on_mouse_down("left", stop)
+          .on_click(() => togglePanel("agents"))
           .child(icon("bot", 13)).child(working ? `${working}/${subs.length} working` : `${subs.length} sub-agent${subs.length > 1 ? "s" : ""}`))))
       .when(!th, (el) => el.child(div().text_size(14).text_color(t.dim).child("No tab")))
       .when(!th, (el) => el.child(div().flex_1()))

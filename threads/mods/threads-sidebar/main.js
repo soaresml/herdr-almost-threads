@@ -9,6 +9,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
 import { threads, icon, programIcon, badge, ago, elapsed, openThread, find, ICON } from "./model.js";
+import { showPanel, panelShows, togglePanel } from "./actions.js";
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 function toggleSidebar() {
@@ -104,7 +105,7 @@ export default class Sidebar extends View {
 
   /** A tab's sub-agents: New sub-agent under its main agent, or the Agents tab with them. */
   subAgent(th) { openThread(th, run); newThread({ delegate: true }); }
-  showSubs(th) { openThread(th, run); run("layout.select", { stack: "panel-body", child: "agents" }); run("layout.show", { id: "panel" }); }
+  showSubs(th) { if (th.active && panelShows("agents")) { togglePanel("agents"); return; } openThread(th, run); showPanel("agents"); }
 
   /** A small button at a row's right end; its press never selects or drags the row. */
   rowButton(t, id, name, tip, action) {

@@ -8,6 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme, shared, setShared, exec, window, checking, nextCommand, layout } from "herdr";
 import { threads, currentThread, icon, programIcon, folderLabel, elapsed, ago, find, ICON } from "./model.js";
+import { jumpTo } from "./actions.js";
 
 const SUBS_SHOWN = 5;
 
@@ -107,7 +108,7 @@ export default class Details extends View {
     const label = k.name || (k.agent ? k.program?.name : k.argv?.join(" ")) || k.address;
     return h_flex().id(`d-sub-${k.address}`).h(28).pl(34).pr(10).gap(8).items_center().rounded(7).cursor_pointer()
       .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Peek at it (Esc closes)").on_click(() => run("terminal.peek", { terminal: k.address }))
+      .tooltip("Peek at it (Esc closes)").on_click(() => jumpTo(k.address))
       .child((k.agent ? programIcon(k.program, 13, t.muted) : null) ?? icon(k.agent ? "bot" : "terminal", 13, t.muted))
       .child(div().flex_1().min_w(0).truncate().child(label))
       .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(color)

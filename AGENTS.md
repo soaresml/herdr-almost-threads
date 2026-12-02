@@ -20,9 +20,9 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 - The name "threads" nods to T3 Code, whose design this follows, but what people see speaks
   Herdr: space (not project), tab (not thread), sub-agent (not delegate), main agent (not lead).
   Code and shared-state names (`threads()`, `th.lead`, `threads.*`) stay as they are.
-- A click on an agent or terminal anywhere goes through `actions.js` `jumpTo` (its pane, else a
-  peek); keeping it in view is `openInPanel` / `openAsPane` from buttons. New places follow
-  RECIPE's "Looking at an agent" instead of picking their own.
+- A click on an agent or terminal anywhere goes through `actions.js` `jumpTo` (its pane, else
+  `peek`, this layout's own peek with the `threads-peek` bar; never `terminal.peek`); keeping
+  it in view is `openInPanel` / `openAsPane` from buttons. New places follow RECIPE's "Looking at an agent" instead of picking their own.
 - Icons live in `threads/mods/threads-sidebar/icons/`; other mods reference them by path
   (`mods/threads-sidebar/icons/<name>.svg`).
 - Install with `install.ps1`, then `herdr-app check ~/.config/herdr-app/mods/<mod>` for each

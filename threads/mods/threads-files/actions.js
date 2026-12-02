@@ -1,7 +1,7 @@
 // What the threads mods do to the window: jump to an agent, watch one in the side panel, open a
 // file in the Files tab, put text in an agent's prompt. Only "herdr" imports, so a link handler
 // (link.js, which runs without a view) can use it too. Synced into each mod by install.ps1.
-import { spaces, panes, terminals, layout, run, shared, setShared, exec, window, notify } from "herdr";
+import { spaces, panes, terminals, layout, run, shared, setShared, exec, window, notify, openOverlay } from "herdr";
 
 export function find(node, id) {
   if (node?.id === id) return node;
@@ -18,6 +18,19 @@ export const isWindows = () => window()?.platform === "windows";
 export function showPanel(child) {
   run("layout.select", { stack: "panel-body", child });
   run("layout.show", { id: "panel" });
+}
+
+/** Whether the side panel is open on that tab now. */
+export function panelShows(child) {
+  const panel = find(layout(), "panel"), body = find(layout(), "panel-body");
+  return Boolean(panel && !panel.hidden && body?.active === child);
+}
+
+/** A button for a side-panel tab: the first click shows it, a second (while it shows) closes the
+ *  panel. Every such button and key works this way. */
+export function togglePanel(child) {
+  if (panelShows(child)) run("layout.hide", { id: "panel" });
+  else showPanel(child);
 }
 
 /** Show a terminal in the panel's watch slot: add or retarget the "watch" column, then select it. */
@@ -97,8 +110,21 @@ export function jumpTo(address) {
     const p = panes().find((x) => x.terminal === a);
     if (p) { showTab(p.tab); break; }
   }
-  run("terminal.peek", { terminal: address });
+  peek(address);
   return "peek";
+}
+
+/** A quick look at a terminal, floating over the tab: Herdr's peek, but with this layout's bar
+ *  (threads-peek: Open in the side panel, ×) in place of Herdr's, whose Keep would make it a pane.
+ *  One at a time (the key); a click beside it or × closes it, and so does its terminal ending. */
+export function peek(address) {
+  openOverlay({
+    kind: "dialog", width: 0.72, height: 0.72,
+    layout: { type: "column", children: [
+      { type: "block", size: { px: 36 }, content: { mod: "threads-peek", props: { terminal: address } } },
+      { type: "block", content: { terminal: address } },
+    ] },
+  });
 }
 
 /** Keep one in view beside the tab: the side panel's watch tab. */
@@ -157,10 +183,13 @@ export function toggleFiles() { if (filesExpanded()) collapseFiles(); else expan
 
 // A terminal hc just started is not in terminals() for a moment, and the dialog that started it
 // closes at once: it asks for a peek here (shared "threads.peek.soon"), and threads-header's
-// timer peeks once the terminal shows up (given up after 5 s).
-const PEEK_WAIT_MS = 5000;
+// timer peeks once the terminal shows up (given up after 8 s). An agent is left alone for its
+// first 2.5 s: showing it (a new size) while it starts can cut Claude Code's fullscreen start
+// short, and it falls back to its classic screen.
+const PEEK_WAIT_MS = 8000;
+const AGENT_BOOT_MS = 2500;
 
-/** Peek at a terminal as soon as Herdr lists it. */
+/** Peek at a terminal once Herdr lists it (an agent, once it has had time to start). */
 export function peekSoon(address) {
   setShared("threads.peek.soon", { address, at: Date.now() });
 }
@@ -170,9 +199,11 @@ export function flushPeek() {
   const want = shared("threads.peek.soon");
   if (!want?.address) return;
   if (Date.now() - (want.at ?? 0) > PEEK_WAIT_MS) { setShared("threads.peek.soon", null); return; }
-  if (!terminals().some((k) => k.address === want.address && k.state === "live")) return;
+  const k = terminals().find((x) => x.address === want.address && x.state === "live");
+  if (!k) return;
+  if (k.program?.agent && Date.now() - (want.at ?? 0) < AGENT_BOOT_MS) return;
   setShared("threads.peek.soon", null);
-  run("terminal.peek", { terminal: want.address });
+  peek(want.address);
 }
 
 /** From threads-header, every 300 ms: undo an expansion that no longer fits what shows. */
