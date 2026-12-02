@@ -3,13 +3,30 @@
 // Drags the window (the layout block has window_drag); its own controls stop the press.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, window, shared, setShared, layout, setWindowTitle } from "herdr";
+import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking } from "herdr";
 import { threads, currentThread, icon, badge, elapsed, find, ICON } from "./model.js";
+import { showPanel } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
 
 export default class Header extends View {
-  init() { this.title = null; }
+  init(_props, cx) {
+    this.title = null;
+    if (checking()) return;
+    // Keys (keys.json "layout:threads"): threads-header.mentions / preview show that side-panel tab,
+    // or hide the panel when it already shows. Here, not in the panel's strip: the strip isn't
+    // loaded while the panel is hidden, so its commands don't exist then.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c !== "mentions" && c !== "preview") continue;
+        const panel = find(layout(), "panel"), body = find(layout(), "panel-body");
+        if (panel && !panel.hidden && body?.active === c) run("layout.hide", { id: "panel" });
+        else showPanel(c);
+        cx.notify();
+      }
+    });
+  }
 
   toggle(t, id, name, tip, on, action) {
     return div().id(id).size(30).flex_none().flex().items_center().justify_center().rounded(6)

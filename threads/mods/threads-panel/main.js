@@ -6,7 +6,6 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
-import { showPanel } from "./actions.js";
 
 const BASE = [
   { id: "agents", label: "Agents", icon: "bot" },
@@ -26,12 +25,7 @@ export default class PanelTabs extends View {
       for (;;) {
         const c = await nextCommand();
         const body = find(layout(), "panel-body");
-        if (c === "mentions" || c === "preview") {
-          // Toggle: the key again hides the panel when that tab already shows.
-          const panel = find(layout(), "panel");
-          if (!panel?.hidden && body?.active === c) run("layout.hide", { id: "panel" });
-          else showPanel(c);
-        } else if (c === "next" || c === "prev") {
+        if (c === "next" || c === "prev") {
           const order = [...BASE.map((b) => b.id), ...((shared("threads.watch") ?? []).length ? ["watch"] : [])];
           const at = order.indexOf(body?.active);
           const to = order[(at + (c === "next" ? 1 : order.length - 1)) % order.length];

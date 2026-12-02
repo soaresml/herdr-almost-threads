@@ -106,14 +106,22 @@ VS Code, Close thread (asks again).
 - Ctrl+click on a file path in any terminal (link handler `threads-preview`, text-like
   extensions) opens it in Preview at its line; folders and other files go on to Herdr's opener.
   Ctrl+click on a live address peeks at it (Herdr's own).
-- Mentions reads `hc read <terminal> --lines 400` for the thread's agents, sub-agents and shells
-  every 4 s while it shows (once per thread while the window is hidden). Paths may be relative,
+- Mentions reads `hc read <terminal> --lines 2000` for the thread's agents, sub-agents and shells
+  every 4 s while it shows (once per thread while the window is hidden). Claude Code redraws in
+  place and keeps almost no scrollback, so for a Claude agent it also reads the last 400 KB of
+  its session transcript (`hc get` pid -> `~/.claude/sessions/<pid>.json` -> the `.jsonl` under
+  `~/.claude/projects`): its replies, and the exact paths its Read/Edit/Write calls used. That is
+  read again when the agent's state changes, or every 30 s while it works.
+- A relative path that isn't in the terminal's folder is tried against the folders the output
+  itself names (absolute paths, `cd` targets, `/c/...` Git Bash paths, and their parents), then
+  the space's folder: agents often print paths relative to the project, not where they started. Paths may be relative,
   `~/`, absolute, with `\` or `/`, Chinese names, `:line`, `:line:col`, `:a-b` or `#L12`; a path
   counts only if that file exists (folder listings, cached 30 s). The files go to shared
   `threads.mentions` for Go to.
 - Putting text in a prompt goes through the clipboard and `terminal.paste` (mods can't type);
   the clipboard comes back after 0.6 s. Nothing is sent: Enter stays the person's.
-- Ctrl+Shift+M shows Mentions (again: hides the panel).
+- Ctrl+Shift+M shows Mentions (again: hides the panel). The command lives in `threads-header`:
+  the panel's own strip isn't loaded while the panel is hidden, so it can't answer keys then.
 - Polling (git in the details card every 20 s, terminal last lines every 3.5 s for working
   agents) only runs while the window is visible and that view is shown.
 
@@ -132,7 +140,7 @@ VS Code, Close thread (asks again).
     and the run-time `watch` column). Root `link_handlers: ["threads-preview"]`.
 - `themes/threads.json`: the dark theme and its panel colors.
 - `keys.json` (`layout:threads`): Ctrl+Shift+T New thread, Ctrl+Shift+G Go to, Ctrl+Shift+M
-  Mentions, Ctrl+Shift+D details card, Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down threads,
+  Mentions (`threads-header.mentions`), Ctrl+Shift+D details card, Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down threads,
   Ctrl+Shift+[ / ] panel tabs.
 - Mods: `threads-sidebar` (list, rail, brand; owns the icons in `icons/`, lucide, ISC),
   `threads-header`, `threads-details`, `threads-panel` (strip and watch bar),
@@ -158,6 +166,9 @@ VS Code, Close thread (asks again).
 - Herdr's own link detection skips backslash paths and bare file names, so on Windows many paths
   an agent prints aren't Ctrl+clickable: Mentions finds them.
 - Herdr's `fs` has no `stat`: check a file by listing its folder.
+- A mod inside a hidden layout node isn't loaded: its `<mod>.<command>` doesn't exist then. Put
+  keys that open hidden parts on an always-shown mod.
+- Claude transcripts are not a public format: any surprise falls back to the screen.
 - The editor scrolls only as far as the cursor needs; the excerpt is what keeps the line in view.
 - The Files tab needs `huntaway-files` (install.ps1 takes it from a sibling herdr-huntaway).
 

@@ -11,9 +11,10 @@ import { theme, hc, exec, run, home, readTextFile, layout, terminals, setShared,
 import * as fs from "fs/promises";
 import { threads, currentThread, icon, programIcon, ICON, find } from "./model.js";
 import { jumpTo, openFile, openInEditor, openUrl, insertText, mentionText } from "./actions.js";
-import { extractRefs, resolvePath } from "./refs.js";
+import { extractRefs, resolvePath, rootsIn } from "./refs.js";
+import { transcriptText } from "./transcript.js";
 
-const HISTORY = 400;
+const HISTORY = 2000;
 const base = (p) => (p ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
 const rel = (p, cwd) => {
   const n = (s) => (s ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -30,7 +31,7 @@ const SECTIONS = [
 export default class Mentions extends View {
   init(_props, cx) {
     this.refs = []; this.scanned = null; this.busy = false; this.query = ""; this.closed = new Set();
-    this.exists = new Map(); this.dirs = new Map();
+    this.exists = new Map(); this.dirs = new Map(); this.tx = new Map();
     this.search = InputState.new({ value: "", placeholder: "Filter mentions" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value().trim().toLowerCase(); cx.notify(); });
     if (checking()) return;
@@ -91,12 +92,30 @@ export default class Mentions extends View {
         const term = byAddr.get(addr);
         if (!term) continue;
         const r = await hc(["read", addr, "--lines", String(HISTORY)]);
-        const text = r?.stdout ?? "";
+        // Claude Code keeps almost no scrollback: add what its transcript says (read again when
+        // its state changes, or every 30 s while it works). Screen last, so it counts as newest.
+        let said = "";
+        if (term.program?.key === "claude" || /claude/i.test(term.program?.name ?? "") || /claude/i.test(term.agent ?? "")) {
+          const key = `${term.status}|${term.turn ?? ""}`;
+          const old = this.tx.get(addr);
+          if (old && old.key === key && !(term.status === "working" && Date.now() - old.at > 30000)) said = old.text;
+          else { said = await transcriptText(addr); this.tx.set(addr, { key, at: Date.now(), text: said }); }
+        }
+        const text = said + "\n" + (r?.stdout ?? "");
         const cwd = term.cwd ?? th.cwd;
         const remote = term.machine && term.machine !== "local" ? term.machine : null;
+        let roots = null;
         for (const ref of extractRefs(text)) {
           if (ref.kind === "file") {
-            const path = resolvePath(ref.path, cwd, home());
+            let path = resolvePath(ref.path, cwd, home());
+            // Relative and not in the terminal's folder: try the folders the output works in.
+            if (!remote && !/^([A-Za-z]:)?[\\/]|^~/.test(ref.path) && !(await this.isFile(path))) {
+              roots ??= [...new Set([...rootsIn(text, home()), ...(th.space?.folder ? [th.space.folder.replace(/\\/g, "/")] : [])])].slice(0, 12);
+              for (const root of roots) {
+                const p = resolvePath(ref.path, root, home());
+                if (await this.isFile(p)) { path = p; break; }
+              }
+            }
             const key = "f:" + path.toLowerCase() + ":" + (ref.line ?? "");
             if (seen.has(key)) continue;
             if (!remote && !(await this.isFile(path))) continue;

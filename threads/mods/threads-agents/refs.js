@@ -82,3 +82,31 @@ export function resolvePath(path, cwd, home) {
   }
   return parts.join("/");
 }
+
+// Absolute folders in text: C:\a\b, C:/a/b, /c/a/b (Git Bash), ~/a/b.
+const ABS_DIR = /(?:\b[A-Za-z]:[\\/]|(?<![\w.~])\/[a-z]\/|~[\\/])[^\s"'`<>|*?,;:()\[\]{}]+/g;
+
+/**
+ * Folders an agent works in, as the text shows them (paths it printed, `cd` targets), most
+ * mentioned first: a relative path it prints is often relative to one of these, not to the
+ * folder its terminal started in. Each folder brings its parents, up to `depth` levels.
+ */
+export function rootsIn(text, home, depth = 3) {
+  const h = (home ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const count = new Map();
+  for (const m of (text ?? "").matchAll(ABS_DIR)) {
+    let p = m[0].replace(/\\/g, "/").replace(/[.\/]+$/, "");
+    if (/^\/[a-z]\//.test(p)) p = p[1].toUpperCase() + ":" + p.slice(2);
+    else if (p.startsWith("~/")) p = h + p.slice(1);
+    // A trailing name with an extension is a file: keep its folder.
+    const segs = p.split("/");
+    if (/\.[A-Za-z][A-Za-z0-9]{0,9}$/.test(segs[segs.length - 1])) segs.pop();
+    for (let i = 0; i <= depth && segs.length > 1; i++) {
+      const dir = segs.join("/");
+      if (dir.length <= 3 || dir.toLowerCase() === h.toLowerCase()) break;
+      count.set(dir, (count.get(dir) ?? 0) + 1);
+      segs.pop();
+    }
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => d);
+}
