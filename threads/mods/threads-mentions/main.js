@@ -198,7 +198,7 @@ export default class Mentions extends View {
           () => openFile(r.path, r.line, r.on, r.from),
           [
             this.btn(t, id + "-m", "corner-down-left", "Put it in the agent's prompt", (_e, cx) => tell(mentionText(r.path, term.get(lead)?.cwd ?? r.cwd, r.line, r.endLine), cx)),
-            this.btn(t, id + "-c", "code", "Open in VS Code", () => openInEditor(r.path, r.line, r.on)),
+            this.btn(t, id + "-c", "vscode", "Open in VS Code", () => openInEditor(r.path, r.line, r.on)),
           ]);
       }
       if (r.kind === "address") {

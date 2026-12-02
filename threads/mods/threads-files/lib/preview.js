@@ -359,9 +359,12 @@ export class Preview {
     else if (this.kind === "markdown" && typeof this.text === "string" && this.mdView !== "code" && (this.mdView === "preview" || Boolean(this.state))) {
       // While editing, the rendered side follows the editor as you type.
       const source = (this.editing && this.state ? this.state.value() : this.text).replace(/^﻿/, "");
-      const rendered = v_flex().id("pv-markdown").flex_1().min_w(0).min_h(0).overflow_y_scrollbar().px(20).py(14).gap(6).text_size(13.5).text_color(t.foreground)
-        .on_size_change((sz, cx) => { const w = Math.round(sz.width); if (Math.abs(w - (this.mdWidth ?? 0)) > 4) { this.mdWidth = w; cx.notify(); } })
-        .children(this.markdownBlocks(t, source, openFile));
+      // threads: a reading column (at most 760 px, centered) so lines stay readable in a wide or
+      // expanded tab, with more air around it.
+      const rendered = v_flex().id("pv-markdown").flex_1().min_w(0).min_h(0).overflow_y_scrollbar().text_color(t.foreground)
+        .child(v_flex().w_full().max_w(760).mx_auto().px(28).pt(20).pb(40).gap(10).text_size(14)
+          .on_size_change((sz, cx) => { const w = Math.round(sz.width); if (Math.abs(w - (this.mdWidth ?? 0)) > 4) { this.mdWidth = w; cx.notify(); } })
+          .children(this.markdownBlocks(t, source, openFile)));
       content = this.mdView === "split"
         ? h_flex().flex_1().min_h(0).child(Editor.new(this.state).flex_1().min_w(0).min_h(0)).child(div().w(1).h_full().flex_none().bg(t.border)).child(rendered)
         : rendered;
@@ -375,7 +378,7 @@ export class Preview {
 
   /** Markdown drawn block by block: text by TextView, images and image tables by this file tab. */
   markdownBlocks(t, source, openFile) {
-    const avail = Math.max(120, (this.mdWidth ?? 900) - 40), id = `md-${this.token}-${this.editing ? this.rev : 0}`;
+    const avail = Math.max(120, (this.mdWidth ?? 760) - 56), id = `md-${this.token}-${this.editing ? this.rev : 0}`;
     const onLink = (url, cx) => this.link(url, cx, openFile);
     // One image, as wide as it is (or as its width attribute says), never wider than `max`.
     const img = (it, max, k) => {

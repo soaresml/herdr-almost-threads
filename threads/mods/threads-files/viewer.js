@@ -134,11 +134,40 @@ export class Viewer {
           cx.write_to_clipboard(display(r.path, r.on) + (s.line ? `:${s.line}${s.endLine ? "-" + s.endLine : ""}` : ""));
           notify({ title: "Copied", body: basename(r.path), level: "info", timeout: 1500 });
         }))
-        .when(pv.kind !== "binary", (el) => el.child(this.button(t, "pv-code", "code", "Open in VS Code at this line", () => openInEditor(r.path, this.selection().line, r.on)))))
+        .when(pv.kind !== "binary", (el) => el.child(this.button(t, "pv-code", "vscode", "Open in VS Code at this line", () => openInEditor(r.path, this.selection().line, r.on)))))
       // Edit / Save / Cancel and Open with its app, from huntaway-files' preview.
       .children(pv.tools(t))
       .when(Boolean(expand), (el) => el.child(div().w(1).h(16).mx(2).flex_none().bg(t.border)).child(expand))
       .when(!pv.editing, (el) => el.child(this.button(t, "pv-close", "x", "Close file", onClose)));
+  }
+
+  /** A segment of the view bar: like the panel's tabs (raised when on), a size smaller. */
+  segment(t, id, name, label, tip, on, action) {
+    return h_flex().id(id).h(24).flex_none().px(label ? 8 : 0).when(!label, (el) => el.w(24)).gap(5).items_center().justify_center().rounded(5)
+      .cursor_pointer().text_size(12).text_color(on ? t.foreground : t.muted)
+      .when(on, (el) => el.bg(t.raised)).when(!on, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .when(Boolean(tip), (el) => el.tooltip(tip))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action)
+      .when(Boolean(name), (el) => el.child(icon(name, 13)))
+      .when(Boolean(label), (el) => el.child(label));
+  }
+
+  /** Under the header, for Markdown: Preview / Split / Code; for an image: its zoom. Else null. */
+  viewBar(t) {
+    const pv = this.pv;
+    if (pv.kind === "markdown" && typeof pv.text === "string" && !pv.error) {
+      const views = [["preview", "eye", "Preview", "Rendered"], ["split", "columns-2", "Split", "Source beside the rendered page"], ["code", "code", "Code", "Source only"]];
+      return h_flex().gap(2).items_center()
+        .children(views.map(([v, name, label, tip]) => this.segment(t, `pv-mode-${v}`, name, label, tip, pv.mdView === v, (_e, cx) => pv.view(v, cx))));
+    }
+    if (pv.kind === "image" && pv.image && pv.imageSize) {
+      return h_flex().gap(2).items_center()
+        .child(this.segment(t, "pv-zoom-out", "minus", null, "Zoom out (Ctrl+-)", false, (_e, cx) => pv.zoomStep(-1, cx)))
+        .child(this.segment(t, "pv-zoom-level", null, pv.zoom ? `${Math.round(pv.zoom * 100)}%` : `Fit · ${Math.round(pv.scale() * 100)}%`,
+          pv.zoom ? "Fit (Ctrl+0)" : "Actual size (Ctrl+1)", false, (_e, cx) => pv.setZoom(pv.zoom ? null : 1, cx)))
+        .child(this.segment(t, "pv-zoom-in", "plus", null, "Zoom in (Ctrl++)", false, (_e, cx) => pv.zoomStep(1, cx)));
+    }
+    return null;
   }
 
   /** The lines around the one it points at, the target lit: in view whatever the editor's scroll. */
@@ -178,11 +207,12 @@ export class Viewer {
     const recent = (shared("threads.file.recent") ?? []).filter((f) => norm(f.path) !== r.path).slice(0, 6);
     const text = this.text();
     const excerpt = r.line && text !== null && !pv.loading && !pv.editing && !this.excerptOff ? this.excerpt(t, text) : null;
-    // Markdown's Preview / Split / Code, or an image's zoom: a row of its own under the header.
-    const modes = pv.modes(t) ?? pv.zoomControls(t);
+    // Markdown's Preview / Split / Code, or an image's zoom: a row of its own under the header,
+    // threads' own (huntaway's boxed switch with the yellow selection doesn't fit the panel).
+    const modes = this.viewBar(t);
     return v_flex().id("pv-col").size_full().min_w(0).min_h(0)
       .child(this.header(t, back, onClose, expand))
-      .when(Boolean(modes), (el) => el.child(h_flex().flex_none().h(36).px(10).items_center().border_b(1).border_color(t.border).child(modes)))
+      .when(Boolean(modes), (el) => el.child(h_flex().flex_none().h(36).px(8).items_center().border_b(1).border_color(t.border).child(modes)))
       .when(Boolean(excerpt), (el) => el.child(excerpt))
       // Links in a Markdown file open here too.
       .child(pv.body(t, (path, on) => openFile(path, null, on ?? null, r.from ?? null)))

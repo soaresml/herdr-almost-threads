@@ -100,7 +100,7 @@ export default class Details extends View {
       .child(this.row(t, "d-machine", "monitor", th.space.machine ?? "This computer", {
         tail: div().id("d-editor").size(24).flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Open in VS Code")
-          .on_click((_e, cx) => { cx.stop_propagation(); this.openEditor(th); }).child(icon("code", 14)),
+          .on_click((_e, cx) => { cx.stop_propagation(); this.openEditor(th); }).child(icon("vscode", 14)),
       }))
       .child(this.row(t, "d-folder", "files", folderLabel(th.cwd) || "—", { dim: true, tip: "Show files", click: () => this.showPanel("files") }))
       .child(sep())

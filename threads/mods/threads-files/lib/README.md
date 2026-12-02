@@ -15,6 +15,9 @@ these):
 
 - `ui.js`: `MOD` and `REQUEST` name this mod (`threads-files`); no glass or rim (huntaway's
   wallpaper look); `icon()` reads `mods/threads-sidebar/icons/`; icon buttons round 5 px.
+- `preview.js`: Markdown renders in a reading column (at most 760 px, centered, 14 px text);
+  the Files tab draws its own Preview / Split / Code switch and image zoom bar (`../viewer.js`),
+  so `modes()` and `zoomControls()` go unused.
 - `system.js`: the image cache is `.cache/threads-files` (each mod sweeps its own cache of files
   older than an hour, which would take the other's shown images); `sh`'s `$0` is `threads-files`.
 

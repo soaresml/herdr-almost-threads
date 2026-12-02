@@ -74,6 +74,11 @@ Right of that:
     header has ‹ back to the tree (the file stays open). × at the header's end (or Esc in the
     preview) closes the file: the tree takes the whole tab, its accent bar goes, and the tab
     doesn't show the file again when it next loads; the recent files stay. No × while editing.
+    Open in VS Code is VS Code's own mark (`icons/vscode.svg`, Simple Icons, CC0), here and in
+    Mentions and the details card. Under the header a 36 px view bar: for Markdown, Preview /
+    Split / Code with an icon each; for an image, − / Fit · 42% / +. Segments look like the
+    panel's tabs (24 px, `raised` when on, no box around them). Rendered Markdown reads in a
+    column at most 760 px wide, centered, 14 px text, 28 px sides.
     Expand (the four-corner button left of ×, after a divider; F11 anywhere in threads) gives the
     Files tab the whole work area: `main` hidden (its terminals keep running), the panel at weight
     1 with its max lifted, tree 290 px beside the file — room for Markdown's Split. The header and
