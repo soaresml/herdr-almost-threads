@@ -4,7 +4,7 @@
 // Shared state: "threads.watch" = [address...] (open tabs), the stack's active child says which shows.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking } from "herdr";
+import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
 
 const BASE = [
@@ -59,10 +59,20 @@ export default class PanelTabs extends View {
       .child(this.button(t, "wb-peek", "external", "Peek over the tab", () => run("terminal.peek", { terminal: address })))
       .child(this.stopping
         ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
-          .on_click((_e, cx) => { this.stopping = false; run("terminal.kill", { terminal: address }); unwatch(address); notify({ title: "Stopped", body: k.name || address, level: "info", timeout: 2500 }); cx.notify(); })
+          .tooltip("Click again to stop it")
+          .on_click((_e, cx) => {
+            this.stopping = false; run("terminal.kill", { terminal: address }); unwatch(address);
+            // Stopped on purpose: no need to keep its record (one that ends by itself is kept).
+            cx.timer.after(1200, () => { hc(["rm", address]).catch(() => {}); });
+            notify({ title: "Stopped", body: k.name || address, level: "info", timeout: 2500 }); cx.notify();
+          })
           .child("Stop?")
-        : this.button(t, "wb-stop", "square", "Stop it and what it started", (_e, cx) => { this.stopping = true; cx.notify(); }, t.blocked))
-      .child(this.button(t, "wb-close", "x", "Close this tab (it keeps running)", () => unwatch(address)));
+        // The first click only asks; the question goes away after 3 s.
+        : this.button(t, "wb-stop", "square", `Stop this ${k.program?.agent ? "agent" : "terminal"}`, (_e, cx) => {
+          this.stopping = true; cx.notify();
+          cx.timer.after(3000, (cx) => { if (this.stopping) { this.stopping = false; cx.notify(); } });
+        }, t.blocked))
+      .child(this.button(t, "wb-close", "x", "Hide from the panel (keeps running)", () => unwatch(address)));
   }
 
   tab(t, id, label, pic, on, action, close) {

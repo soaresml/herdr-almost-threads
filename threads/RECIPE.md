@@ -59,7 +59,13 @@ Right of that:
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
   - **Agents**: the tab's agents as a tree (each level 18 px in, a rounded `input`-colored
     elbow): program icon, name, address, status, the last line it printed, and actions: watch,
-    open as a pane, peek, focus, stop (asks "Stop?" first). A New sub-agent button at the bottom.
+    open as a pane, peek, focus, stop ("Stop this agent" / "Stop this terminal"; the first click
+    turns it into "Stop?" for 3 s, the second ends it and removes its record). A terminal shows
+    `terminal` and its command in the footer. One that ended by itself (from `hc ls --all`:
+    `terminals()` lists only live ones) stays dimmed with Exited N (`blocked`), Done or Stopped;
+    its eye shows its last 14 lines in the card, × removes it (`hc rm`), and "Clear ended (n)" at
+    the top removes them all. A New sub-agent button at the bottom. The watch bar's × is "Hide
+    from the panel (keeps running)".
   - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
     newest first, each row 40 px with an icon, a name and a dim second line:
     Agents & terminals (live addresses like `t5s` and `hc run --name` names the agents printed:

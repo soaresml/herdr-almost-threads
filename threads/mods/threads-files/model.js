@@ -89,6 +89,8 @@ export function threads() {
     }
     return null;
   };
+  // Sub-agents and terminals started under the tab's agents (live ones: terminals() has no others;
+  // the Agents tab finds the ended ones with hc ls --all).
   const subsByTab = new Map();
   for (const k of ts) {
     if (paneTab.has(k.address) || !k.parent || k.state !== "live") continue;
@@ -98,7 +100,7 @@ export function threads() {
     subsByTab.get(tab).push({
       address: k.address, parent: k.parent, name: k.name || k.template || null,
       status: kidStatus(k.status), program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
-      title: k.report?.title ?? null,
+      title: k.report?.title ?? null, argv: k.argv ?? null,
     });
   }
   const out = [];
@@ -130,14 +132,16 @@ export function currentThread(list = threads()) {
   return list.find((t) => t.active) ?? null;
 }
 
-/** Sub-agent tree under a thread: its agents with panes first, each followed by what it started. */
-export function agentTree(th) {
+/** Sub-agent tree under a thread: its agents with panes first, each followed by what it started.
+ *  `ended`: more nodes (ones that ended, from hc ls --all), placed under their parents too. */
+export function agentTree(th, ended = []) {
   if (!th) return [];
   const ts = terminals();
   const term = new Map(ts.map((k) => [k.address, k]));
   const nodes = [
     ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
     ...th.subs,
+    ...ended,
   ];
   const known = new Set(nodes.map((n) => n.address));
   const kids = new Map();
