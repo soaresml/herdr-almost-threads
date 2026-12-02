@@ -1,6 +1,5 @@
-// The thread list: every Herdr tab as a thread card, the way a control plane for agents lists
-// its work. One line per tab: the program icon, the title, its sub-agents and status (or how long ago it
-// last changed), the thread's title, then its branch, running sub-agents and the agent's icon.
+// The tab list: every Herdr tab as one line, the way agent harnesses list their work: the
+// program icon, the title, its sub-agents, and its status (or how long ago it last changed).
 // Sections: Pinned, the active list (newest return first, waiting-on-you first), Working, and
 // Settled folded at the bottom. Grouped by space instead: each space a header with its tabs
 // nested under it on a guide line, in Herdr's order; drag a space or a tab to reorder it.
