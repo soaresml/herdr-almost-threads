@@ -184,14 +184,57 @@ export default class NewThread extends View {
     cx.notify();
   }
 
-  /** A pasted path: offered as it is when it is a folder. */
+  /** A typed or pasted path (C:\, ~/, /): browsed folder by folder, as in huntaway's New space. */
   looksLikePath(q) { return /^([a-z]:[\\/]?|~[\\/]?|[\\/]|\\\\)/i.test(q); }
+
+  /** A typed path split into the folder to list and the start of a name to filter by:
+   *  "C:\Users\" lists C:\Users, "C:\Users\as" lists C:\Users keeping names starting "as". */
+  typedPath(q = this.folder.value().trim()) {
+    const full = norm(q.replace(/^~(?=[\\/]|$)/, home()));
+    if (/^[a-z]:$/i.test(full) || /[\\/]$/.test(q) || q === "~") return { dir: /^[a-z]:$/i.test(full) ? full + "/" : full, rest: "" };
+    const cut = full.lastIndexOf("/");
+    return { dir: cut <= 0 ? "/" : /^[a-z]:$/i.test(full.slice(0, cut)) ? full.slice(0, cut) + "/" : full.slice(0, cut), rest: full.slice(cut + 1) };
+  }
+
+  /** A folder's subfolders, read once while the dialog is open (a Promise until then). */
+  subfolders(dir, cx) {
+    this.lists ??= new Map();
+    const k = dir.toLowerCase();
+    if (!this.lists.has(k)) {
+      this.lists.set(k, null);
+      cx.spawn(async (cx) => { this.lists.set(k, await listDirs(dir.replace(/(.)\/$/, "$1"), { hidden: true })); cx.notify(); });
+    }
+    return this.lists.get(k);
+  }
+
+  /** How a folder is written in the field to browse into it: native slashes, ending in one. */
+  inside(p) { const s = this.native(p); return /[\\/]$/.test(s) ? s : s + (isWindows() ? "\\" : "/"); }
+
+  /** Into a folder: the field becomes its path and lists what is inside. */
+  browseInto(path, cx) {
+    this.folder.set_value(this.inside(path));
+    this.folderChanged(cx);
+  }
+
+  /** One folder up: with a name being typed, back to the folder it is in. */
+  browseUp(cx) {
+    const q = this.folder.value().trim();
+    if (!this.looksLikePath(q)) return;
+    const { dir, rest } = this.typedPath(q);
+    if (rest !== "") { this.browseInto(dir, cx); return; }
+    const d = dir.replace(/(.)\/$/, "$1");
+    const cut = d.lastIndexOf("/");
+    if (/^[a-z]:\/?$/i.test(dir) || d === "/" || cut < 0) return;
+    this.browseInto(cut === 0 ? "/" : /^[a-z]:$/i.test(d.slice(0, cut)) ? d.slice(0, cut) + "/" : d.slice(0, cut), cx);
+  }
 
   folderChanged(cx) {
     this.folderAt = 0;
     const q = this.folder.value().trim();
     this.typed = null;
     if (this.looksLikePath(q)) {
+      const { dir } = this.typedPath(q);
+      this.subfolders(dir, cx);
       const p = norm(q.replace(/^~(?=[\\/]|$)/, home()));
       const token = this.typedToken = (this.typedToken ?? 0) + 1;
       // listDirs answers [] for a folder it can't read and for one that isn't there: ask its parent.
@@ -212,10 +255,19 @@ export default class NewThread extends View {
     this.found = q && !this.looksLikePath(q) ? searchFolders(this.index?.folders ?? [], q, 40) : [];
   }
 
-  /** What the picker lists: the pasted path, else matches, else the folders beside your projects. */
+  /** What the picker lists: for a path, itself (Use this folder) then its subfolders matching what
+   *  is typed; else matches; else the folders beside your projects. */
   folderRows() {
     const q = this.folder.value().trim();
-    if (this.looksLikePath(q)) return this.typed ? [{ path: this.typed, use: true }] : [];
+    if (this.looksLikePath(q)) {
+      const { dir, rest } = this.typedPath(q), low = rest.toLowerCase();
+      const names = this.lists?.get(dir.toLowerCase()) ?? [];
+      const base = dir.endsWith("/") ? dir : dir + "/";
+      const subs = names.filter((n) => n !== "." && (low.startsWith(".") || !n.startsWith(".")) && n.toLowerCase().startsWith(low))
+        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })).slice(0, 200)
+        .map((n) => ({ path: base + n, sub: true }));
+      return [...(this.typed && rest === "" ? [{ path: this.typed, use: true }] : []), ...subs];
+    }
     return (q ? this.found : this.near ?? []).map((path) => ({ path }));
   }
 
@@ -232,8 +284,9 @@ export default class NewThread extends View {
 
   picker(t) {
     const rows = this.folderRows(), q = this.folder.value().trim();
-    const status = this.looksLikePath(q)
-      ? (this.typed === false ? "No such folder" : this.typed === null ? "Looking…" : "")
+    const browsing = this.looksLikePath(q);
+    const status = browsing
+      ? (this.typed === false && !rows.length ? "No such folder" : this.lists?.get(this.typedPath(q).dir.toLowerCase()) === null ? "Looking…" : "Tab: into · Shift+Tab: up")
       : q ? (rows.length ? (this.index?.done ? "" : "Still looking…") : this.index?.done ? "No folder matches" : "Looking…")
       : this.near === null || (!this.near.length && this.projectFolders().length) ? "" : rows.length ? "Suggested" : "Type a folder's name, or paste its path";
     return v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
@@ -254,7 +307,12 @@ export default class NewThread extends View {
             .on_click((_e, cx) => this.choose(r.path, cx))
             .child(icon(r.use ? "folder-plus" : "folder", 15, t.accent))
             .child(div().flex_none().max_w(200).truncate().text_size(13).text_color(t.foreground).child(r.use ? "Use this folder" : name))
-            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.shown(r.path)));
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.shown(r.path)))
+            // Any folder row can be browsed into (Tab does the same for the highlighted one).
+            .when(!r.use, (el) => el.child(div().id(`add-in-${i}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
+              .text_color(t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Look inside (Tab)")
+              .on_click((_e, cx) => { cx.stop_propagation(); this.browseInto(r.path, cx); })
+              .child(icon("chevron-right", 14))));
         })));
   }
 
@@ -323,6 +381,13 @@ export default class NewThread extends View {
     const field = (child) => h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface).child(child);
     return v_flex().id("new-root").size_full().rounded(12).border_1().border_color(t.input).bg(t.popover).overflow_hidden()
       .on_key_down((e, cx) => {
+        if (this.adding && e.key === "tab") {
+          // Tab into the highlighted folder (or the first), Shift+Tab up one.
+          if (e.modifiers?.shift) this.browseUp(cx);
+          else { const rows = this.folderRows(), r = rows[this.folderAt] ?? rows.find((x) => !x.use) ?? rows[0]; if (r) this.browseInto(r.path, cx); }
+          cx.stop_propagation(); cx.notify();
+          return;
+        }
         if (this.adding && (e.key === "escape" || e.key === "down" || e.key === "up")) {
           const n = this.folderRows().length;
           if (e.key === "escape") { this.adding = false; this.focusInput(); }
