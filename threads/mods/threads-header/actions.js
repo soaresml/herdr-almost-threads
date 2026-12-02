@@ -44,11 +44,17 @@ export function watch(address) {
   setShared("threads.watching", address);
 }
 
+/** Takes a terminal out of the panel. When it is the one shown, the panel goes to the next watched
+ *  one that still runs, else back to Agents: never left on an empty or ended slot. */
 export function unwatch(address) {
   const open = (shared("threads.watch") ?? []).filter((a) => a !== address);
   setShared("threads.watch", open);
-  if (shared("threads.watching") !== address) return;
-  if (open.length) { watch(open[open.length - 1]); return; }
+  // The slot itself says what shows (shared "threads.watching" can lag behind it).
+  const shown = find(layout(), "watch-term")?.content?.terminal ?? null;
+  if (shown !== address && shared("threads.watching") !== address) return;
+  const live = new Set(terminals().map((k) => k.address));
+  const still = open.filter((a) => live.has(a));
+  if (still.length) { watch(still[still.length - 1]); return; }
   const next = JSON.parse(JSON.stringify(layout()));
   const body = find(next, "panel-body");
   if (!body) return;

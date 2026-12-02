@@ -45,7 +45,11 @@ export default class PanelTabs extends View {
   watchBar(t) {
     const address = props().terminal;
     const k = terminals().find((x) => x.address === address);
-    if (!k) return h_flex().size_full().px(12).items_center().text_size(12.5).text_color(t.dim).bg(t.surface).child("It has ended.");
+    // Ended or removed while shown: back to Agents (it stays listed there, with how it ended).
+    if (!k) {
+      if (this.leaving !== address) { this.leaving = address; Promise.resolve().then(() => unwatch(address)); }
+      return h_flex().size_full().px(12).items_center().text_size(12.5).text_color(t.dim).bg(t.surface).child("It has ended.");
+    }
     const st = k.status === "error" ? "blocked" : k.status;
     const parent = k.parent;
     return h_flex().size_full().pl(12).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_size(12.5)
@@ -72,7 +76,7 @@ export default class PanelTabs extends View {
           this.stopping = true; cx.notify();
           cx.timer.after(3000, (cx) => { if (this.stopping) { this.stopping = false; cx.notify(); } });
         }, t.blocked))
-      .child(this.button(t, "wb-close", "x", "Hide from the panel (keeps running)", () => unwatch(address)));
+      .child(this.button(t, "wb-close", "x", "Back to Agents (it keeps running)", () => unwatch(address)));
   }
 
   tab(t, id, label, pic, on, action, close) {

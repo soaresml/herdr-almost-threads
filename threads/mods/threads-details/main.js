@@ -1,11 +1,15 @@
 // The thread details card: floats at the top right of the thread (a layout floating block).
 // Where it runs (machine, folder, open in editor), its git (branch, ahead/behind, changed lines,
-// the pull request when `gh` knows one) and its people (sub-agents, panes). Rows click through to
-// the side panel. Hidden while shared "threads.details" is false (header button, Ctrl+Shift+D).
+// the pull request when `gh` knows one) and its sub-agents, each listed with its state: a click
+// peeks at it over the tab (Esc closes), no side panel needed. The folder, Changes and sub-agents
+// rows open that side-panel tab, and close it again on a second click. Hidden while shared
+// "threads.details" is false (header button, Ctrl+Shift+D).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, theme, shared, setShared, exec, window, checking, nextCommand } from "herdr";
-import { threads, currentThread, icon, folderLabel, elapsed, ago, ICON } from "./model.js";
+import { run, theme, shared, setShared, exec, window, checking, nextCommand, layout } from "herdr";
+import { threads, currentThread, icon, programIcon, folderLabel, elapsed, ago, find, ICON } from "./model.js";
+
+const SUBS_SHOWN = 5;
 
 const W = 300;
 const win = () => window()?.platform === "windows";
@@ -62,7 +66,7 @@ export default class Details extends View {
 
   row(t, id, name, label, opts = {}) {
     return h_flex().id(id).h(32).px(10).gap(10).items_center().rounded(7).text_size(13)
-      .text_color(opts.dim ? t.muted : t.foreground)
+      .text_color(opts.dim ? t.muted : t.foreground).when(Boolean(opts.on), (el) => el.bg(t.raised))
       .when(Boolean(opts.click), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(opts.click))
       .when(Boolean(opts.tip), (el) => el.tooltip(opts.tip))
       .child(icon(name, 15, t.muted))
@@ -76,9 +80,34 @@ export default class Details extends View {
     else exec("code", [th.cwd], { on });
   }
 
+  /** Whether the side panel shows that tab now. */
+  showing(child) {
+    const panel = find(layout(), "panel"), body = find(layout(), "panel-body");
+    return Boolean(panel && !panel.hidden && body?.active === child);
+  }
+
+  /** Opens that side-panel tab; when it already shows, closes the panel (a toggle, like the header's). */
   showPanel(child) {
+    if (this.showing(child)) { run("layout.hide", { id: "panel" }); return; }
     run("layout.select", { stack: "panel-body", child });
     run("layout.show", { id: "panel" });
+  }
+
+  /** One sub-agent or terminal under the tab: its state at a glance; a click peeks at it. */
+  subRow(t, k) {
+    const st = k.status;
+    const color = st === "working" ? t.working : st === "blocked" ? t.blocked : t.dim;
+    const word = st === "working" ? "Working" : st === "blocked" ? "Needs you" : k.agent ? "Idle" : "Running";
+    const label = k.name || (k.agent ? k.program?.name : k.argv?.join(" ")) || k.address;
+    return h_flex().id(`d-sub-${k.address}`).h(28).pl(34).pr(10).gap(8).items_center().rounded(7).cursor_pointer()
+      .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Peek at it (Esc closes)").on_click(() => run("terminal.peek", { terminal: k.address }))
+      .child((k.agent ? programIcon(k.program, 13, t.muted) : null) ?? icon(k.agent ? "bot" : "terminal", 13, t.muted))
+      .child(div().flex_1().min_w(0).truncate().child(label))
+      .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(color)
+        .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(10).spin(900)))
+        .when(st !== "working", (el) => el.child(div().size(6).rounded(3).bg(color)))
+        .child(word));
   }
 
   render(cx) {
@@ -91,6 +120,11 @@ export default class Details extends View {
     const g = th.cwd ? this.git[th.cwd] : null;
     const subs = th.subs.filter((k) => k.agent);
     const working = subs.filter((k) => k.status === "working").length;
+    // Listed: the ones that need you first, then the working ones, then the rest.
+    const order = { blocked: 0, working: 1 };
+    const kids = [...th.subs].sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2));
+    const terms = th.subs.length - subs.length;
+    const count = [subs.length ? `${subs.length} sub-agent${subs.length > 1 ? "s" : ""}` : "", terms ? `${terms} terminal${terms > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
     const sep = () => div().h(1).mx(10).my(4).bg(t.border);
     const stat = h_flex().gap(6).text_size(12.5).flex_none()
       .when((g?.add ?? 0) > 0, (el) => el.child(div().text_color(t.done).child(`+${g.add}`)))
@@ -102,23 +136,27 @@ export default class Details extends View {
           .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Open in VS Code")
           .on_click((_e, cx) => { cx.stop_propagation(); this.openEditor(th); }).child(icon("vscode", 14)),
       }))
-      .child(this.row(t, "d-folder", "files", folderLabel(th.cwd) || "—", { dim: true, tip: "Show files", click: () => this.showPanel("files") }))
+      .child(this.row(t, "d-folder", "folder", folderLabel(th.cwd) || "—", { dim: true, on: this.showing("files"), tip: this.showing("files") ? "Hide files" : "Show files", click: () => this.showPanel("files") }))
       .child(sep())
       .when(Boolean(th.branch), (el) => el.child(this.row(t, "d-branch", "git-branch", th.branch, {
         tail: h_flex().gap(5).text_size(12).flex_none()
           .when((g?.ahead ?? 0) > 0, (el) => el.child(div().text_color(t.done).child(`↑${g.ahead}`)))
           .when((g?.behind ?? 0) > 0, (el) => el.child(div().text_color(t.ansi1).child(`↓${g.behind}`))),
       })))
-      .when(Boolean(g?.repo), (el) => el.child(this.row(t, "d-changes", "git-compare", g.files ? `Changes · ${g.files} file${g.files > 1 ? "s" : ""}` : "Changes", { tail: stat, click: () => this.showPanel("changes") })))
+      .when(Boolean(g?.repo), (el) => el.child(this.row(t, "d-changes", "git-compare", g.files ? `Changes · ${g.files} file${g.files > 1 ? "s" : ""}` : "Changes", { tail: stat, on: this.showing("changes"), click: () => this.showPanel("changes") })))
       .when(Boolean(g?.pr), (el) => el.child(this.row(t, "d-pr", "git-pull-request", `#${g.pr.number} ${g.pr.title ?? ""}`, {
         tip: g.pr.url, tail: div().text_size(12).text_color(g.pr.state === "OPEN" ? t.done : t.dim).child((g.pr.state ?? "").toLowerCase()),
         click: () => (win() ? exec("cmd", ["/c", "start", "", g.pr.url]) : exec(window()?.platform === "macos" ? "open" : "xdg-open", [g.pr.url])),
       })))
       .when(Boolean(th.branch) || Boolean(g?.repo), (el) => el.child(sep()))
-      .child(this.row(t, "d-agents", "bot", subs.length ? `${subs.length} sub-agent${subs.length > 1 ? "s" : ""}` : "No sub-agents", {
-        dim: !subs.length, click: () => this.showPanel("agents"),
+      .child(this.row(t, "d-agents", "bot", count || "No sub-agents", {
+        dim: !count, on: this.showing("agents"), tip: this.showing("agents") ? "Hide the Agents tab" : "All of them in the Agents tab", click: () => this.showPanel("agents"),
         tail: working ? h_flex().gap(4).items_center().text_size(12).text_color(t.working).child(svg(ICON("spinner")).size(11).spin(900)).child(`${working} working`) : null,
       }))
+      .children(kids.slice(0, SUBS_SHOWN).map((k) => this.subRow(t, k)))
+      .when(kids.length > SUBS_SHOWN, (el) => el.child(h_flex().id("d-more").h(24).pl(34).items_center().rounded(7).cursor_pointer()
+        .text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(() => this.showPanel("agents"))
+        .child(`${kids.length - SUBS_SHOWN} more in the Agents tab`)))
       .child(this.row(t, "d-time", "clock", th.status === "working" ? `Working for ${elapsed(th.working_since)}` : th.changed_at ? `Last change ${ago(th.changed_at)}${ago(th.changed_at) === "now" ? "" : " ago"}` : "Quiet", { dim: true }))
       .child(h_flex().id("d-hide").h(22).mt(2).px(10).items_center().justify_end().text_size(11.5).text_color(t.dim).cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click(() => setShared("threads.details", false)).child("Hide"));
