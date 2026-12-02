@@ -16,7 +16,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared, home } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, watch } from "./model.js";
-import { isWindows } from "./actions.js";
+import { isWindows, peekSoon } from "./actions.js";
 import { norm, listDirs, folderIndex, searchFolders } from "./folders.js";
 
 const CODE_MODE = '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}';
@@ -281,7 +281,7 @@ export default class NewThread extends View {
       // Waiting for you (a terminal, or an agent with no task): peeked at, ready to type into.
       // With a task it works on its own: listed in the details card and the Agents tab.
       const waits = term || !task;
-      if (address && waits) run("terminal.peek", { terminal: address });
+      if (address && waits) peekSoon(address);
       notify({ title: term ? "Terminal started" : "Sub-agent started", body: waits ? `${name} under ${lead.address}` : `${name} is working under ${lead.address}`, level: "success", timeout: 3000 });
     });
   }

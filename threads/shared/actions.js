@@ -155,6 +155,26 @@ export function collapseFiles() {
 
 export function toggleFiles() { if (filesExpanded()) collapseFiles(); else expandFiles(); }
 
+// A terminal hc just started is not in terminals() for a moment, and the dialog that started it
+// closes at once: it asks for a peek here (shared "threads.peek.soon"), and threads-header's
+// timer peeks once the terminal shows up (given up after 5 s).
+const PEEK_WAIT_MS = 5000;
+
+/** Peek at a terminal as soon as Herdr lists it. */
+export function peekSoon(address) {
+  setShared("threads.peek.soon", { address, at: Date.now() });
+}
+
+/** From threads-header, every 300 ms: the peek peekSoon asked for, once it can. */
+export function flushPeek() {
+  const want = shared("threads.peek.soon");
+  if (!want?.address) return;
+  if (Date.now() - (want.at ?? 0) > PEEK_WAIT_MS) { setShared("threads.peek.soon", null); return; }
+  if (!terminals().some((k) => k.address === want.address && k.state === "live")) return;
+  setShared("threads.peek.soon", null);
+  run("terminal.peek", { terminal: want.address });
+}
+
 /** From threads-header, every 300 ms: undo an expansion that no longer fits what shows. */
 export function guardFiles() {
   const st = shared("threads.files.expanded"), l = layout();
