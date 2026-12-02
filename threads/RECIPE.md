@@ -150,8 +150,11 @@ Right of that:
   - **Watch**: a 38 px bar (program, name, `t5s · under t5r`, status; open as pane, peek, stop,
     close tab) over the sub-agent's live terminal.
 
-The **New tab** dialog (560×470, Ctrl+Shift+T, or the pen button): tabs New tab / New sub-agent;
-space chips, then Add space (`folder-plus`, dimmer): it turns the dialog into a folder
+The **New tab** dialog (560×470, Ctrl+Shift+T, the pen button, a tab strip's or space's `+`),
+or the **New sub-agent** dialog (the Agents tab's and the tab menu's New sub-agent): the same
+dialog, its title saying which (no switch: where it was opened already chose). Opened from a
+space (its `+`, its menu) the title says "New tab in" with the space's badge and name, and there
+are no space chips. Otherwise: space chips, then Add space (`folder-plus`, dimmer): it turns the dialog into a folder
 picker — a search field ("Search folders, or paste a path") over 34 px rows (folder icon, name,
 `~\Code\app`); with nothing typed, "Suggested": the folders beside your spaces (never beside
 or above home, so not `C:\Users\*`), then those in the usual code folders under home (`~\Code`,

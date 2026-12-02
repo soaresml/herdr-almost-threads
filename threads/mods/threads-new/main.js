@@ -43,6 +43,8 @@ export default class NewThread extends View {
     const th = currentThread();
     this.mode = p.delegate && th?.lead ? "delegate" : "thread";
     this.space = p.space ?? spaces().find((s) => s.active)?.id ?? spaces()[0]?.id;
+    // Opened from a space (its + in the tab strip or the sidebar, its menu): that space, no chips.
+    this.fixedSpace = Boolean(p.space) && spaces().some((s) => s.id === p.space);
     this.agents = null;
     const last = shared("threads.new.last") ?? {};
     // Terminal first: a Herdr tab is a terminal before it is an agent. The last choice is kept.
@@ -332,15 +334,20 @@ export default class NewThread extends View {
         else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) this.start(Boolean(e.modifiers?.shift), cx);
       })
       .child(h_flex().h(48).px(16).gap(4).items_center().border_b(1).border_color(t.border)
-        .child(this.chip(t, "m-thread", !delegate, h_flex().gap(6).items_center().child(icon("square-pen", 13)).child("New tab"), (_e, cx) => { this.mode = "thread"; this.error = null; cx.notify(); }))
-        .child(this.chip(t, "m-delegate", delegate, h_flex().gap(6).items_center().child(icon("split", 13)).child("New sub-agent"), (_e, cx) => { this.mode = "delegate"; this.error = null; cx.notify(); })
-          .when(!th?.lead, (el) => el.opacity(0.5)))
+        // What it makes was chosen where it was opened (+ and New tab, or New sub-agent): a title,
+        // not a switch.
+        .child(h_flex().gap(8).items_center().text_size(14).font_medium().text_color(t.foreground)
+          .child(icon(delegate ? "split" : "square-pen", 14, t.muted)).child(delegate ? "New sub-agent" : this.fixedSpace ? "New tab in" : "New tab")
+          .when(!delegate && this.fixedSpace, (el) => {
+            const s = spaces().find((x) => x.id === this.space);
+            return el.child(badge(s, 15)).child(div().max_w(200).truncate().child(s?.name ?? ""));
+          }))
         .child(div().flex_1())
         .child(div().id("x").size(26).flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => this.close()).child(icon("x", 14))))
       .when(this.adding && !delegate, (el) => el.child(this.picker(t)))
       .when(!this.adding || delegate, (el) => el.child(v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
-        .when(!delegate, (el) => el.child(this.label(t, "SPACE")).child(h_flex().gap(6).flex_wrap()
+        .when(!delegate && !this.fixedSpace, (el) => el.child(this.label(t, "SPACE")).child(h_flex().gap(6).flex_wrap()
           .children(spaces().slice(0, 8).map((s) => this.chip(t, `sp-${s.id}`, s.id === this.space, h_flex().gap(7).items_center().child(badge(s, 15)).child(div().max_w(120).truncate().child(s.name)),
             (_e, cx) => { this.space = s.id; cx.notify(); })))
           // The folder picked under Add project: a project made when this starts.
