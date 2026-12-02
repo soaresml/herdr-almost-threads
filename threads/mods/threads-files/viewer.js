@@ -29,6 +29,9 @@ export class Viewer {
 
   close() { this.pv?.close(); }
 
+  /** Closes the file: nothing shown until another opens. */
+  clear() { this.pv.close(); this.pv = new FilePreview(); this.req = null; this.jumped = null; this.excerptCache = null; }
+
   /** Called on every poll: once a file has loaded, put the cursor on the asked-for line (once). */
   poll() {
     const pv = this.pv;
@@ -101,8 +104,9 @@ export class Viewer {
       .child(icon(name, 13)).when(Boolean(label), (el) => el.child(label));
   }
 
-  /** 44 px, like the other panel tabs. `back`: a ‹ to the tree (the panel is too narrow for both). */
-  header(t, back) {
+  /** 44 px, like the other panel tabs. `back`: a ‹ to the tree (the panel is too narrow for both);
+   *  `onClose`: the × (not while editing, so unsaved changes can't go with it). */
+  header(t, back, onClose) {
     const r = this.req, pv = this.pv;
     const status = pv.status();
     const where = status || display(friendly(dirname(r.path), r.on), r.on);
@@ -131,7 +135,8 @@ export class Viewer {
         }))
         .when(pv.kind !== "binary", (el) => el.child(this.button(t, "pv-code", "code", "Open in VS Code at this line", () => openInEditor(r.path, this.selection().line, r.on)))))
       // Edit / Save / Cancel and Open with its app, from huntaway-files' preview.
-      .children(pv.tools(t));
+      .children(pv.tools(t))
+      .when(!pv.editing, (el) => el.child(this.button(t, "pv-close", "x", "Close file (Esc)", onClose)));
   }
 
   /** The lines around the one it points at, the target lit: in view whatever the editor's scroll. */
@@ -166,7 +171,7 @@ export class Viewer {
   }
 
   /** The preview column. `back`: shown alone in a narrow panel, with a way back to the tree. */
-  render(t, back) {
+  render(t, back, onClose) {
     const r = this.req, pv = this.pv;
     const recent = (shared("threads.file.recent") ?? []).filter((f) => norm(f.path) !== r.path).slice(0, 6);
     const text = this.text();
@@ -174,7 +179,7 @@ export class Viewer {
     // Markdown's Preview / Split / Code, or an image's zoom: a row of its own under the header.
     const modes = pv.modes(t) ?? pv.zoomControls(t);
     return v_flex().id("pv-col").size_full().min_w(0).min_h(0)
-      .child(this.header(t, back))
+      .child(this.header(t, back, onClose))
       .when(Boolean(modes), (el) => el.child(h_flex().flex_none().h(36).px(10).items_center().border_b(1).border_color(t.border).child(modes)))
       .when(Boolean(excerpt), (el) => el.child(excerpt))
       // Links in a Markdown file open here too.

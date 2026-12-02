@@ -71,7 +71,9 @@ Right of that:
     pick in a preview — one view for both, as in T3 Code's file panel; nothing opens in a tab of
     its own (in threads a tab is a thread). From 680 px wide the tree (250 px, `border` on its
     right) and the preview sit side by side; narrower, one shows at a time and the preview's
-    header has ‹ back to the tree.
+    header has ‹ back to the tree (the file stays open). × at the header's end (or Esc in the
+    preview) closes the file: the tree takes the whole tab, its accent bar goes, and the tab
+    doesn't show the file again when it next loads; the recent files stay. No × while editing.
     The tree's folder is where the thread works: its lead agent's folder, else its first pane's,
     else its space's. A 44 px row: search field (fuzzy over every file, Git's list when it's a
     repository), refresh (spins while reading), ⋯ (show hidden items, collapse all). A 28 px line:

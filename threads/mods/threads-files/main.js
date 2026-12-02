@@ -8,7 +8,7 @@
 // openFile sets it), "threads.file.recent", "threads.folder" = { path, at } (a folder to reveal).
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { props, theme, shared, nextCommand, checking, layout, window } from "herdr";
+import { props, theme, shared, setShared, nextCommand, checking, layout, window } from "herdr";
 import { Tree } from "./tree.js";
 import { Viewer } from "./viewer.js";
 import { Menu, Dialog } from "./menu.js";
@@ -58,6 +58,18 @@ export default class Files extends View {
   /** A file picked in the tree: shown here, and remembered among the recent ones. */
   pick(path, on) { openFile(path, null, on); }
 
+  /** The ×, or Esc in the preview: close the file (not while editing). The tree takes the tab. */
+  closeFile(cx) {
+    if (this.viewer.pv.editing) return;
+    this.viewer.clear();
+    this.tree.reveal(null, null, cx);
+    // So the tab doesn't show it again when it loads next (the panel was hidden meanwhile).
+    setShared("threads.file", null);
+    this.view = "tree";
+    this.handle.focus();
+    cx.notify();
+  }
+
   wide() { return (find(layout(), "panel")?.size?.px ?? 420) >= WIDE; }
 
   async close() { this.role?.close?.(); this.tree?.close(); this.viewer?.close(); }
@@ -76,9 +88,12 @@ export default class Files extends View {
     const pv = this.viewer.pv;
     return v_flex().id("tf-view").flex_1().min_w(0).h_full().min_h(0)
       .track_focus(this.viewHandle)
-      .on_key_down((e, cx) => { if (pv.key(e, cx)) cx.stop_propagation(); })
+      .on_key_down((e, cx) => {
+        if (pv.key(e, cx)) cx.stop_propagation();
+        else if (e.keystroke === "escape" && !pv.editing && this.viewer.req) { this.closeFile(cx); cx.stop_propagation(); }
+      })
       .on_mouse_down("left", () => this.viewHandle.focus())
-      .child(this.viewer.req && pv.path ? this.viewer.render(t, back) : this.empty(t));
+      .child(this.viewer.req && pv.path ? this.viewer.render(t, back, (_e, cx) => this.closeFile(cx)) : this.empty(t));
   }
 
   treeColumn(t, cx, width) {
@@ -93,8 +108,10 @@ export default class Files extends View {
     this.tree.request(cx);
     this.tree.sync(cx);
     const root = h_flex().id("tf").size_full().min_h(0).items_start().bg(t.canvas).text_color(t.foreground).text_size(13);
-    if (this.wide()) return root.child(this.treeColumn(t, cx, TREE_WIDTH)).child(this.previewColumn(t, null));
-    if (this.view === "file" && this.viewer.req) return root.child(this.previewColumn(t, (_e, cx) => { this.view = "tree"; this.handle.focus(); cx.notify(); }));
+    const open = Boolean(this.viewer.req && this.viewer.pv.path);
+    // Wide: tree and file side by side; with no file open the tree takes the whole tab.
+    if (this.wide() && open) return root.child(this.treeColumn(t, cx, TREE_WIDTH)).child(this.previewColumn(t, null));
+    if (this.view === "file" && open) return root.child(this.previewColumn(t, (_e, cx) => { this.view = "tree"; this.handle.focus(); cx.notify(); }));
     return root.child(this.treeColumn(t, cx, null));
   }
 }
