@@ -53,10 +53,8 @@ Right of that:
   the title to rename the tab), the status chip (Working 2m / Needs approval / Done), a sub-agent
   chip (`2/3 working`, opens the Agents panel). On the right two 30 px toggles, as in T3 Code: details card
   (`square-menu`) and side panel (`panel-right`), lit while open (a split stays Herdr's own,
-  Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons drawn as the
-  system's: 46 px wide, the bar's full height, square, flush to the right edge (the top right
-  corner is Close), Close turning #c42b1c. The rest of the bar drags the window; a double-click
-  maximizes it.
+  Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons (close
+  turns #e81123). The rest of the bar drags the window; a double-click maximizes it.
 - **Tab**: the tab's panes, 6×8 px in. A lone pane is unframed; split panes are 8 px-corner
   cards with a 30 px header (program, folder, address, status), unfocused ones veiled by 0.3.
 - **Details card**, floating at the top right of the tab, 300 px: machine with an Open in VS
