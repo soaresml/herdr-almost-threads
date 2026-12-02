@@ -72,7 +72,7 @@ Right of that:
     printed, and a footer (`in this tab`, `sub-agent`, or `terminal · ~\folder`; a shell's argv
     is how hc started it, never shown). A click looks at it (see "Looking at an agent"). Buttons
     on a paneless one: Open in the side panel (`panel-right`), Open as a pane in this tab
-    (`split-right`), Stop ("Stop this agent" / "Stop this terminal"; the first click turns it
+    (`external`), Stop ("Stop this agent" / "Stop this terminal"; the first click turns it
     into "Stop?" for 3 s, the second ends it and removes its record). One that ended by itself
     (from `hc ls --all`: `terminals()` lists only live ones) stays dimmed with Exited N
     (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
@@ -185,7 +185,7 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 - One that ended by itself: the click shows its last lines in place.
 - Keeping one in view is a deliberate second step, with the same buttons in the same order
   everywhere: Open in the side panel (`panel-right`, a watch tab), Open as a pane in this tab
-  (`split-right`, `terminal.keep`), then Stop.
+  (`external`, `terminal.keep`), then Stop.
 - Started from New sub-agent: one that waits for you (a terminal, or an agent with no task) is
   peeked at, ready to type into; one with a task works on its own and shows in the lists.
 

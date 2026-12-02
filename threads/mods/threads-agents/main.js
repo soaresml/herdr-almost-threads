@@ -176,7 +176,7 @@ export default class Agents extends View {
           // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
           .when(r.paneless && !r.ended, (el) => el
             .child(this.action(t, `w-${r.address}`, "panel-right", "Open in the side panel", () => openInPanel(r.address)))
-            .child(this.action(t, `k-${r.address}`, "split-right", "Open as a pane in this tab", () => openAsPane(r.address))))
+            .child(this.action(t, `k-${r.address}`, "external", "Open as a pane in this tab", () => openAsPane(r.address))))
           .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
           .when(r.paneless && !r.ended, (el) => el.child(stopping
             ? div().id(`s2-${r.address}`).h(22).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
