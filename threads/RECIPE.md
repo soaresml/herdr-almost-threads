@@ -41,11 +41,18 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
      title (Claude Code sets it to the task), else the folder for a shell. Breathes (opacity
      0.55–1, 1.6 s) while working.
   3. branch with `folder-git-2`, a pin when pinned, running sub-agents (`bot` + count, `working`
-     color when any work) and the agent's program icon.
+     color when any work; a click opens them in the Agents tab) and the agent's program icon. On
+     hover, a tab with a main agent shows a `split` "Sub-agent" chip there: New sub-agent under
+     it, the list's own way to start one.
   The shown tab has the `selected` fill (#1f1f24).
 - **Sections**: Pinned (agents pinned with `terminal.pin`), the main list (Approval first, then
   newest change), Working (tabs whose agent is working, oldest start first), Settled (folded,
-  with its count). Grouped mode lists the main list under collapsible space headers with a `+`.
+  with its count). Grouped mode lists the main list by space, in Herdr's order: a 30 px header
+  (chevron, badge, name semibold, the tab count while folded, `+` New tab in it) and its tabs
+  nested under it, 15 px in on a 1 px `border` guide line, so spaces and tabs read as two
+  levels. Drag a space's header to move the space, or a tab to move it within its space
+  (`space.move`, `tab.move`): the dragged one follows the pointer, the others slide aside in
+  160 ms, and it settles into its place on release. Not while searching (the list is partial).
 - **Footer**, 44 px: Settings, Changes, Add machine, and Switch layout on the right.
 
 Right of that:
@@ -160,7 +167,10 @@ picker — a search field ("Search folders, or paste a path") over 34 px rows (f
 or above home, so not `C:\Users\*`), then those in the usual code folders under home (`~\Code`,
 `~\Desktop\Code`, `~\source\repos`...); typed words search a
 background index of folders under home and near the spaces (Up/Down, Enter; Esc or ‹ goes
-back); a pasted path that is a folder offers "Use this folder". The chosen folder becomes a chip
+back); a typed or pasted path (`C:\`, `C:\Users\as`, `~/`, `/`) browses folders as huntaway's New
+space does: its folder's subfolders, narrowed by the name being typed ("Use this folder" first
+when the path is one); Tab goes into the highlighted one (or the first), Shift+Tab up a folder,
+and each row's › looks inside. The chosen folder becomes a chip
 marked `new` (an existing space's folder picks that space instead), and Start makes the
 space (`space.new` with the folder, the agent and the first message); worktree is off for it.
 A tab in an existing space starts in that space's folder. Under RUN, Terminal (`terminal`)
