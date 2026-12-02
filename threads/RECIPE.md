@@ -78,9 +78,9 @@ Right of that:
   turns #e81123). The rest of the bar drags the window; a double-click maximizes it.
 - **Tab**: the tab's panes, 6×8 px in. A lone pane is unframed; split panes are 8 px-corner
   cards with a 30 px header (program, folder, address, status), unfocused ones veiled by 0.3.
-- **Details card**, floating at the top right of the tab, 300 px: machine with a × at the
-  top right that closes the card (the header's button brings it back), folder (`folder` icon,
-  opens Files), Open in VS Code (`vscode`, a row of its own, as in T3 Code), branch with ↑↓, Changes `+71 −2` (opens
+- **Details card**, floating at the top right of the tab, 300 px: machine with two 24 px
+  buttons at the top right, Open in VS Code (`vscode`) and × that closes the card (the header's
+  button brings it back), folder (`folder` icon, opens Files), branch with ↑↓, Changes `+71 −2` (opens
   Changes), the pull request when `gh` knows one, sub-agents (`2 sub-agents · 1 terminal`,
   `1 working`, opens Agents), how long it has worked or when it last changed. The
   folder, Changes and sub-agents rows toggle: a second click closes the panel, and the row is

@@ -74,6 +74,12 @@ export default class Details extends View {
       .when(Boolean(opts.tail), (el) => el.child(opts.tail));
   }
 
+  cornerButton(t, id, name, tip, action) {
+    return div().id(id).size(24).flex().items_center().justify_center().rounded(5).text_color(t.dim)
+      .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); action(); }).child(icon(name, 14));
+  }
+
   openEditor(th) {
     const on = th.space.machine ?? null;
     if (win() && !on) exec("cmd", ["/c", "code", th.cwd]);
@@ -131,14 +137,13 @@ export default class Details extends View {
       .when((g?.del ?? 0) > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${g.del}`)))
       .when(Boolean(g) && !g.add && !g.del, (el) => el.child(div().text_color(t.dim).child(g.files ? `${g.files} new` : "clean")));
     return v_flex().w(W).py(5).px(5).gap(0)
-      // The card closes with the × at its top right (the header's button brings it back).
+      // Top right: Open in VS Code, then × closes the card (the header's button brings it back).
       .child(this.row(t, "d-machine", "monitor", th.space.machine ?? "This computer", {
-        tail: div().id("d-close").size(24).flex().items_center().justify_center().rounded(5).text_color(t.dim)
-          .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Close")
-          .on_click((_e, cx) => { cx.stop_propagation(); setShared("threads.details", false); }).child(icon("x", 14)),
+        tail: h_flex().flex_none().gap(2).items_center()
+          .when(Boolean(th.cwd), (el) => el.child(this.cornerButton(t, "d-editor", "vscode", "Open in VS Code", () => this.openEditor(th))))
+          .child(this.cornerButton(t, "d-close", "x", "Close", () => setShared("threads.details", false))),
       }))
       .child(this.row(t, "d-folder", "folder", folderLabel(th.cwd) || "—", { dim: true, on: this.showing("files"), tip: this.showing("files") ? "Hide files" : "Show files", click: () => this.showPanel("files") }))
-      .when(Boolean(th.cwd), (el) => el.child(this.row(t, "d-editor", "vscode", "Open in VS Code", { dim: true, click: () => this.openEditor(th) })))
       .child(sep())
       .when(Boolean(th.branch), (el) => el.child(this.row(t, "d-branch", "git-branch", th.branch, {
         tail: h_flex().gap(5).text_size(12).flex_none()
