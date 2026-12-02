@@ -121,14 +121,20 @@ Right of that:
 The **New tab** dialog (560×470, Ctrl+Shift+T, or the pen button): tabs New tab / New sub-agent;
 space chips, then Add space (`folder-plus`, dimmer): it turns the dialog into a folder
 picker — a search field ("Search folders, or paste a path") over 34 px rows (folder icon, name,
-`~\Codepp`); with nothing typed, the folders beside your spaces; typed words search a
+`~\Codepp`); with nothing typed, "Suggested": the folders beside your spaces (never beside
+or above home, so not `C:\Users\*`), then those in the usual code folders under home (`~\Code`,
+`~\Desktop\Code`, `~\source\repos`...); typed words search a
 background index of folders under home and near the spaces (Up/Down, Enter; Esc or ‹ goes
 back); a pasted path that is a folder offers "Use this folder". The chosen folder becomes a chip
 marked `new` (an existing space's folder picks that space instead), and Start makes the
 space (`space.new` with the folder, the agent and the first message); worktree is off for it.
-A tab in an existing space starts in that space's folder. Agent chips from
-`knownAgents()` (Shift+click several: one tab each, same first message); the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
-branch field) or, for a sub-agent, "Tell the main agent when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
+A tab in an existing space starts in that space's folder. Under RUN, agent chips from
+`knownAgents()` (Shift+click several: one tab each, same first message), a divider, then
+Terminal (`terminal`): it swaps the first message and extra arguments for a monospace COMMAND
+field ("npm run dev"; empty for a new tab: just the shell). A terminal tab runs the command in
+its shell and is named after it; as a sub-agent the command is required and runs as one shell
+line (`hc run ... -- "<command>"`), named after its first words. Then the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
+branch field; neither switch shows while picking a folder) or, for a sub-agent, "Tell the main agent when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
 keeps you where you are).
 
 **Go to** (600×460, Ctrl+Shift+G, or "Go to tab, agent or file" in the palette): a 50 px

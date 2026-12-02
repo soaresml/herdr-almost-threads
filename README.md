@@ -19,7 +19,8 @@ agents and sub-agents.
   sub-agent's **live terminal** in a panel tab, type into it, open it as a pane, peek, or stop it.
 - **New tab / New sub-agent.** Pick space and agent (Shift+click several: one tab each), write
   the first message, add flags, switch on Claude's **Code Mode**, or a new worktree. New sub-agent
-  starts one under the tab's main agent (`hc run --parent`) and shows it in the panel.
+  starts one under the tab's main agent (`hc run --parent`) and shows it in the panel. Or pick
+  **Terminal**: a plain shell tab, a command in one, or a dev server running under the main agent.
 - **Clickable agent output.** Ctrl+click a file path in a terminal and it opens beside the terminals
   at its line. The **Mentions** tab lists everything the tab's agents printed that points
   somewhere (files with their line, even `src\db\schema.sql:10`, sub-agents by name or address,
