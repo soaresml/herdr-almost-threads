@@ -159,7 +159,9 @@ export default class Header extends View {
       .child(div().max_w(200).truncate().when(x.active, (el) => el.font_medium()).child(x.tab.zoomed ? `${x.title} Z` : x.title))
       .when(!x.active && x.status === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
       .when(!x.active && (x.status === "blocked" || x.status === "done"), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t[x.status])))
-      .when(x.active, (el) => el.child(div().id(`ht-x-${x.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4)
+      // Pinned: a pin in place of ×, so it can't be closed from here by a stray click.
+      .when(x.pinned, (el) => el.child(div().flex_none().text_color(t.dim).child(icon("pin", 12))))
+      .when(x.active && !x.pinned, (el) => el.child(div().id(`ht-x-${x.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4)
         .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close tab")
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: x.id }); })
         .child(icon("x", 12))));

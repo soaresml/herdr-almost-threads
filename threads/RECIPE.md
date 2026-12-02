@@ -52,7 +52,7 @@ Right of that:
 - **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the
   space to rename it), then the space's tabs as Herdr's bar (28 px pills, 7 px corners: program
   icon, title up to 200 px; the shown one `raised` with a `border`, medium weight and × to
-  close; the others `muted`, a spinner or a 6 px `blocked` / `done` dot for their state). Click
+  close, a pinned one a pin instead of ×; the others `muted`, a spinner or a 6 px `blocked` / `done` dot for their state). Click
   shows a tab, double-click renames it, dragging moves it (it follows the pointer, the tabs it
   passes slide aside in 160 ms, and on release it settles into its new place), right-click is the
   sidebar's tab menu, the wheel steps through them; settled tabs stay in the sidebar. `+` after
