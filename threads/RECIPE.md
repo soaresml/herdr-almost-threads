@@ -239,9 +239,17 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   `layout.set`; open tabs live in shared `threads.watch`, the shown one in `threads.watching`.
 - New sub-agent runs `hc run --bg --keep --json --parent <lead> --name <slug> --cwd <tab folder>
   [--no-notify] -- <agent argv> <task>` and then watches the new terminal.
-- Code Mode adds `--settings <path>` to `claude`, the path of `threads-new/code-mode.json`
-  (`{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}`): a file, not inline JSON, because a new
-  tab runs the program inside the shell and Windows PowerShell drops quotes inside arguments.
+- Claude gets one `--settings <path>`, a file beside `threads-new` (not inline JSON: a new tab runs
+  the program inside the shell, and Windows PowerShell drops quotes inside arguments):
+  `code-mode.json` (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`) for Code Mode, `fullscreen.json`
+  (`CLAUDE_CODE_NO_FLICKER=1`) to keep Claude fullscreen, `code-mode-fullscreen.json` for both.
+  Keeping fullscreen: Claude Code writes a boot record when it starts fullscreen and clears it
+  after 10 s up or on exit; Herdr ends a closed tab's terminal by killing it, so a Claude closed in
+  its first 10 s leaves the record, the next one starts in the classic screen ("didn't finish
+  starting last time"), and a second time turns fullscreen off for that Claude version (Orca had the
+  same bug, stablyai/orca#22039). With `CLAUDE_CODE_NO_FLICKER=1` Claude renders fullscreen and
+  keeps no record. Added only when `~/.claude/settings.json` says `"tui": "fullscreen"` and the
+  space is on this computer (a remote machine can't read the file).
 - The window title follows the thread: `<title> · <space>`.
 - Ctrl+click on a file path in any terminal (link handler `threads-files`, any file) opens it
   in the Files tab's preview at its line, and lights it in the tree; a folder inside the tab's

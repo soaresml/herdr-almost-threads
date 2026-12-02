@@ -14,18 +14,29 @@
 // keeps you here.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared, home } from "herdr";
+import { run, theme, props, closeOverlay, openOverlay, spaces, knownAgents, hc, notify, checking, shared, setShared, home, readTextFile } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, watch } from "./model.js";
 import { isWindows, peekSoon } from "./actions.js";
 import { norm, listDirs, folderIndex, searchFolders } from "./folders.js";
 
-// Code Mode's settings as a file beside this mod (code-mode.json), not inline JSON: a new tab
-// starts its program inside the shell, and Windows PowerShell drops the quotes inside JSON it
-// hands to a program ("Invalid JSON provided to --settings"). A path has none to lose.
-const codeModeFile = () => {
-  const p = `${norm(home())}/.config/herdr-app/mods/threads-new/code-mode.json`;
+// Claude's extra settings as a file beside this mod, not inline JSON: a new tab starts its program
+// inside the shell, and Windows PowerShell drops the quotes inside JSON it hands to a program
+// ("Invalid JSON provided to --settings"). A path has none to lose. One file per combination
+// (--settings is given once): code-mode.json, fullscreen.json, code-mode-fullscreen.json.
+const settingsFile = (name) => {
+  const p = `${norm(home())}/.config/herdr-app/mods/threads-new/${name}.json`;
   return isWindows() ? p.replace(/\//g, "\\") : p;
 };
+// Keeping Claude Code fullscreen. Claude writes a boot record when it starts fullscreen and clears it
+// once it has been up 10 s or exits; Herdr ends a terminal by killing it, so a tab or space closed
+// within 10 s of starting leaves the record, the next launch counts a failed start and falls back to
+// the classic screen, and two such turn fullscreen off for that Claude version. Started with
+// CLAUDE_CODE_NO_FLICKER=1, Claude renders fullscreen and keeps no such record (Anthropic's fullscreen
+// docs). Only for people whose Claude setting already says "tui": "fullscreen", on this computer.
+async function wantsFullscreen() {
+  const text = await readTextFile(`${norm(home())}/.claude/settings.json`).catch(() => null);
+  return /"tui"\s*:\s*"fullscreen"/.test(text ?? "");
+}
 // The Terminal choice before the agents: a plain shell.
 const TERMINAL = "terminal";
 // Folders where code usually lives, under home: their subfolders are suggested under Add space.
@@ -51,6 +62,7 @@ export default class NewThread extends View {
     this.agent = last.agent ?? TERMINAL;
     this.extra = new Set(); // more agents (Shift+click): the same first message, one thread each
     this.codeMode = Boolean(last.codeMode);
+    this.fullscreen = false; // see wantsFullscreen()
     this.notifyLead = last.notifyLead !== false;
     this.worktree = false;
     this.error = null;
@@ -69,6 +81,7 @@ export default class NewThread extends View {
     if (checking()) return;
     if (p.add && this.mode === "thread") this.addProject(cx);
     const on = spaces().find((s) => s.id === this.space)?.machine ?? null;
+    cx.spawn(async () => { this.fullscreen = await wantsFullscreen(); });
     cx.spawn(async (cx) => {
       try { this.agents = (await knownAgents({ on })).filter((a) => a.installed); } catch { this.agents = []; }
       // Remembered for the placeholders next time: as many, as wide, as the agents found now.
@@ -91,7 +104,16 @@ export default class NewThread extends View {
     if (key === TERMINAL) return [];
     const a = (this.agents ?? []).find((x) => x.key === key);
     if (!a) return null;
-    return [...a.run, ...(isClaude(a) && this.codeMode ? ["--settings", codeModeFile()] : []), ...words(this.args.value())];
+    return [...a.run, ...(isClaude(a) ? this.claudeSettings() : []), ...words(this.args.value())];
+  }
+
+  /** Claude's --settings: Code Mode when it's on, and fullscreen kept on this computer (see
+   *  wantsFullscreen). A remote machine can't read a file here, so it gets Code Mode only. */
+  claudeSettings() {
+    const sp = this.mode === "delegate" ? currentThread()?.space : spaces().find((s) => s.id === this.space);
+    const keep = this.fullscreen && !sp?.machine;
+    const name = this.codeMode ? (keep ? "code-mode-fullscreen" : "code-mode") : keep ? "fullscreen" : null;
+    return name ? ["--settings", settingsFile(name)] : [];
   }
 
   start(stay, cx) {
