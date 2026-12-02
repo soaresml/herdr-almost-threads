@@ -56,7 +56,13 @@ Right of that:
   Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons (close
   turns #e81123). The rest of the bar drags the window; a double-click maximizes it.
 - **Tab**: the tab's panes, 6×8 px in. A lone pane is unframed; split panes are 8 px-corner
-  cards with a 30 px header (program, folder, address, status), unfocused ones veiled by 0.3.
+  cards with a 30 px header (program, folder, then split right / split down / zoom / close while
+  the pointer is on it, address, status), unfocused ones veiled by 0.3. A lone pane shows the
+  same header, buttons included, only while the pointer is on it, drawn over the terminal (it
+  never moves): splitting starts from the pane, in either case. Herdr's pane look is one per
+  layout, so threads-header (`actions.js` `fitPanes`) rewrites it for the shown tab: alone,
+  `lone: true`, `reveal: "hover"`, no border; split, the layout's own. The buttons follow the
+  name, never under the details card at the top right.
 - **Details card**, floating at the top right of the tab, 300 px: machine with an Open in VS
   Code button, folder (`folder` icon, opens Files), branch with ↑↓, Changes `+71 −2` (opens
   Changes), the pull request when `gh` knows one, sub-agents (`2 sub-agents · 1 terminal`,

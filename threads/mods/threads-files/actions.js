@@ -175,6 +175,30 @@ export function flushPeek() {
   run("terminal.peek", { terminal: want.address });
 }
 
+// A pane's header (threads-pane: split, zoom, close) follows the shown tab. Herdr's pane look is
+// one for the whole layout, but only one tab shows at a time, so it is rewritten to fit it:
+//   split: framed panes, headers always shown (which agent is where);
+//   one pane: no frame, as before, and its header only while the pointer is on it, drawn over the
+//   terminal (which never moves), so even a lone pane can be split from the UI.
+const LONE_LOOK = { lone: true, reveal: "hover", border: 0, focus: 0 };
+const SPLIT_LOOK = { lone: false, reveal: "always", border: 1, focus: 1 };
+
+/** From threads-header, every 300 ms: the pane look for the shown tab (above). */
+export function fitPanes() {
+  const tab = activeTab();
+  const look = find(layout(), "main")?.content?.pane;
+  if (!tab || !look?.header) return;
+  const want = panes().filter((p) => p.tab === tab).length > 1 ? SPLIT_LOOK : LONE_LOOK;
+  if (look.header.reveal === want.reveal && Boolean(look.lone) === want.lone) return;
+  relayout((main) => {
+    const p = main.content.pane;
+    p.lone = want.lone;
+    p.header.reveal = want.reveal;
+    p.border = { ...p.border, width: want.border };
+    p.focus = { ...p.focus, width: want.focus };
+  });
+}
+
 /** From threads-header, every 300 ms: undo an expansion that no longer fits what shows. */
 export function guardFiles() {
   const st = shared("threads.files.expanded"), l = layout();
