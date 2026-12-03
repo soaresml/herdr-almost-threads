@@ -1,9 +1,10 @@
 // The side panel's Agents tab: the tab's agents as a tree (the main agent, then what each one
-// started with `hc run`, and what those started), each a card with its status and the last
-// thing it printed. A card's footer names whose it is ("under stock-api"); what one started
-// hangs below it on one unbroken line dropped from its icon, a branch off it per card; each agent
-// the main agent started gives its whole branch a hue (lines and its cards' left edge), so a
-// family reads as one. "started 2" folds a branch.
+// started with `hc run`, and what those started). The main agent and what it started are cards
+// of two lines (icon, name, "started 2" when it started others, address, status; then the last
+// thing it printed and the buttons); what those started, a level further down, are one line each
+// (their last line is in the tooltip). What one started hangs on a rail: the left border of
+// their own column, as tall as they are, under the parent's icon; a dot on the rail and a short
+// branch reach each one's first row. Colour is only for status. "started 2" folds a branch.
 // A click looks at it, as everywhere (actions.js jumpTo): an agent with a pane gets focus, one
 // without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
@@ -32,15 +33,16 @@ export function lastLine(text) {
 }
 
 // An agent's own chrome under its answer, not something it said.
-const HINT = /\/clear to save|for shortcuts|← for agents|update installed|restart to update|esc to interrupt|bypass permissions|auto-accept|context left|^new task\?/i;
+// Also an agent's status lines: Claude's "Using Opus … · /model", Codex's "gpt-… high · ~\path",
+// a bare "[default]".
+const HINT = /\/clear to save|for shortcuts|← for agents|update installed|restart to update|esc to interrupt|bypass permissions|auto-accept|context left|^new task\?|· \/model$|^\S*(gpt|codex|o\d)\S*\s+(minimal|low|medium|high|xhigh)\b|^\[[\w-]+\]$/i;
 
-// The tree's lines: a child's column is GUTTER wide, its line LINE in (under the parent card's
-// icon), the branch meeting the card at ELBOW, the middle of its first row.
-const GUTTER = 26, LINE = 17, ELBOW = 27;
+// The rail: what one started sits RAIL in from its card (under its icon) and PAD past the rail's
+// 2 px; on the rail, by each one's first row, a DOT and a branch to its card.
+const RAIL = 17, PAD = 12, DOT = 8;
 
-/** The branch hues: the theme's blue, magenta and cyan, then their bright ones (never yellow, red
- *  or green: those say a status). */
-const hues = (t) => [t.ansi4 ?? "#7aa2ff", t.ansi5 ?? "#c792ea", t.ansi6 ?? "#4fd1c5", t.ansi12 ?? "#9ab8ff", t.ansi13 ?? "#e0a8f0", t.ansi14 ?? "#7fe3d8"];
+/** An address as this machine's list shows it: a remote one's machine is said elsewhere. */
+const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
 
 const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
@@ -159,82 +161,81 @@ export default class Agents extends View {
     });
   }
 
-  card(t, r, parent, hue) {
+  /** One agent. depth 0-1: a card of two lines; deeper: one line (the last line in its tooltip).
+   *  Below the top, a dot on its rail and a branch to its first row (the card's own, fixed in
+   *  size: nothing to stretch). */
+  card(t, r, depth) {
     const s = r.ended ? ended(r, t) : (STATUS[r.status] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
     const tail = r.ended && this.tail?.address === r.address ? this.tail : null;
-    const line = this.lines[r.address];
     const label = this.label(r);
+    const said = this.lines[r.address];
+    const line = (said && said !== label ? said : "") || where;
     const stopping = this.stopping === r.address;
     const folded = this.folded.has(r.address);
-    return v_flex().id(`agc-${r.address}`).relative().overflow_hidden().px(10).py(8).gap(4).rounded(8).border_1()
-      .border_color(r.focused ? t.input : t.border).bg(t.surface).when(Boolean(r.ended), (el) => el.opacity(0.6))
-      .cursor_pointer().hover((st) => st.border_color(t.input))
-      .tooltip(r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane")
-      .on_click((_e, cx) => (r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
-      // Its branch's hue, along its left edge.
-      .when(Boolean(hue), (el) => el.child(div().absolute().left(0).top(0).bottom(0).w(2).bg(hue)))
-      .child(h_flex().gap(8).items_center()
-        .child((r.agent ? programIcon(r.program, 15, t.muted) : null) ?? icon(r.agent ? "bot" : "terminal", 15, t.muted))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(label))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(r.address))
-        .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(s.color)
-          .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
-          .child(s.text)))
-      .when(Boolean(line) && line !== label && !tail, (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(line)))
-      .when(Boolean(tail), (el) => el.child(div().max_h(220).overflow_hidden().rounded(5).bg(t.canvas).px(8).py(6)
-        .font_family(settings().font_family).text_size(11.5).text_color(t.muted)
-        .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " ")))))
-      .child(h_flex().gap(6).items_center()
-        // Whose it is: "under" its parent (a terminal adds its folder); the main agent: in this tab.
-        .child(h_flex().flex_shrink(1).min_w(0).gap(4).items_center().text_size(11).text_color(t.dim)
-          .child(div().flex_none().child(parent ? "under" : r.paneless ? (r.agent ? "sub-agent" : "terminal") : "in this tab"))
-          .when(Boolean(parent), (el) => el.child(div().min_w(0).truncate().font_medium().text_color(t.muted).child(parent)))
-          .when(Boolean(where), (el) => el.child(div().flex_none().child(`· ${where}`))))
-        // What it started: a chip that folds them.
-        .when(r.kids.length > 0, (el) => el.child(h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)
-          .bg(t.raised).text_size(11.5).text_color(t.muted).hover((st) => st.text_color(t.foreground))
-          .tooltip(folded ? "Show what it started" : "Fold what it started")
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); folded ? this.folded.delete(r.address) : this.folded.add(r.address); cx.notify(); })
-          .child(icon(folded ? "chevron-right" : "chevron-down", 11)).child(`started ${r.kids.length}`)))
-        .child(div().flex_1())
-        // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
-        .when(r.paneless && !r.ended, (el) => el
-          .child(this.action(t, `w-${r.address}`, "panel-right", "Open in the side panel", () => openInPanel(r.address)))
-          .child(this.action(t, `k-${r.address}`, "external", "Open as a pane in this tab", () => openAsPane(r.address))))
-        .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
-        .when(r.paneless && !r.ended, (el) => el.child(stopping
+    const slim = depth >= 2;
+    const mid = slim ? 17 : 19; // the middle of its first row
+    const look = r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
+    const buttons = h_flex().flex_none().gap(0).items_center()
+      // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
+      .when(r.paneless && !r.ended, (el) => el
+        .child(this.action(t, `w-${r.address}`, "panel-right", "Open in the side panel", () => openInPanel(r.address)))
+        .child(this.action(t, `k-${r.address}`, "external", "Open as a pane in this tab", () => openAsPane(r.address)))
+        .child(stopping
           ? div().id(`s2-${r.address}`).h(22).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
             .tooltip("Click again to stop it").on_click((_e, cx) => { cx.stop_propagation(); this.stop(r, label, cx); })
             .child("Stop?")
-          : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true))));
+          : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
+      .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))));
+    const hasButtons = (r.paneless && !r.ended) || Boolean(r.ended);
+    // What it started: a chip that folds them.
+    const chip = r.kids.length > 0 && h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)
+      .bg(t.raised).text_size(11.5).text_color(t.muted).hover((st) => st.text_color(t.foreground))
+      .tooltip(folded ? "Show what it started" : "Fold what it started")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); folded ? this.folded.delete(r.address) : this.folded.add(r.address); cx.notify(); })
+      .child(icon(folded ? "chevron-right" : "chevron-down", 11)).child(`started ${r.kids.length}`);
+    const first = h_flex().h(slim ? 26 : 22).gap(8).items_center()
+      .child((r.agent ? programIcon(r.program, slim ? 13 : 15, t.muted) : null) ?? icon(r.agent ? "bot" : "terminal", slim ? 13 : 15, t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).font_medium()
+        .text_size(depth === 0 ? 13.5 : slim ? 12.5 : 13).when(depth === 0, (el) => el.font_semibold()).child(label))
+      .when(Boolean(chip), (el) => el.child(chip))
+      .when(!slim, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(shortAddress(r.address))))
+      .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(s.color)
+        .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
+        .child(s.text))
+      .when(slim && hasButtons, (el) => el.child(buttons));
+    return v_flex().id(`agc-${r.address}`).relative().px(10).py(slim ? 4 : 8).gap(3).rounded(8).border_1()
+      .border_color(r.focused ? t.input : t.border).bg(t.surface).when(Boolean(r.ended), (el) => el.opacity(0.6))
+      .cursor_pointer().hover((st) => st.border_color(t.input))
+      .tooltip(slim && line ? `${line}\n${shortAddress(r.address)} · ${look}` : look)
+      .on_click((_e, cx) => (r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
+      // On its rail: a dot, and a branch to its first row.
+      .when(depth > 0, (el) => el
+        .child(div().absolute().left(-(PAD + 1)).top(mid - 1).w(PAD).h(2).bg(t.input))
+        .child(div().absolute().left(-(PAD + 2 + DOT / 2)).top(mid - DOT / 2).size(DOT).rounded(DOT / 2).bg(t.canvas).border_2().border_color(t.input)))
+      .child(first)
+      .when(!slim && (Boolean(line) || hasButtons) && !tail, (el) => el.child(h_flex().min_h(24).gap(6).items_center()
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(line))
+        .when(hasButtons, (el) => el.child(buttons))))
+      .when(!slim && Boolean(tail) && hasButtons, (el) => el.child(h_flex().justify_end().child(buttons)))
+      .when(Boolean(tail), (el) => el.child(div().max_h(220).overflow_hidden().rounded(5).bg(t.canvas).px(8).py(6)
+        .font_family(settings().font_family).text_size(11.5).text_color(t.muted)
+        .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " ")))));
   }
 
   label(r) { return r.name || (r.paneless ? r.program?.name || r.address : r.title); }
 
-  /** A card and, unless folded, what it started below it: each on the branch line, in a GUTTER
-   *  column (the line runs on past every child but the last, which turns into it). A main
-   *  agent's children each start a hue; the rest keep their parent's. */
-  branch(t, n, parent = null, hue = null) {
+  /** A card and, unless folded, what it started: their own column, its left border the rail. */
+  branch(t, n, depth = 0) {
     const kids = this.folded.has(n.address) ? [] : n.kids;
-    const palette = hues(t);
     return v_flex().id(`ag-${n.address}`).flex_none()
-      .child(this.card(t, n, parent, hue))
-      .children(kids.map((k, i) => {
-        const h = hue ?? (n.depth === 0 ? palette[i % palette.length] : null);
-        const c = h ? h.slice(0, 7) + "b3" : t.input, last = i === kids.length - 1;
-        return h_flex().items_stretch()
-          .child(div().relative().w(GUTTER).flex_none()
-            .when(!last, (el) => el
-              .child(div().absolute().left(LINE).top(0).bottom(0).border_l(1.5).border_color(c))
-              .child(div().absolute().left(LINE).top(ELBOW).w(GUTTER - LINE).border_t(1.5).border_color(c)))
-            .when(last, (el) => el.child(div().absolute().left(LINE).top(0).w(GUTTER - LINE).h(ELBOW + 1)
-              .border_l(1.5).border_b(1.5).border_color(c).rounded_bl(7))))
-          .child(v_flex().flex_1().min_w(0).pt(8).child(this.branch(t, k, this.label(n), h)));
-      }));
+      .child(this.card(t, n, depth))
+      .when(kids.length > 0, (el) => el.child(v_flex().ml(RAIL).pl(PAD).mt(depth ? 4 : 8).gap(depth ? 4 : 8)
+        .border_l(2).border_color(t.input)
+        .children(kids.map((k) => this.branch(t, k, depth + 1)))));
   }
 
   /** The tree from agentTree's rows (in order, each one level at most below the one before). */

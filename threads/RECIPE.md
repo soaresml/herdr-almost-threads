@@ -113,25 +113,25 @@ Right of that:
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
-  - **Agents**: the tab's agents as a tree of cards (sub-agents can start their own, so it may
-    run several levels deep). What one started hangs below its card on one unbroken 1.5 px
-    line dropped from under its icon (17 px in), a branch off it to each child's card (at 27 px,
-    the middle of the card's first row), the last one turning into it with a 7 px rounded
-    corner; children sit 26 px in, 8 px apart. Each agent the main agent started gives its whole
-    branch a hue, the theme's blue, magenta, cyan, then their bright ones (`ansi4`, `ansi5`,
-    `ansi6`, `ansi12`–`ansi14`; never yellow, red or green, which say a status): its lines at 70%
-    and a 2 px stripe down its cards' left edge, so a family reads as one. A card (`surface`,
-    1 px `border`, `input` on hover or when its pane is focused, 8 px corners, 10 px across and
-    8 px down inside): program icon (a terminal's: `terminal`), name, address, status; the last
-    line it printed when there is one worth reading (an agent's own hints under its answer,
-    such as "? for shortcuts" or "/clear to save", are skipped; a line equal to the name is not
-    repeated); then a footer: whose it is ("under" in `dim` and the parent's name in `muted`,
-    medium; the main agent's "in this tab"; a terminal adds its folder), "started 2" when it
-    started others (a 20 px `raised` chip with a chevron; a click folds the branch), and the
-    buttons of a paneless one: Open in the side panel (`panel-right`), Open as a pane in this
-    tab (`external`), Stop ("Stop this agent" / "Stop this terminal"; the first click turns it
-    into "Stop?" for 3 s, the second ends it and removes its record). A click on the card looks
-    at it (see "Looking at an agent").
+  - **Agents**: the tab's agents as a tree (sub-agents can start their own, so it may run
+    several levels deep). Colour is only for status. The main agent and what it started are
+    cards of two lines (`surface`, 1 px `border`, `input` on hover or when its pane is focused,
+    8 px corners, 10 px across and 8 px down inside): program icon (a terminal's: `terminal`),
+    name, "started 2" when it started others (a 20 px `raised` chip with a chevron; a click
+    folds the branch), the address (a remote one without its machine), status; then the last
+    line it printed when there is one worth reading (an agent's own hints and status lines,
+    such as "? for shortcuts", "/clear to save", Claude's "Using … · /model", Codex's
+    "gpt-… high · ~\path" or "[default]", are skipped; a line equal to the name is not
+    repeated; a terminal shows its folder) and the buttons of a paneless one: Open in the side
+    panel (`panel-right`), Open as a pane in this tab (`external`), Stop ("Stop this agent" /
+    "Stop this terminal"; the first click turns it into "Stop?" for 3 s, the second ends it
+    and removes its record). What those started, a level further down, are one 26 px line
+    each (12.5 px name, status, the buttons; the last line is in the tooltip). What one
+    started hangs on a rail: their own column, 17 px in (under the parent's icon) and 12 px
+    past a 2 px `input` left border, as tall as they are, so it never breaks; cards 8 px
+    apart, lines 4 px. On the rail, by each one's first row, an 8 px dot (`canvas` filled,
+    2 px `input` ring) and a 2 px branch to its card, both the card's own and fixed in size.
+    A click on one looks at it (see "Looking at an agent").
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
