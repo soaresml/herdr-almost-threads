@@ -1,6 +1,6 @@
 // The layout's version and its releases on GitHub, for the update check (the sidebar footer's
 // version button, the threads-update dialog). VERSION is the release tag without its "v": the
-// release skill (.claude/skills in the repo) changes it before tagging.
+// github-release skill (.claude/skills/github-release) changes it before tagging.
 import { exec, shared, setShared } from "herdr";
 
 export const VERSION = "0.1.0";

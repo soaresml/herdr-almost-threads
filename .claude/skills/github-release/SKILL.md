@@ -1,5 +1,5 @@
 ---
-name: release
+name: github-release
 description: Prepare and publish a release of the threads layout. First run proposes the next version and drafts the GitHub release notes into a temp Markdown file for the user to review, then stops. Once the user approves, bumps the version, commits, pushes, tags and publishes the GitHub release. Use when the user asks to release, cut a version, tag, or write release notes for herdr-threads.
 ---
 
