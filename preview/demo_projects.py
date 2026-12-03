@@ -4,7 +4,9 @@ feat/checkout branch), its docs and a design system, each a git repository.
     python preview/demo_projects.py           create what is missing
     python preview/demo_projects.py --reset   delete ~/threads-demo first
 """
+import os
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -35,7 +37,8 @@ def git(folder, *args):
 
 def main():
     if "--reset" in sys.argv and DEMO.exists():
-        shutil.rmtree(DEMO)
+        # git keeps its objects read-only, which Windows won't delete as they are.
+        shutil.rmtree(DEMO, onerror=lambda f, path, _e: (os.chmod(path, stat.S_IWRITE), f(path)))
     for rel, text in FILES.items():
         p = DEMO / rel
         if not p.exists():

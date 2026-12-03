@@ -74,7 +74,8 @@ def up():
     st = {"spaces": [], "subs": {}}
     lead = do("space.new", {"folder": acme, "argv": claude(), "focus": False, "task":
         "Add a checkout step to this shop: a checkout(cart) function in src/checkout.js that validates "
-        "stock and returns an order with tax, a POST /checkout route in src/server.js, and tests. Keep it small."})
+        "stock and returns an order with tax, a POST /checkout route in src/server.js, and tests. Keep it small. "
+        "Don't start the server (the tests are enough) and don't offer to commit."})
     st["spaces"].append(lead["space"]); st["lead"] = lead
     STATE.write_text(json.dumps(st), encoding="utf-8")
     print("claude", lead["terminal"], settle(lead["terminal"]))

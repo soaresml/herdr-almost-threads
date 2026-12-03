@@ -28,7 +28,7 @@ python preview/demo_projects.py              # ~/threads-demo: acme-store, docs-
 python preview/herdr_do.py get threads.grouped          # note it, to put it back
 python preview/herdr_do.py get threads.details          # likewise
 python preview/herdr_do.py get threads.file.recent > $env:TEMP\recent.json
-powershell -File preview/window.ps1 get      # note it, to put it back
+powershell -File preview/window.ps1 get      # note it, to put it back ("max" after it: maximized)
 powershell -File preview/window.ps1 set 300 100 1818 1134   # a 1800 x 1125 shot at 100 % scale
 ```
 
@@ -42,7 +42,8 @@ python preview/herdr_do.py grouped <noted>
 python preview/herdr_do.py set threads.details <noted>
 python preview/herdr_do.py set threads.file.recent (Get-Content $env:TEMP\recent.json -Raw)
 herdr-app do layout.hide '{"id":"panel"}'
-powershell -File preview/window.ps1 set <noted x y w h>
+powershell -File preview/window.ps1 set <noted x y w h>   # or: window.ps1 max
+# negative numbers need their names: -cmd set -x -9 -y -9 -w 2578 -h 1458
 ```
 
 `demo.py up` resets nothing in the demo projects: for a fresh run, `git checkout . ; git clean -fd`
