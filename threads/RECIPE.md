@@ -132,7 +132,8 @@ Right of that:
 - **Details card**, floating at the top right of the tab, 300 px: machine with two 24 px
   buttons at the top right, Open in VS Code (`vscode`) and × that closes the card (the header's
   button brings it back), folder (`folder` icon, opens Files), branch with ↑↓, Changes `+71 −2` (opens
-  Changes), the pull request when `gh` knows one, sub-agents (`4 sub-agents · +3 · 1 terminal`:
+  Changes), the pull request when `gh` knows one (GitHub remotes only; asked when the tab, its
+  status or branch changes, else at most every 5 minutes), sub-agents (`4 sub-agents · +3 · 1 terminal`:
   the ones the tab's agents started, plus the ones those started; `1 working`, opens Agents), how long it has worked or when it last changed. The
   folder, Changes and sub-agents rows toggle: a second click closes the panel, and the row is
   `raised` while its tab shows. Under the sub-agents row, each live sub-agent and terminal the tab's agents started
@@ -212,7 +213,8 @@ Right of that:
     `accent` bar and its folders open. Enter or click opens, Alt+click or Alt+Enter mentions it in
     the tab agent's prompt, F2 renames, Delete deletes (to the Recycle Bin), Ctrl+C copies
     the path; right-click: Open, Open with its app, New file/folder, Mention, Show in File
-    Explorer, Copy (relative) path, Rename, Delete. It follows changes on disk.
+    Explorer, Copy (relative) path, Rename, Delete. It follows changes on disk. Switching back to
+    one of the last 8 folders shows it as it was left while it reads again (no blank "Loading…").
     The preview: every kind of file opens here, not in another app. A 44 px header: (‹,) kind
     icon, name, `L42`, folder (or Saving… / Editing); then
     Mention (text files), Copy path (with the line), Open in VS Code at the line (not for binary

@@ -11,6 +11,7 @@ import { threads, currentThread, agentTree, icon, programIcon, folderLabel, elap
 import { jumpTo } from "./actions.js";
 
 const SUBS_SHOWN = 5;
+const PR_EVERY = 5 * 60 * 1000; // the pull request, asked again at most this often for one tab
 
 const W = 300;
 const win = () => window()?.platform === "windows";
@@ -20,6 +21,7 @@ export default class Details extends View {
     this.git = {}; // cwd -> { ahead, behind, add, del, files, pr }
     this.busy = new Set();
     this.last = {}; // cwd -> when looked
+    this.pr = {}; // cwd -> { host: on GitHub, key, at, pr }: the last pull request asked
     this.seen = null; // thread id + status, to look again when it changes
     if (checking()) return;
     // Ctrl+Shift+D (keys.json "layout:threads": threads-details.toggle).
@@ -54,9 +56,24 @@ export default class Details extends View {
           info.files++; info.add += Number(a) || 0; info.del += Number(d) || 0;
         }
         info.files += untracked.stdout.split("\n").filter(Boolean).length;
-        if (info.repo && th.branch && th.branch !== "main" && th.branch !== "master") {
-          const pr = await exec("gh", ["pr", "view", "--json", "number,state,url,title"], { cwd, on, timeout: 8000 }).catch(() => null);
-          if (pr?.code === 0) { try { info.pr = JSON.parse(pr.stdout); } catch {} }
+        // The pull request: GitHub only (gh), asked when the tab, its status or branch changes and
+        // at most every 5 minutes otherwise; GitLab and others never run gh.
+        const want = info.repo && th.branch && th.branch !== "main" && th.branch !== "master";
+        const prKey = `${th.id}:${th.status}:${th.branch}`;
+        const old = this.pr[cwd];
+        if (want && old && old.key === prKey && Date.now() - old.at < PR_EVERY) info.pr = old.pr;
+        else if (want) {
+          if (old?.host === undefined || old.key !== prKey) {
+            const url = await exec("git", ["remote", "get-url", "origin"], { cwd, on }).catch(() => null);
+            this.pr[cwd] = { ...(old ?? {}), host: /github\.com[:/]/i.test(url?.stdout ?? "") };
+          }
+          let pr = null;
+          if (this.pr[cwd].host) {
+            const r = await exec("gh", ["pr", "view", "--json", "number,state,url,title"], { cwd, on, timeout: 8000 }).catch(() => null);
+            if (r?.code === 0) { try { pr = JSON.parse(r.stdout); } catch {} }
+          }
+          this.pr[cwd] = { ...this.pr[cwd], key: prKey, at: Date.now(), pr };
+          info.pr = pr;
         }
       } catch {}
       this.git[cwd] = info;

@@ -23,6 +23,7 @@ const NOISE = new Set([".git", ".DS_Store", "Thumbs.db", "desktop.ini"]);
 const isHidden = name => name.startsWith(".") || name.startsWith("$") || name.toLowerCase() === "system volume information";
 const hiddenPath = rel => rel.split("/").some(isHidden);
 const PRIORITY = { C: 6, D: 5, M: 4, R: 3, A: 2, U: 1 };
+const SNAPS = 8; // folders whose last listing is kept, to show at once when switched back to
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** When a file changed, short: `14:05` today, `Nov 3` this year, `Nov 2025` before. */
@@ -113,9 +114,19 @@ export class Tree {
     const k = next ? JSON.stringify([next.root, next.on]) : null;
     if (k === this.ctx?.key) { if (next) this.ctx.space = next.space; if (this.unread && onScreen()) this.fill(cx); return; }
     this.remember();
+    // Folders seen lately show as they were left while they read again (no blank "Loading…").
+    this.snaps ??= new Map();
+    if (this.ctx && this.dirs.size) {
+      this.snaps.delete(this.ctx.key);
+      this.snaps.set(this.ctx.key, { dirs: this.dirs, git: this.git, marks: this.marks, inherit: this.inherit, folderMarks: this.folderMarks, lines: this.lines, times: this.times });
+      for (const old of [...this.snaps.keys()].slice(0, Math.max(0, this.snaps.size - SNAPS))) this.snaps.delete(old);
+    }
+    const snap = k ? this.snaps.get(k) : null;
     this.ctx = next ? { key: k, root: next.root, on: next.on, space: next.space } : null;
-    this.dirs = new Map(); this.sel = null; this.git = null; this.marks = new Map(); this.inherit = new Map(); this.folderMarks = new Map(); this.lines = new Map();
-    this.times = new Map(); this.timesWanted = null;
+    this.dirs = snap?.dirs ?? new Map(); this.sel = null; this.git = snap?.git ?? null; this.marks = snap?.marks ?? new Map(); this.inherit = snap?.inherit ?? new Map(); this.folderMarks = snap?.folderMarks ?? new Map(); this.lines = snap?.lines ?? new Map();
+    for (const d of this.dirs.values()) d.loading = false;
+    this.times = snap?.times ?? new Map(); this.timesWanted = null;
+    this.fresh = true;
     this.index = null; this.results = []; this.watchFailed = false; this.changed();
     const saved = next ? read("open", {})[key(next.root, next.on)] : null;
     this.open = new Set((saved ?? []).map(rel => join(next.root, rel)));
@@ -130,14 +141,14 @@ export class Tree {
   fill(cx) {
     const ctx = this.ctx;
     if (!ctx) return;
-    const first = !this.dirs.size;
-    this.unread = false;
-    this.load([ctx.root, ...this.open], cx, { quiet: !first });
+    const fresh = this.fresh;
+    this.unread = false; this.fresh = false;
+    this.load([ctx.root, ...this.open], cx, { quiet: this.dirs.size > 0 });
     this.refreshGit(cx);
     this.watch(cx);
     if (this.index) this.index.stale = true;
     if (this.query) this.runSearch(cx);
-    if (first && this.lit) this.reveal(this.lit.path, this.lit.on, cx);
+    if (fresh && this.lit) this.reveal(this.lit.path, this.lit.on, cx);
   }
 
   /** Expanded folders survive switching threads and restarts (the 40 most recent roots). */
