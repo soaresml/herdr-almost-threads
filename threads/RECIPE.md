@@ -252,7 +252,10 @@ agents, then files. Typing ranks by substring, then by letters in order. Up/Down
 
 The **tab menu** (right-click a card, or "Tab actions" in the palette): Open, Rename,
 Pin/Unpin, Settle/Un-settle, New sub-agent…, New tab in this space…, Copy address, Open in
-VS Code, Close tab (asks again).
+VS Code, Close tab (asks again). The **space menu** (right-click a space's header in the grouped
+list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use the automatic name
+(when someone named it: `space.rename` with ""), New tab in this space…, Close space (asks again;
+`space.close` ends its terminals).
 
 ## How it behaves
 

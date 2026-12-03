@@ -304,7 +304,8 @@ export default class Sidebar extends View {
         .child(icon(n ? "server" : "monitor", 13)).child(`${k} ${k === 1 ? "match" : "matches"} on ${machineName(n).replace(/^This/, "this")}`));
   }
 
-  /** A space in the grouped list: a header (chevron, badge, name, how many tabs, + on hover), its
+  /** A space in the grouped list: a header (chevron, badge, name, how many tabs, + on hover; a
+   *  right-click opens the space's menu: rename, new tab, close), its
    *  tabs nested under it on a line in the space's own color, so the two levels read apart: the
    *  header larger (14.5 px, a 20 px badge), the tabs quieter (13 px), room between spaces. The header drags the
    *  whole space; a click folds it. */
@@ -316,6 +317,7 @@ export default class Sidebar extends View {
       .hover((s) => s.bg(t.hover))
       .when(Boolean(ids), (el) => el.on_mouse_down("left", (e) => this.press("space", ids, id, e)))
       .on_click((_e, cx) => { if (this.dragging()) return; closed ? this.collapsedSpaces.delete(id) : this.collapsedSpaces.add(id); this.save(); cx.notify(); })
+      .on_mouse_down("right", () => openOverlay({ mod: "threads-menu", kind: "popup", width: 240, height: sp.named ? 150 : 118, props: { space: id } }))
       .child(icon(closed ? "chevron-right" : "chevron-down", 13, t.dim))
       .child(badge(sp, 20))
       .child(div().flex_1().min_w(0).truncate().text_size(14.5).font_semibold().text_color(t.foreground).child(sp.name))

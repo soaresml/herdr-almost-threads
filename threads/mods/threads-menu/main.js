@@ -1,9 +1,11 @@
 // A thread's right-click menu (a popup with props { thread }): open, rename, pin, settle,
 // delegate, a new thread in its project, copy its agent's address, open in VS Code, close.
 // Up/Down move, Enter runs, Esc closes. Close asks twice: it ends the thread's terminals.
+// With props { space } instead, a space's menu (right-click its header in the grouped list):
+// rename it (Herdr asks for the name), give it back its automatic name, a new tab in it, close it.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, theme, props, closeOverlay, openOverlay, exec, window, notify } from "herdr";
+import { run, theme, props, closeOverlay, openOverlay, exec, window, notify, spaces } from "herdr";
 import { threads, icon, openThread } from "./model.js";
 
 export default class Menu extends View {
@@ -32,20 +34,33 @@ export default class Menu extends View {
     ].filter(Boolean);
   }
 
-  act(th, item, cx) {
+  /** A space's: rename, its automatic name again (when someone named it), a new tab, close. */
+  spaceItems(sp) {
+    return [
+      ["file-text", "Rename…", () => run("space.rename", { id: sp.id })],
+      sp.named ? ["history", "Use the automatic name", () => run("space.rename", { id: sp.id, name: "" })] : null,
+      ["plus", "New tab in this space…", () => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: { space: sp.id } })],
+      "-",
+      ["x", this.confirm ? "Close: ends its terminals. Again to confirm" : "Close space", null, true],
+    ].filter(Boolean);
+  }
+
+  act(th, item, cx, sp = null) {
     if (item[3]) {
       if (!this.confirm) { this.confirm = true; cx.notify(); return; }
-      run("tab.close", { id: th.id, confirmed: true });
+      if (sp) run("space.close", { id: sp.id, confirmed: true });
+      else run("tab.close", { id: th.id, confirmed: true });
     } else item[2](cx);
     closeOverlay(props()?.overlay);
   }
 
   render() {
     const t = theme();
-    const all = threads();
-    const th = props()?.thread ? all.find((x) => x.id === props().thread) : all.find((x) => x.active);
-    if (!th) return div();
-    const list = this.items(th);
+    const sp = props()?.space ? spaces().find((s) => s.id === props().space) : null;
+    const all = sp ? [] : threads();
+    const th = sp ? null : props()?.thread ? all.find((x) => x.id === props().thread) : all.find((x) => x.active);
+    if (!th && !sp) return div();
+    const list = sp ? this.spaceItems(sp) : this.items(th);
     const runnable = list.map((it, i) => (it === "-" ? -1 : i)).filter((i) => i >= 0);
     return v_flex().id("menu").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13)
       .track_focus(this.handle)
@@ -54,7 +69,7 @@ export default class Menu extends View {
         if (e.key === "escape") closeOverlay(props()?.overlay);
         else if (e.key === "down") { this.at = runnable[(pos + 1) % runnable.length]; cx.notify(); }
         else if (e.key === "up") { this.at = runnable[(pos - 1 + runnable.length) % runnable.length]; cx.notify(); }
-        else if (e.key === "enter" && this.at >= 0) this.act(th, list[this.at], cx);
+        else if (e.key === "enter" && this.at >= 0) this.act(th, list[this.at], cx, sp);
       })
       .children(list.map((it, i) => it === "-"
         ? div().h(1).mx(6).my(4).bg(t.border)
@@ -62,7 +77,7 @@ export default class Menu extends View {
           .text_color(it[3] ? t.ansi1 : t.foreground)
           .when(i === this.at, (el) => el.bg(t.hover))
           .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.act(th, it, cx))
+          .on_click((_e, cx) => this.act(th, it, cx, sp))
           .child(icon(it[0], 14, it[3] ? t.ansi1 : t.muted))
           .child(div().flex_1().min_w(0).truncate().child(it[1]))));
   }
