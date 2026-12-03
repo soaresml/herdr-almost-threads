@@ -2,8 +2,8 @@
 // started with `hc run`, and what those started), each a two-line card: its name and status,
 // then the last thing it printed worth reading (an agent's own hints, such as "? for shortcuts",
 // are skipped). A level is 20 px in, joined to its parent by a rounded elbow. A chevron folds
-// what one started (the card then shows their count and their most urgent status); the
-// buttons show on hover, in place of the address and status.
+// what one started (the card then shows their count and their most urgent status); its buttons
+// sit at the end of the second line, always there.
 // A click looks at it, as everywhere (actions.js jumpTo): an agent with a pane gets focus, one
 // without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
@@ -57,7 +57,6 @@ export default class Agents extends View {
     this.lines = {}; // address -> last line
     this.stopping = null; // address waiting for its second click
     this.folded = new Set(); // addresses whose sub-agents are folded away
-    this.hovered = null; // the row under the pointer: its actions replace its status
     if (checking()) return;
     cx.timer.every(3500, (cx) => this.poll(cx));
     this.poll(cx);
@@ -166,7 +165,6 @@ export default class Agents extends View {
     const line = this.lines[r.address] || where;
     const label = r.name || (r.paneless ? r.program?.name || r.address : r.title);
     const stopping = this.stopping === r.address;
-    const hover = this.hovered === r.address || stopping;
     const folded = this.folded.has(r.address);
     // Folded: what it started, counted, and their most urgent status as a dot.
     const urgent = folded ? r.below.reduce((a, k) => ((RANK[k.status] ?? 0) > (RANK[a] ?? 0) ? k.status : a), null) : null;
@@ -187,7 +185,6 @@ export default class Agents extends View {
         .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
         .child(s.text));
     return h_flex().id(`ag-${r.address}`).flex_none().items_start().pl(r.depth > 0 ? (r.depth - 1) * LEVEL + ELBOW : 0)
-      .on_hover((h, cx) => { if (h) this.hovered = r.address; else if (this.hovered === r.address) this.hovered = null; cx.notify(); })
       .when(r.depth > 0, (el) => el.child(div().w(ELBOW).h(20).mr(LEVEL - ELBOW * 2).flex_none().border_l(1.5).border_b(1.5).border_color(t.input).rounded_bl(6)))
       .child(v_flex().id(`agc-${r.address}`).flex_1().min_w(0).px(10).py(8).gap(4).rounded(8).border_1().border_color(r.focused ? t.input : t.border).bg(t.surface)
         .when(Boolean(r.ended), (el) => el.opacity(0.6))
@@ -206,8 +203,11 @@ export default class Agents extends View {
             .tooltip(`${r.below.length} started under it`)
             .when(Boolean(urgent), (el) => el.child(div().size(6).rounded(3).bg(urgent === "blocked" ? t.blocked : urgent === "working" ? t.working : t.done)))
             .child(`+${r.below.length}`)))
-          .child(hover ? actions : status))
-        .when(Boolean(line) && line !== label && !tail, (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(line)))
+          .child(status))
+        // The last line, then its buttons (side panel, pane, Stop; × for an ended one).
+        .when((Boolean(line) && line !== label && !tail) || r.paneless, (el) => el.child(h_flex().min_h(22).gap(6).items_center()
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(line && line !== label && !tail ? line : ""))
+          .child(actions)))
         .when(Boolean(tail), (el) => el.child(div().max_h(220).overflow_hidden().rounded(5).bg(t.canvas).px(8).py(6)
           .font_family(settings().font_family).text_size(11.5).text_color(t.muted)
           .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " "))))));

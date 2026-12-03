@@ -120,8 +120,8 @@ Right of that:
     the last line it printed when there is one worth reading (an agent's own hints under its
     answer, such as "? for shortcuts" or "/clear to save", are skipped; a line equal to the name
     is not repeated) or a terminal's folder. No "sub-agent" or "started n" footer: the tree
-    shows both. A click looks at it (see "Looking at an agent"). On hover the address and
-    status give way to the buttons of a paneless one: Open in the side panel (`panel-right`),
+    shows both. A click looks at it (see "Looking at an agent"). At the end of the second line,
+    always there, the buttons of a paneless one: Open in the side panel (`panel-right`),
     Open as a pane in this tab (`external`), Stop ("Stop this agent" / "Stop this terminal";
     the first click turns it into "Stop?" for 3 s, the second ends it and removes its record).
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
