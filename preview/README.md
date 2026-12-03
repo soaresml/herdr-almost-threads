@@ -26,6 +26,7 @@ preview runs them for real, Claude on Haiku).
 ```powershell
 python preview/demo_projects.py              # ~/threads-demo: acme-store, docs-site, design-system
 python preview/herdr_do.py get threads.grouped          # note it, to put it back
+python preview/herdr_do.py get threads.details          # likewise
 python preview/herdr_do.py get threads.file.recent > $env:TEMP\recent.json
 powershell -File preview/window.ps1 get      # note it, to put it back
 powershell -File preview/window.ps1 set 300 100 1818 1134   # a 1800 x 1125 shot at 100 % scale
@@ -38,6 +39,7 @@ python preview/herdr_do.py close
 python preview/herdr_do.py restore           # reinstalls the layout (undoes 'new')
 python preview/demo.py down
 python preview/herdr_do.py grouped <noted>
+python preview/herdr_do.py set threads.details <noted>
 python preview/herdr_do.py set threads.file.recent (Get-Content $env:TEMP\recent.json -Raw)
 herdr-app do layout.hide '{"id":"panel"}'
 powershell -File preview/window.ps1 set <noted x y w h>
@@ -49,15 +51,23 @@ in `~/threads-demo/acme-store` first (Claude edits it).
 ## threads/preview.png
 
 The layout with the sidebar grouped, Claude's finished answer in the middle and the Agents panel
-on the right with its sub-agent tree. Details stays closed.
+on the right with its sub-agent tree. The Details card is shot too, but lifted out of the window
+onto the painted part of the sidebar, named under it: both open in one window crowd it.
 
 ```powershell
 python preview/demo.py up                    # a few minutes: waits for Claude to finish
 python preview/herdr_do.py grouped true
 herdr-app do layout.show '{"id":"panel"}'
-herdr-app shot $env:TEMP\main.png
-python preview/render.py main $env:TEMP\main.png --paint 0,478,364,1068
+python preview/herdr_do.py set threads.details true
+herdr-app shot $env:TEMP\card.png              # the card's shot
+python preview/herdr_do.py set threads.details false
+herdr-app shot $env:TEMP\main.png              # the window's
+python preview/render.py main $env:TEMP\main.png --paint 0,478,364,1068 `
+  --card $env:TEMP\card.png --card-box 882,80,1259,508
 ```
+
+`--card-box` is the card's box in its shot, its 1 px border included (where it opens depends on
+the panel's width: find it again in the shot).
 
 `--paint` covers your own spaces: from the top of the first space after design-system down to the
 footer's border, across the sidebar (364 px wide at this size). Read both from the shot; the

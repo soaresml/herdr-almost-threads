@@ -84,6 +84,14 @@
   body.split .points b { font-weight: 600; color: #fafafa; }
   body.split .window { box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 50px 100px -24px rgba(0,0,0,.8), 0 20px 44px -14px rgba(0,0,0,.6); }
   .points { display: none; }
+  /* A card lifted out of the window (the main preview's Details card), with its name under it. */
+  .card { position: absolute; display: none; }
+  .card img { display: block; width: 100%; border-radius: 12px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 36px 70px -16px rgba(0, 0, 0, 0.85), 0 14px 30px -10px rgba(0, 0, 0, 0.6); }
+  .card .label { margin-top: 12px; display: flex; gap: 10px; align-items: center;
+    font-size: 16px; font-weight: 500; color: #d4d4d8; letter-spacing: -0.003em; }
+  .card kbd { font: 500 12.5px/1 inherit; font-family: inherit; color: #a1a1aa;
+    border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px; padding: 4px 7px; }
   body.split .points { display: grid; }
 </style>
 </head>
@@ -96,6 +104,7 @@
   </div>
   <div class="window"><img id="img" src="shot.png"></div>
   <div class="fade"></div>
+  <div class="card" id="card"><img id="cardimg"><div class="label"><span id="cardname"></span><kbd id="cardkey"></kbd></div></div>
 <script>
   // ?img=&w=&top=&kind=&t1=&t2=&sub= : one template for every preview.
   const q = new URLSearchParams(location.search), win = document.querySelector(".window");
@@ -117,6 +126,13 @@
     if (m) { const s = document.createElement("span"), bb = document.createElement("b"); bb.textContent = m[1]; s.append(bb, " " + m[2]); li.append(s); }
     else li.textContent = p;
     document.getElementById("points").append(li);
+  }
+  if (q.get("card")) {
+    const c = document.getElementById("card");
+    c.style.display = "block"; c.style.left = q.get("cx") + "px"; c.style.top = q.get("cy") + "px"; c.style.width = q.get("cw") + "px";
+    document.getElementById("cardimg").src = q.get("card");
+    document.getElementById("cardname").textContent = q.get("cname") || "";
+    if (q.get("ckey")) document.getElementById("cardkey").textContent = q.get("ckey"); else document.getElementById("cardkey").remove();
   }
   for (const k of ["kind", "t1", "t2", "sub"]) if (q.get(k)) document.getElementById(k).textContent = q.get(k);
 </script>

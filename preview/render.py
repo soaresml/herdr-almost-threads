@@ -1,12 +1,14 @@
 """Turns a Herdr screenshot into a repository preview (1600 x 1000), with the template in poster/.
 
     python preview/render.py main  <shot.png> --paint x0,y0,x1,y1 [--paint ...]
+                               [--card <shot with the card.png> --card-box x0,y0,x1,y1]
     python preview/render.py files <shot.png> --crop x0,y0,x1,y1
     python preview/render.py new   <shot.png> --crop x0,y0,x1,y1
     python preview/render.py ... --out <file>   elsewhere than the preview it is for
 
 --paint fills a box with the sidebar's colour (your own spaces); --crop keeps only the box (a
-dialog). Boxes are in the shot's pixels. Needs Pillow, and Chrome or Edge to lay the poster out.
+dialog). --card lifts the Details card (its box, border included, in a second shot taken with it
+open) out of the window, onto the empty painted part of the sidebar. Boxes are in the shot's pixels. Needs Pillow, and Chrome or Edge to lay the poster out.
 """
 import argparse
 import os
@@ -22,7 +24,9 @@ from common import HERE, REPO
 
 SIDEBAR = (12, 12, 14)  # the threads theme's chrome
 PRESETS = {
-    "main": {"out": REPO / "threads" / "preview.png", "query": {}},
+    "main": {"out": REPO / "threads" / "preview.png", "query": {},
+             # The lifted card: left, top and width in the poster; under it its name and key.
+             "card": {"cx": 34, "cy": 628, "cw": 262, "cname": "Details card", "ckey": "Ctrl+Shift+D"}},
     "files": {"out": REPO / "threads-files" / "preview.png", "query": {
         "w": 1300, "top": 236, "kind": "A mod for any Herdr layout", "t1": "Threads", "t2": "Files",
         "sub": "Your tab\u2019s folder and the file you pick, side by side."}},
@@ -56,6 +60,8 @@ def main():
     ap.add_argument("shot")
     ap.add_argument("--paint", action="append", default=[], type=box)
     ap.add_argument("--crop", type=box)
+    ap.add_argument("--card")
+    ap.add_argument("--card-box", type=box)
     ap.add_argument("--out")
     a = ap.parse_args()
     p = PRESETS[a.preset]
@@ -68,6 +74,14 @@ def main():
     shutil.copy(HERE / "poster" / "index.html", work / "index.html")
     im.save(work / "shot.png")
     q = {"img": "shot.png", **p["query"]}
+    if a.card:
+        c = Image.open(a.card).convert("RGBA").crop(a.card_box)
+        mask = Image.new("L", c.size, 0)
+        radius = round(12 * c.width / 300)  # the card is 300 px wide with 12 px corners, at any scale
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, c.width - 1, c.height - 1), radius, fill=255)
+        c.putalpha(mask)
+        c.save(work / "card.png")
+        q.update({"card": "card.png", **p["card"]})
     if p.get("split"):
         q["w"] = 860
         q["h"] = round(860 * im.height / im.width)
