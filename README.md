@@ -20,8 +20,8 @@ Made for Windows. macOS and Linux should mostly work but are untested.
 ![Herdr Threads](threads/preview.png)
 
 - **Tab list.** Each tab is a card: the agent's icon, its title (the agent's own task title) and
-  its state (`Approval`, `Done`, `Working 4m`, or how long ago). Group by space (one line per tab,
-  as T3 Code groups threads by project) or list tabs on their own (two lines: space and branch
+  its state (`Approval`, `Done`, `Working 4m`, or how long ago). Grouped by space by default (one line
+  per tab, as Herdr works by space), or list tabs on their own (two lines: space and branch
   under the title). Pinned, Working and Settled sections, search, a folded rail. Drag spaces
   and tabs to reorder them; they slide into place. With more than one machine, the list shows
   one at a time: a switch at the bottom changes it in one click, it follows the tab you look

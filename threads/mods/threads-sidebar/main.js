@@ -196,7 +196,8 @@ export default class Sidebar extends View {
 
   rows(t, all) {
     const list = this.filter(all);
-    const grouped = shared("threads.grouped") === true;
+    // Grouped by space unless turned off (Herdr itself works by space).
+    const grouped = shared("threads.grouped") !== false;
     const by = (a, b) => (b.changed_at ?? 0) - (a.changed_at ?? 0);
     const urgentFirst = (a, b) => (b.status === "blocked") - (a.status === "blocked") || by(a, b);
     const pinned = list.filter((th) => th.pinned && !th.settled).sort(urgentFirst);
@@ -459,7 +460,7 @@ export default class Sidebar extends View {
     else if (!names.includes(this.view)) this.view = names.includes(shownOn) ? shownOn : null;
     const all = names.length ? every.filter((th) => machineOf(th.space) === this.view) : every;
     if (narrow()) return this.rail(t, all, names, every);
-    const grouped = shared("threads.grouped") === true;
+    const grouped = shared("threads.grouped") !== false;
     this.visible = [];
     // Searching finds nothing here: the other machines' matches, under "No tabs match."
     this.found = names.length && this.query.trim() && !this.filter(all).length ? this.elsewhere(t, names, every) : [];

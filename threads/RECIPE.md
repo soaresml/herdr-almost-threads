@@ -40,7 +40,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   needing approval; a click shows it).
 - **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent
   names; Enter opens the first match), then three 28 px icon buttons: group by space
-  (`list-filter`, accent while on), new space (`folder-plus`: the New space dialog), new tab
+  (`list-filter`, accent while on; on by default, as Herdr works by space: off lists the tabs
+  by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
