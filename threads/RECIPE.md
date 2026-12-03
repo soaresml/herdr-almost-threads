@@ -60,10 +60,11 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   card. The shown tab has the `selected` fill (#1f1f24); the tooltip is the full title.
 - **Sections**: Pinned (agents pinned with `terminal.pin`), the main list (Approval first, then
   newest change), Working (tabs whose agent is working, oldest start first), Settled (folded,
-  with its count). Grouped mode lists the main list by space, in Herdr's order: a 30 px header
-  (chevron, badge, name semibold, the tab count while folded, `+` New tab in it) and its tabs
-  nested under it, 15 px in on a 1 px `border` guide line, 1 px apart, so spaces and tabs read as two
-  levels. Drag a space's header to move the space, or a tab to move it within its space
+  with its count). Grouped mode lists the main list by space, in Herdr's order, 10 px apart: a 34 px header
+  (chevron, a 20 px badge, the name 14.5 px semibold, the tab count while folded, `+` New tab in
+  it) and its tabs nested under it, 14 px in on a 2 px line in the space's own color (its badge's,
+  at 55%), 1 px apart, each a 30 px row with a 13 px title, so the header stands a clear step
+  above its tabs. Drag a space's header to move the space, or a tab to move it within its space
   (`space.move`, `tab.move`), as the header's strip does: past 4 px the dragged one lifts
   (`raised` fill, `border`, shadow) and follows the pointer, and the ones it passes slide aside
   in 160 ms; release moves it in Herdr and the list holds the new order until Herdr's shows (or

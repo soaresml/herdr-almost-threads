@@ -11,7 +11,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
-import { threads, icon, programIcon, badge, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
+import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
 import { showPanel, panelShows, togglePanel } from "./actions.js";
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -140,7 +140,8 @@ export default class Sidebar extends View {
     const offer = hover && Boolean(th.lead);
     const lifted = this.dragging() && this.drag.id === th.id;
     const at = drag ? this.offset("tab", th.id) : null;
-    const title = div().flex_1().min_w(0).truncate().text_size(13.5).when(on, (el) => el.font_medium())
+    // Grouped, a tab is a step quieter than its space's header.
+    const title = div().flex_1().min_w(0).truncate().text_size(grouped ? 13 : 13.5).when(on, (el) => el.font_medium())
       .text_color(on || th.status === "blocked" || th.status === "done" ? t.foreground : t.muted)
       .when(th.status === "working", (el) => el.loop("opacity", { from: 0.55, to: 1, period: 1600 }))
       .child(th.title);
@@ -155,7 +156,7 @@ export default class Sidebar extends View {
       .when(status || !offer, (el) => el.child(this.statusNode(t, th)))
       .when(offer, (el) => el.child(this.rowButton(t, `th-sub-${th.id}`, "split", "New sub-agent under this tab's main agent", () => this.subAgent(th))));
     return div().id(`th-${th.id}`).flex_none().relative().rounded(7).cursor_pointer()
-      .when(grouped, (el) => el.h_flex().h(32).pl(9).pr(6).gap(8).items_center()
+      .when(grouped, (el) => el.h_flex().h(30).pl(9).pr(6).gap(8).items_center()
         .child(pic).child(title).map(right))
       .when(!grouped, (el) => el.v_flex().pl(9).pr(6).py(7).gap(3)
         .child(h_flex().h(22).gap(8).items_center().child(pic).child(title).map(right))
@@ -304,19 +305,20 @@ export default class Sidebar extends View {
   }
 
   /** A space in the grouped list: a header (chevron, badge, name, how many tabs, + on hover), its
-   *  tabs nested under it on a guide line so the two levels read apart. The header drags the
+   *  tabs nested under it on a line in the space's own color, so the two levels read apart: the
+   *  header larger (14.5 px, a 20 px badge), the tabs quieter (13 px), room between spaces. The header drags the
    *  whole space; a click folds it. */
   group(t, id, mine, ids) {
     const sp = mine[0].space, closed = this.collapsedSpaces.has(id);
     const at = ids ? this.offset("space", id) : null;
     const lifted = this.dragging() && this.drag.id === id;
-    const head = h_flex().id(`grp-${id}`).flex_none().h(30).px(8).gap(8).items_center().rounded(6).cursor_pointer()
+    const head = h_flex().id(`grp-${id}`).flex_none().h(34).px(8).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .when(Boolean(ids), (el) => el.on_mouse_down("left", (e) => this.press("space", ids, id, e)))
       .on_click((_e, cx) => { if (this.dragging()) return; closed ? this.collapsedSpaces.delete(id) : this.collapsedSpaces.add(id); this.save(); cx.notify(); })
       .child(icon(closed ? "chevron-right" : "chevron-down", 13, t.dim))
-      .child(badge(sp, 16))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(sp.name))
+      .child(badge(sp, 20))
+      .child(div().flex_1().min_w(0).truncate().text_size(14.5).font_semibold().text_color(t.foreground).child(sp.name))
       .when(closed, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(String(mine.length))))
       .child(div().id(`grp-new-${id}`).size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
         .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(`New tab in ${sp.name}`)
@@ -324,13 +326,13 @@ export default class Sidebar extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); newThread({ space: id }); })
         .child(icon("plus", 13)));
     const tabIds = mine.map((th) => th.id);
-    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(6).rounded(8)
+    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(10).rounded(8)
       .when(Boolean(ids), (el) => el
         .on_size_change((size) => { this.heights[id] = size.height; })
         .top(at.px).when(at.slide && !this.snap, (el) => el.transition("top", SLIDE)))
       .when(lifted, (el) => el.bg(t.raised).border_1().border_color(t.border).shadow_md())
       .child(head)
-      .when(!closed, (el) => el.child(v_flex().ml(15).pl(6).mt(1).gap(1).border_l(1).border_color(t.border)
+      .when(!closed, (el) => el.child(v_flex().ml(14).pl(7).mt(2).gap(1).border_l(2).border_color(spaceColor(sp) + "8c")
         .children(mine.map((th) => this.card(t, th, true, ids ? tabIds : null)))));
   }
 
