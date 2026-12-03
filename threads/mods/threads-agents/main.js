@@ -39,9 +39,9 @@ export function lastLine(text) {
 const HINT = /\/clear to save|for shortcuts|← for agents|update installed|restart to update|esc to interrupt|bypass permissions|auto-accept|context left|^new task\?|· \/model$|^\S*(gpt|codex|o\d)\S*\s+(minimal|low|medium|high|xhigh)\b|^\[[\w-]+\]$/i;
 
 // The rail: what one started sits RAIL in from its card (under its icon) and PAD past the rail's
-// 2 px; on the rail, by each one's first row, a ring (DOT across, hollow: the rail stops at it)
-// centred on the rail, and a branch to its card.
-const RAIL = 17, PAD = 12, DOT = 12;
+// 2 px; on the rail, by each one's first row, a solid DOT centred on it and a branch to its
+// card. The rail ends at the last one's dot.
+const RAIL = 17, PAD = 12, DOT = 8;
 
 /** An address as this machine's list shows it: a remote one's machine is said elsewhere. */
 const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
@@ -64,6 +64,7 @@ export default class Agents extends View {
     this.lines = {}; // address -> last line
     this.stopping = null; // address waiting for its second click
     this.folded = new Set(); // addresses whose branch is folded away
+    this.tall = {}; // address (or rail-address) -> its measured height, to end a rail at its last dot
     if (checking()) return;
     cx.timer.every(3500, (cx) => this.poll(cx));
     this.poll(cx);
@@ -217,7 +218,7 @@ export default class Agents extends View {
       // On its rail: a dot, and a branch to its first row.
       .when(depth > 0, (el) => el
         .child(div().absolute().left(-(PAD + 1)).top(mid - 1).w(PAD).h(2).bg(t.input))
-        .child(div().absolute().left(-(PAD + 1 + DOT / 2)).top(mid - DOT / 2).size(DOT).rounded(DOT / 2).bg(t.canvas).border_2().border_color(t.input)))
+        .child(div().absolute().left(-(PAD + 1 + DOT / 2)).top(mid - DOT / 2).size(DOT).rounded(DOT / 2).bg(t.dim)))
       .child(first)
       .when(!slim && (Boolean(line) || hasButtons) && !tail, (el) => el.child(h_flex().min_h(24).gap(6).items_center()
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(line))
@@ -231,12 +232,25 @@ export default class Agents extends View {
   label(r) { return r.name || (r.paneless ? r.program?.name || r.address : r.title); }
 
   /** A card and, unless folded, what it started: their own column, its left border the rail. */
+  /** A card and, unless folded, what it started: their own column with the rail down its left,
+   *  drawn as tall as the column less what hangs below the last one's dot (both measured: a box
+   *  can't stretch to its parent here, and covering the rest would show through a see-through
+   *  theme). */
   branch(t, n, depth = 0) {
     const kids = n.root && this.folded.has(n.address) ? [] : n.kids;
+    const lastKid = kids[kids.length - 1];
+    const lastMid = depth + 1 >= 2 ? 17 : 19; // the last one's first row's middle, as card() puts its dot
+    const railH = this.tall[`rail-${n.address}`], below = lastKid ? this.tall[lastKid.address] : null;
+    const measure = (key) => (size, cx) => {
+      const h = size.height / (settings().zoom || 1);
+      if (Math.abs((this.tall[key] ?? 0) - h) > 0.5) { this.tall[key] = h; cx.notify(); }
+    };
     return v_flex().id(`ag-${n.address}`).flex_none()
+      .when(depth > 0, (el) => el.on_size_change(measure(n.address)))
       .child(this.card(t, n, depth))
-      .when(kids.length > 0, (el) => el.child(v_flex().ml(RAIL).pl(PAD).mt(depth ? 4 : 8).gap(depth ? 4 : 8)
-        .border_l(2).border_color(t.input)
+      .when(kids.length > 0, (el) => el.child(v_flex().id(`rail-${n.address}`).relative().ml(RAIL).pl(PAD + 2).mt(depth ? 4 : 8).gap(depth ? 4 : 8)
+        .on_size_change(measure(`rail-${n.address}`))
+        .when(railH != null && below != null, (el) => el.child(div().absolute().left(0).top(0).w(2).h(Math.max(0, railH - below + lastMid)).bg(t.input)))
         .children(kids.map((k) => this.branch(t, k, depth + 1)))));
   }
 
