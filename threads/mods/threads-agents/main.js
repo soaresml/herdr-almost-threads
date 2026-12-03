@@ -1,9 +1,13 @@
 // The side panel's Agents tab: the tab's agents as a tree (the main agent, then what each one
-// started with `hc run`, and what those started), each a card: its name and status, then the
-// last thing it printed worth reading (an agent's own hints, such as "? for shortcuts", are
-// skipped) and its buttons. What one started is drawn inside its card, under a "2 sub-agents"
-// line that folds them (folded, it says what waits there: "1 needs you · 1 working"); nested
-// cards alternate between `surface` and `canvas`, so whose is whose reads from the boxes.
+// started with `hc run`, and what those started), laid out like a grouped list: the main agent
+// as the heading, then "SUB-AGENTS" and one card per agent it started. A card is that agent and
+// everything under it, as rows: what one started runs below it, indented to its name, along a
+// thin line dropped from its icon (a thread of replies), so a card is a family and the line
+// says whose is whose; no card sits inside another. A row: icon, name, a small "⌄ 2" that folds
+// what it started (folded: "› 2" and a dot in the most urgent of their statuses), its status
+// (colored only when it is doing something); then the last thing it printed worth reading (an
+// agent's own hints, such as "? for shortcuts", are skipped) and its buttons, always there but
+// `dim` (Stop turns `blocked` only on hover). The address is in the tooltip.
 // A click looks at it, as everywhere (actions.js jumpTo): an agent with a pane gets focus, one
 // without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
@@ -34,8 +38,8 @@ export function lastLine(text) {
 // An agent's own chrome under its answer, not something it said.
 const HINT = /\/clear to save|for shortcuts|← for agents|update installed|restart to update|esc to interrupt|bypass permissions|auto-accept|context left|^new task\?/i;
 
-// A folded card's summary of what waits under it, most urgent first.
-const WAITS = [["blocked", "needs you"], ["working", "working"], ["done", "done"]];
+// Which status a folded row's dot shows for what it hides: the most urgent.
+const RANK = { blocked: 3, working: 2, done: 1 };
 
 const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
@@ -114,8 +118,9 @@ export default class Agents extends View {
     });
   }
 
+  /** A quiet button: `dim` until hovered (a dangerous one turns `blocked` then, not before). */
   action(t, id, name, tip, act, danger) {
-    return div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(danger ? t.blocked : t.dim)
+    return div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
       .hover((s) => s.bg(t.raised).text_color(danger ? t.blocked : t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(icon(name, 13));
   }
@@ -154,7 +159,9 @@ export default class Agents extends View {
     });
   }
 
-  card(t, n) {
+  /** One agent's two lines: icon, name, its fold, status; then its last line and buttons. A
+   *  click looks at it (an ended one: shows its last lines). `lead`: the heading's larger type. */
+  row(t, n, lead = false) {
     const s = n.ended ? ended(n, t) : (STATUS[n.status] ?? STATUS.idle)(t);
     const what = n.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
@@ -165,7 +172,10 @@ export default class Agents extends View {
     const line = said && said !== label && !tail ? said : "";
     const stopping = this.stopping === n.address;
     const folded = this.folded.has(n.address);
-    const actions = h_flex().flex_none().gap(1).items_center()
+    const all = folded ? this.below(n) : [];
+    const urgent = all.reduce((a, k) => (!k.ended && (RANK[k.status] ?? 0) > (RANK[a] ?? 0) ? k.status : a), null);
+    const busy = n.ended || n.status !== "idle";
+    const actions = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
       .when(n.paneless && !n.ended, (el) => el
         .child(this.action(t, `w-${n.address}`, "panel-right", "Open in the side panel", () => openInPanel(n.address)))
@@ -176,44 +186,63 @@ export default class Agents extends View {
             .child("Stop?")
           : this.action(t, `s-${n.address}`, "square", `Stop this ${what}`, (cx) => this.ask(n.address, cx), true)))
       .when(Boolean(n.ended), (el) => el.child(this.action(t, `rm-${n.address}`, "x", "Remove from the list", (cx) => this.remove([n.address], cx))));
-    // What it started: their count, as words (all agents: sub-agents), and folded, what waits.
-    const kids = n.kids.length, all = this.below(n);
-    const noun = n.kids.every((k) => k.agent) ? `${kids} sub-agent${kids === 1 ? "" : "s"}` : `started ${kids}`;
-    const waits = WAITS.map(([st, word]) => [st, word, all.filter((k) => k.status === st && !k.ended).length]).filter(([, , c]) => c > 0);
-    return v_flex().id(`ag-${n.address}`).flex_none().px(10).py(8).gap(4).rounded(8).border_1()
-      .border_color(n.focused ? t.input : t.border).bg(n.depth % 2 ? t.canvas : t.surface)
-      // The card's own part: a click looks at it (an ended one: its last lines).
-      .child(v_flex().id(`agc-${n.address}`).gap(4).mx(-4).px(4).py(2).rounded(6).cursor_pointer().hover((st) => st.bg(t.hover))
-        .when(Boolean(n.ended), (el) => el.opacity(0.6))
-        .tooltip(n.ended ? (tail ? "Hide its last lines" : "Its last lines") : n.paneless ? "Peek (Esc closes)" : "Go to its pane")
-        .on_click((_e, cx) => (n.ended ? this.toggleTail(n.address, cx) : jumpTo(n.address)))
-        .child(h_flex().h(22).gap(8).items_center()
-          .child((n.agent ? programIcon(n.program, 15, t.muted) : null) ?? icon(n.agent ? "bot" : "terminal", 15, t.muted))
-          .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(label))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(n.address))
-          .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(s.color)
-            .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
-            .child(s.text)))
-        // The last line, then its buttons (side panel, pane, Stop; × for an ended one).
-        .when(Boolean(line) || n.paneless, (el) => el.child(h_flex().min_h(22).gap(6).items_center()
-          .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(line))
-          .child(actions)))
-        .when(Boolean(tail), (el) => el.child(div().max_h(220).overflow_hidden().rounded(5).bg(t.canvas).px(8).py(6)
-          .font_family(settings().font_family).text_size(11.5).text_color(t.muted)
-          .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " "))))))
-      // What it started, inside its card, under a line that folds them.
-      .when(kids > 0, (el) => el.child(v_flex().gap(6).pt(2)
-        .child(h_flex().id(`fold-${n.address}`).h(22).gap(6).items_center().cursor_pointer().text_size(11.5).text_color(t.dim)
-          .hover((st) => st.text_color(t.foreground))
-          .tooltip(folded ? "Show them" : "Fold them away")
-          .on_click((_e, cx) => { folded ? this.folded.delete(n.address) : this.folded.add(n.address); cx.notify(); })
-          .child(icon(folded ? "chevron-right" : "chevron-down", 12))
-          .child(div().font_medium().child(noun))
-          .when(folded && waits.length > 0, (el) => el.children(waits.map(([st, word, c]) => h_flex().gap(4).items_center()
-            .child(div().text_color(t.dim).child("·"))
-            .child(div().size(6).rounded(3).bg(t[st]))
-            .child(div().text_color(t[st]).child(`${c} ${word}`))))))
-        .when(!folded, (el) => el.children(n.kids.map((k) => this.card(t, k))))));
+    return v_flex().id(`agc-${n.address}`).gap(2).mx(-6).px(6).py(4).rounded(7).cursor_pointer().hover((st) => st.bg(t.hover))
+      .when(Boolean(n.focused) && !lead, (el) => el.bg(t.selected))
+      .when(Boolean(n.ended), (el) => el.opacity(0.55))
+      .tooltip(`${n.address} · ${n.ended ? (tail ? "Hide its last lines" : "Its last lines") : n.paneless ? "Peek (Esc closes)" : "Go to its pane"}`)
+      .on_click((_e, cx) => (n.ended ? this.toggleTail(n.address, cx) : jumpTo(n.address)))
+      .child(h_flex().h(22).gap(8).items_center()
+        .child((n.agent ? programIcon(n.program, lead ? 16 : 14, t.muted) : null) ?? icon(n.agent ? "bot" : "terminal", lead ? 16 : 14, t.muted))
+        .child(div().min_w(0).truncate().text_color(t.foreground)
+          .when(lead, (el) => el.text_size(14).font_semibold()).when(!lead, (el) => el.text_size(13).font_medium()).child(label))
+        // What it started: a quiet count that folds them.
+        .when(n.kids.length > 0, (el) => el.child(h_flex().id(`fold-${n.address}`).flex_none().h(18).pl(3).pr(6).gap(2).items_center().rounded(9)
+          .text_size(11).text_color(t.dim).hover((st) => st.bg(t.raised).text_color(t.foreground))
+          .tooltip(folded ? `Show the ${this.below(n).length} it started` : "Fold what it started")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); folded ? this.folded.delete(n.address) : this.folded.add(n.address); cx.notify(); })
+          .child(icon(folded ? "chevron-right" : "chevron-down", 11))
+          .child(String(folded ? all.length : n.kids.length))
+          .when(Boolean(urgent), (el) => el.child(div().ml(2).size(6).rounded(3).bg(t[urgent])))))
+        .child(div().flex_1())
+        .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(s.color)
+          .when(busy, (el) => el.font_semibold())
+          .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
+          .when(n.status === "blocked" && !n.ended, (el) => el.child(icon("shield-alert", 11)))
+          .child(s.text)))
+      // The last line, then its buttons (side panel, pane, Stop; × for an ended one).
+      .when(Boolean(line) || n.paneless, (el) => el.child(h_flex().min_h(22).gap(6).items_center().pl(lead ? 24 : 22)
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(line))
+        .child(actions)))
+      .when(Boolean(tail), (el) => el.child(div().ml(lead ? 24 : 22).mt(2).max_h(220).overflow_hidden().rounded(5).bg(t.canvas).px(8).py(6)
+        .font_family(settings().font_family).text_size(11.5).text_color(t.muted)
+        .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " ")))));
+  }
+
+  /** What one started, under it: a thin line dropped from its icon, and their rows (each with
+   *  what it started, the same way) beside it, at its name. */
+  thread(t, n, lead = false) {
+    if (!n.kids.length || this.folded.has(n.address)) return null;
+    const x = lead ? 8 : 7; // the icon's middle
+    return h_flex().items_stretch().pt(4)
+      .child(div().flex_none().w(2).ml(x - 1).mr((lead ? 24 : 22) - x - 1).rounded(1).bg(t.border))
+      .child(v_flex().flex_1().min_w(0).gap(6).children(n.kids.map((k) => v_flex().child(this.row(t, k)).child(this.thread(t, k) ?? div()))));
+  }
+
+  /** A sub-agent and everything under it: one card. */
+  family(t, n) {
+    return v_flex().id(`ag-${n.address}`).flex_none().px(12).py(8).rounded(10).bg(t.surface).border_1().border_color(t.border)
+      .child(this.row(t, n)).child(this.thread(t, n) ?? div());
+  }
+
+  /** A main agent: the heading, then the cards of what it started (none: just its row). */
+  section(t, n) {
+    const folded = this.folded.has(n.address);
+    return v_flex().flex_none().gap(10)
+      .child(v_flex().px(6).child(this.row(t, n, true)))
+      .when(n.kids.length > 0 && !folded, (el) => el
+        .child(div().px(6).pt(2).text_size(11).font_semibold().text_color(t.dim).child(`SUB-AGENTS · ${this.below(n).length}`))
+        .children(n.kids.map((k) => this.family(t, k))));
   }
 
   /** The tree from agentTree's rows (in order, each one level at most below the one before). */
@@ -238,7 +267,7 @@ export default class Agents extends View {
     const lead = th?.lead;
     const done = rows.filter((r) => r.ended).map((r) => r.address);
     return v_flex().size_full().min_h(0).bg(t.canvas)
-      .child(v_flex().id("agents-list").flex_1().min_h(0).p(10).gap(6).overflow_y_scrollbar()
+      .child(v_flex().id("agents-list").flex_1().min_h(0).px(12).py(12).gap(18).overflow_y_scrollbar()
         .when(done.length > 1, (el) => el.child(h_flex().flex_none().justify_end()
           .child(h_flex().id("clear-ended").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove the ones that ended from the list")
@@ -246,7 +275,7 @@ export default class Agents extends View {
         .when(!rows.length, (el) => el.child(v_flex().py(30).gap(8).items_center().text_color(t.dim)
           .child(icon("bot", 26)).child(div().text_size(13).child("No agents in this tab"))
           .child(div().text_size(12).text_center().child("Start one with New sub-agent, or an agent here can run hc run --bg."))))
-        .children(this.tree(rows).map((n) => this.card(t, n))))
+        .children(this.tree(rows).map((n) => this.section(t, n))))
       .child(h_flex().flex_none().p(10).border_t(1).border_color(t.border)
         .child(h_flex().id("delegate").flex_1().h(34).gap(8).items_center().justify_center().rounded(8).bg(t.raised).cursor_pointer()
           .text_size(13).font_medium().text_color(lead ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
