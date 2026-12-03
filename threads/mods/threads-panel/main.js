@@ -60,7 +60,7 @@ export default class PanelTabs extends View {
       .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .child(div().flex_1())
-      .child(this.button(t, "wb-keep", "external", "Open as a pane in this tab", () => openAsPane(address)))
+      .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
       .child(this.stopping
         ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
           .tooltip("Click again to stop it")

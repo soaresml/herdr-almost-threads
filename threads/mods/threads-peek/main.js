@@ -1,13 +1,14 @@
 // The bar over a peek: a quick look at a sub-agent or terminal, floating over the tab (Herdr's own
 // peek, with this layout's buttons). Its terminal is a block of the same overlay's layout, live:
-// read it, type into it. "Open in the side panel" moves the look there (for a longer one); × or a
-// click beside it closes it; it keeps running either way. Opened by peek() in actions.js.
+// read it, type into it. Keep as a pane in this tab puts it in the tab for good, "Open in the side
+// panel" moves the look there (for a longer one); × or a click beside it closes it; it keeps
+// running either way. Opened by peek() in actions.js.
 // Props: { terminal, overlay }.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, terminals, props, closeOverlay } from "herdr";
 import { icon, programIcon, ICON } from "./model.js";
-import { openInPanel } from "./actions.js";
+import { openInPanel, openAsPane } from "./actions.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" };
 
@@ -34,7 +35,8 @@ export default class PeekBar extends View {
         .child(WORDS[st])))
       .when(Boolean(parent), (el) => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`under ${parent.name || parent.address}`)))
       .child(div().flex_1())
-      .child(this.button(t, "pk-panel", "panel-right", "Open in the side panel", () => { openInPanel(address); closeOverlay(overlay); }))
+      .child(this.button(t, "pk-keep", "square-terminal", "Keep as a pane in this tab", () => { openAsPane(address); closeOverlay(overlay); }))
+      .child(this.button(t, "pk-panel", "external", "Open in the side panel", () => { openInPanel(address); closeOverlay(overlay); }))
       .child(this.button(t, "pk-close", "x", "Close (it keeps running)", () => closeOverlay(overlay)));
   }
 }

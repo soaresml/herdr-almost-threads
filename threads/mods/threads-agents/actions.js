@@ -144,7 +144,7 @@ export function jumpTo(address) {
 }
 
 /** A quick look at a terminal, floating over the tab: Herdr's peek, but with this layout's bar
- *  (threads-peek: Open in the side panel, ×) in place of Herdr's, whose Keep would make it a pane.
+ *  (threads-peek: Keep as a pane in this tab, Open in the side panel, ×) in place of Herdr's.
  *  One at a time (the key); a click beside it or × closes it, and so does its terminal ending. */
 export function peek(address) {
   if (!inThreads()) { run("terminal.peek", { terminal: address }); return; }

@@ -212,7 +212,7 @@ export default class Mentions extends View {
             .when(st && st !== "working" && st !== "idle", (el) => el.child(div().size(6).rounded(3).flex_none().bg(color))),
           (k?.cwd ? base(k.cwd) : "") + fromLabel(r), "Look at it (a pane, or a peek)",
           () => jumpTo(r.address),
-          [this.btn(t, id + "-p", "panel-right", "Open in the side panel", () => openInPanel(r.address))]);
+          [this.btn(t, id + "-p", "external", "Open in the side panel", () => openInPanel(r.address))]);
       }
       if (r.kind === "pr") {
         const what = r.issue ? "issue" : "pr";

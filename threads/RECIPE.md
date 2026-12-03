@@ -155,7 +155,7 @@ Right of that:
     "gpt-… high · ~\path" or "[default]", Claude's timer "✻ Brewed for 58s · done" or
     "✻ Processing… (56s", are skipped; a line equal to the name is not
     repeated; a terminal shows its folder) and the buttons of a paneless one: Open in the side
-    panel (`panel-right`), Open as a pane in this tab (`external`), Stop ("Stop this agent" /
+    panel (`external`), Stop ("Stop this agent" /
     "Stop this terminal"; the first click turns it into "Stop?" for 3 s, the second ends it
     and removes its record). What those started, a level further down, are one 26 px line
     each (12.5 px name, status, the buttons; the last line is in the tooltip). What one
@@ -173,7 +173,7 @@ Right of that:
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
     closed elsewhere) were ended on purpose: they never show and their records are removed. A
-    New sub-agent button at the bottom. The watch bar: Open as a pane, Stop, and × "Back to
+    New sub-agent button at the bottom. The watch bar: Keep as a pane in this tab (`square-terminal`), Stop, and × "Back to
     Agents (it keeps running)": closing the shown one goes to the next watched one still
     running, else back to Agents (`unwatch` reads the slot itself); one that ends does the same.
   - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
@@ -305,15 +305,15 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 - One without (a sub-agent, a background terminal): the click peeks at it over its tab: a
   dialog (72% of the window) holding a 36 px bar (`threads-peek`) over the live terminal (an
   overlay layout with a terminal block), so the terminal can be read and typed into. The bar:
-  program icon, name, status, "under <parent>", then Open in the side panel (`panel-right`, for
-  a longer look) and ×; a click beside it closes it too (Esc goes to the terminal). This is
-  `actions.js` `peek`, in place of Herdr's `terminal.peek`, whose Keep button would make it a
-  pane of the tab; only Ctrl+click on an address in terminal text still opens Herdr's own. A
+  program icon, name, status, "under <parent>", then Keep as a pane in this tab (`square-terminal`,
+  `terminal.keep`: it goes back to being a terminal on screen; the peek closes), Open in the
+  side panel (`external`, for a longer look) and ×; a click beside it closes it too (Esc goes to the terminal). This is
+  `actions.js` `peek`, in place of Herdr's `terminal.peek` (this bar in place of its own); only Ctrl+click on an address in terminal text still opens Herdr's own. A
   glance should cost nothing, so it never moves the layout.
 - One that ended by itself: the click shows its last lines in place.
-- Keeping one in view is a deliberate second step, with the same buttons in the same order
-  everywhere: Open in the side panel (`panel-right`, a watch tab), Open as a pane in this tab
-  (`external`, `terminal.keep`), then Stop.
+- Keeping one in view is a deliberate second step. Open in the side panel (`external`, a watch
+  tab) is on every card and row; Keep as a pane in this tab (`square-terminal`, `terminal.keep`)
+  is where you are already looking at it: the peek bar and the side panel's watch bar.
 - Started from New sub-agent: a terminal or an agent, it is peeked at, ready to type into.
 
 - working: spinner and duration on the card and header, the card moves to Working; blocked:

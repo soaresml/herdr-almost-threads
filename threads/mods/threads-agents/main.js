@@ -17,7 +17,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme, hc, layout, window, openOverlay, notify, checking, settings } from "herdr";
 import { threads, currentThread, agentTree, icon, programIcon, find, unwatch, folderLabel, ICON } from "./model.js";
-import { jumpTo, openInPanel, openAsPane } from "./actions.js";
+import { jumpTo, openInPanel } from "./actions.js";
 
 // The last line worth reading from a terminal's screen: above an agent's input box (the last two
 // rules of ─), skipping blank and decoration lines.
@@ -187,8 +187,8 @@ export default class Agents extends View {
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
       .when(r.paneless && !r.ended, (el) => el
-        .child(this.action(t, `w-${r.address}`, "panel-right", "Open in the side panel", () => openInPanel(r.address)))
-        .child(this.action(t, `k-${r.address}`, "external", "Open as a pane in this tab", () => openAsPane(r.address)))
+        // Keep it as a pane is peek's (a glance first, then the choice), and the side panel's watch bar.
+        .child(this.action(t, `w-${r.address}`, "external", "Open in the side panel", () => openInPanel(r.address)))
         .child(stopping
           ? div().id(`s2-${r.address}`).h(22).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
             .tooltip("Click again to stop it").on_click((_e, cx) => { cx.stop_propagation(); this.stop(r, label, cx); })
