@@ -122,9 +122,8 @@ Right of that:
   the last opens New tab in this space. The strip scrolls when full, keeping the shown tab in
   view. The sidebar still lists every space's tabs with their details; the strip is the quick
   way between the tabs at hand, and the only one with the sidebar hidden. On the right, the
-  shown tab's state spelled out (Working 2m / Needs approval / Done), a sub-agent chip
-  (`2/3 working`; a toggle: opens the Agents tab, and closes the panel when that tab shows,
-  `selected` fill and `border` then), then two 30 px toggles, as in T3 Code: details card
+  shown tab's state spelled out (Working 2m / Needs approval / Done; sub-agents are the
+  details card's and the sidebar's to show), then two 30 px toggles, as in T3 Code: details card
   (`square-menu`) and side panel (`panel-right`), lit while open (a split stays Herdr's own,
   Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons (close
   turns #e81123). The rest of the bar drags the window; a double-click maximizes it.

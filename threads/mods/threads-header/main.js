@@ -8,7 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, elapsed, find, ICON, machineOf } from "./model.js";
-import { togglePanel, panelShows, toggleFiles, guardFiles, flushPeek } from "./actions.js";
+import { togglePanel, toggleFiles, guardFiles, flushPeek } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
 // Tab dragging: the gap between tabs, how far the pointer moves before a press becomes a drag,
@@ -182,8 +182,6 @@ export default class Header extends View {
     const sidebarHidden = find(layout(), "sidebar")?.hidden;
     const title = th ? `${th.title} · ${th.space.name}` : null;
     if (title !== this.title) { this.title = title; setWindowTitle(title); }
-    const subs = th?.subs.filter((k) => k.agent) ?? [];
-    const working = subs.filter((k) => k.status === "working").length;
     // The space's tabs, in Herdr's order; settled ones stay in the sidebar unless shown.
     const shown = th ? all.filter((x) => x.space.id === th.space.id && (!x.settled || x.active)) : [];
     const at = shown.findIndex((x) => x.active);
@@ -224,14 +222,7 @@ export default class Header extends View {
         .when(th.status === "blocked", (el) => el.child(h_flex().flex_none().gap(5).h(22).px(8).items_center().rounded(6).bg(t.blocked + "22")
           .text_size(12).font_semibold().text_color(t.blocked).child(icon("shield-alert", 13)).child("Needs approval")))
         .when(th.status === "done", (el) => el.child(h_flex().flex_none().gap(5).items_center().text_size(12).font_semibold().text_color(t.done)
-          .child(icon("circle-check", 13)).child("Done")))
-        // A toggle: shows the Agents tab, and closes the panel when it already shows (lit then).
-        .when(subs.length > 0, (el) => el.child(h_flex().id("crumb-subs").flex_none().gap(5).h(22).px(8).items_center().rounded(6).cursor_pointer()
-          .bg(panelShows("agents") ? t.selected : t.raised).border_1().border_color(panelShows("agents") ? t.border : t.raised)
-          .text_size(12).text_color(working ? t.working : panelShows("agents") ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
-          .tooltip(panelShows("agents") ? "Hide sub-agents" : "Show sub-agents").on_mouse_down("left", stop)
-          .on_click(() => togglePanel("agents"))
-          .child(icon("bot", 13)).child(working ? `${working}/${subs.length} working` : `${subs.length} sub-agent${subs.length > 1 ? "s" : ""}`))))
+          .child(icon("circle-check", 13)).child("Done"))))
       .when(!th, (el) => el.child(div().text_size(14).text_color(t.dim).child("No tab")))
       .when(!th, (el) => el.child(div().flex_1()))
       .child(h_flex().flex_none().gap(2).items_center()

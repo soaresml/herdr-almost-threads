@@ -27,7 +27,7 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   one at a time: a switch at the bottom changes it in one click, it follows the tab you look
   at, and it shows when another machine has an agent waiting for approval.
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
-  +), the shown tab's state, its sub-agents chip and the panel toggles.
+  +), the shown tab's state and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
   time, with Open in VS Code and × at the top right.
 - **Sub-agents side panel.** The tab's agents as a tree: each sub-agent a two-line card on a
