@@ -127,12 +127,14 @@ Right of that:
     "Stop this terminal"; the first click turns it into "Stop?" for 3 s, the second ends it
     and removes its record). What those started, a level further down, are one 26 px line
     each (12.5 px name, status, the buttons; the last line is in the tooltip). What one
-    started hangs on a rail: their own column, 17 px in (under the parent's icon), a 2 px
-    `input` line down its left from the top to the last one's dot (the column and the last
-    branch measured, so it never breaks and never runs past the last one; not a border
-    covered below, which a see-through theme would show), the cards 14 px past it, 8 px
-    apart, lines 4 px. On the rail, by each one's first row, a solid 8 px `dim` dot centred
-    on it and a 2 px branch to its card, both the card's own and fixed in size.
+    started hangs on a rail: their own column, 17 px in (under the parent's icon), the cards
+    14 px past it, 8 px apart, lines 4 px. The rail is a 2 px `input` line down its left; a
+    12 px branch reaches each one's first row (19 px down a card, 17 px down a line), and the
+    last one's is the rail turning into it with an 8 px rounded corner, where the rail ends.
+    No dots. The rail and the last turn are one box (its left and bottom borders), as tall as
+    the column less what hangs below the last one's first row, both measured, so it never
+    breaks, never runs past the last one, and has no seam; a see-through theme would show a
+    border merely covered below. Each other branch is the card's own, fixed in size.
     A click on one looks at it (see "Looking at an agent").
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
