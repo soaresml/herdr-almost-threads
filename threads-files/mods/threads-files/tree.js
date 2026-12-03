@@ -89,7 +89,7 @@ export class Tree {
     const ctx = this.ctx;
     if (!ctx) return;
     // Left unread while hidden: read it once it shows (the window waking draws nothing by itself).
-    if (this.unread) { if (onScreen()) this.fill(cx); return; }
+    if (this.unread) { if (onScreen()) { this.fill(cx); cx.notify(); } return; }
     if (!ctx.on) { if (this.watchFailed && onScreen()) this.refresh(cx, { quiet: true }); return; }
     const status = spaces().find(s => s.id === ctx.space)?.status ?? null;
     const statusChanged = status !== this.remoteStatus;
@@ -147,8 +147,9 @@ export class Tree {
     this.refreshGit(cx);
     this.watch(cx);
     if (this.index) this.index.stale = true;
-    if (this.query) this.runSearch(cx);
-    if (fresh && this.lit) this.reveal(this.lit.path, this.lit.on, cx);
+    if (this.query) cx.timer.after(0, cx => this.runSearch(cx));
+    // fill runs inside render (sync) or a timer (tick, which redraws after it): never notify here.
+    if (fresh && this.lit) this.reveal(this.lit.path, this.lit.on, cx, true);
   }
 
   /** Expanded folders survive switching threads and restarts (the 40 most recent roots). */
@@ -165,7 +166,9 @@ export class Tree {
   changed() { this.version++; }
 
   /** The file the preview shows: open its folders, light and select its row. */
-  reveal(path, on, cx) {
+  /** `drawing`: called from render (sync), which may not ask for another one: the frame being
+   *  drawn already shows it. */
+  reveal(path, on, cx, drawing = false) {
     this.lit = path ? { path: norm(path), on: on ?? null } : null;
     const ctx = this.ctx;
     if (!this.lit || !ctx || (on ?? null) !== ctx.on || !contains(ctx.root, this.lit.path, ctx.on)) { this.changed(); return; }
@@ -176,7 +179,8 @@ export class Tree {
     }
     if (want.length) { this.load(want, cx); this.remember(); }
     this.sel = this.lit.path; this.pendingScroll = this.lit.path;
-    this.changed(); cx.notify();
+    this.changed();
+    if (!drawing) cx.notify();
   }
 
   /** A folder (Ctrl+clicked in a terminal): open it and the folders around it, and select it. */
