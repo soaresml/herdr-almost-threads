@@ -35,8 +35,8 @@ export function lastLine(text) {
 
 // An agent's own chrome under its answer, not something it said.
 // Also an agent's status lines: Claude's "Using Opus … · /model", Codex's "gpt-… high · ~\path",
-// a bare "[default]".
-const HINT = /\/clear to save|for shortcuts|← for agents|update installed|restart to update|esc to interrupt|bypass permissions|auto-accept|context left|^new task\?|· \/model$|^\S*(gpt|codex|o\d)\S*\s+(minimal|low|medium|high|xhigh)\b|^\[[\w-]+\]$/i;
+// a bare "[default]", Claude's timer ("✻ Brewed for 58s · done", "✻ Processing… (56s").
+const HINT = /\/clear to save|for shortcuts|← for agents|update installed|restart to update|esc to interrupt|bypass permissions|auto-accept|context left|^new task\?|· \/model$|^\S*(gpt|codex|o\d)\S*\s+(minimal|low|medium|high|xhigh)\b|^\[[\w-]+\]$|\bfor \d+[hms](\s\d+[ms])*(\s·|$)|^\W*[a-z]+(…|\.\.\.)\s\(\d/i;
 
 // The rail: what one started sits RAIL in from its card (under its icon) and PAD past the rail's
 // 2 px. A short branch reaches each one's first row; the last turns into the rail with an ELBOW
@@ -62,6 +62,7 @@ const ended = (r, t) => r.reason === "killed" ? { text: "Stopped", color: t.dim 
 export default class Agents extends View {
   init(_props, cx) {
     this.lines = {}; // address -> last line
+    this.readAs = {}; // address -> its status when its line was read
     this.stopping = null; // address waiting for its second click
     this.folded = new Set(); // addresses whose branch is folded away
     this.tall = {}; // address (or rail-address) -> its measured height, to end a rail at its last dot
@@ -99,8 +100,9 @@ export default class Agents extends View {
     if (!this.shown() || this.polling) return;
     const th = currentThread();
     const rows = agentTree(th, this.endedRows(th));
-    // Working ones every time; the rest once, until they change (an ended one: once).
-    const due = rows.filter((r) => r.status === "working" || !(r.address in this.lines)).slice(0, 8);
+    // Working ones every time; the rest once, and again when their status changes (one read
+    // while it worked would keep its spinner line) (an ended one: once).
+    const due = rows.filter((r) => r.status === "working" || !(r.address in this.lines) || this.readAs[r.address] !== r.status).slice(0, 8);
     this.polling = true;
     cx.spawn(async (cx) => {
       try {
@@ -116,7 +118,7 @@ export default class Agents extends View {
       await Promise.all(due.map(async (r) => {
         try {
           const out = await hc(["read", r.address]);
-          if (out.code === 0) this.lines[r.address] = lastLine(out.stdout);
+          if (out.code === 0) { this.lines[r.address] = lastLine(out.stdout); this.readAs[r.address] = r.status; }
         } catch {}
       }));
       this.polling = false;
