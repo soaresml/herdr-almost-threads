@@ -1,7 +1,16 @@
 // Modified from the "changes" mod shipped with Herdr App (Apache License 2.0), changed for the threads layout.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, layout, window } from "herdr";
+
+const findNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? findNode(c, id), null);
+/** On screen: the side panel open on this tab, the window awake. Hidden, nothing runs (the panel
+ *  starts closed); it reads again when it shows. Outside the threads layout, loaded means shown. */
+function shown() {
+  if (window()?.visible === false) return false;
+  const l = layout(), panel = findNode(l, "panel"), body = findNode(l, "panel-body");
+  return !panel || (!panel.hidden && body?.active === "changes");
+}
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -55,7 +64,10 @@ export default class Changes extends View {
       try {
         while (this.watched === root) {
           await watchFolder(root);
-          if (this.watched === root) this.refresh(cx);
+          if (this.watched !== root) break;
+          // Hidden: let the watch go; showing again reads and watches anew.
+          if (!shown()) { this.watched = null; this.stale = true; break; }
+          this.refresh(cx);
         }
       } catch { this.watched = null; }
     });
@@ -63,6 +75,8 @@ export default class Changes extends View {
 
   refresh(cx) {
     if (this.loading || this.busy) return;
+    if (!shown()) { this.stale = true; return; }
+    this.stale = false;
     const { cwd, on } = location(), context = key();
     if (context !== this.context) {
       this.context = context; this.root = null; this.files = []; this.open = null;
@@ -177,7 +191,7 @@ export default class Changes extends View {
   }
 
   render(cx) {
-    if (key() !== this.context) this.refresh(cx);
+    if (key() !== this.context || this.stale) this.refresh(cx);
     const t = theme(), add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     return v_flex().id("changes").size_full().min_h(0).bg(t.canvas).text_color(t.foreground).text_size(13).track_focus(this.handle)

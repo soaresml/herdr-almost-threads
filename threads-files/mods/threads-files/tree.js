@@ -8,7 +8,7 @@
 //  - flat like the other panel tabs: no glass, no rounded frame, no change summary (Changes has it).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { spaces, watchFolder, shared, openOverlay, notify, machines, layout, terminals } from "herdr";
+import { spaces, watchFolder, shared, openOverlay, notify, machines, layout, terminals, window } from "herdr";
 import { norm, join, dirname, basename, key, contains, relative, display, homeDir, compareEntries, isRoot } from "./lib/paths.js";
 import { listFolders, fileTimes, fileIndex, rank, gitTop, gitStatus, gitLines, openDefault, download, MAX_PER_FOLDER } from "./lib/system.js";
 import { menuHeight } from "./menu.js";
@@ -43,6 +43,8 @@ export function filesShown() {
   const l = layout(), panel = find(l, "panel"), body = find(l, "panel-body");
   return Boolean(panel && !panel.hidden && body?.active === "files");
 }
+/** Shown and the window awake: only then the tree reads, runs git and watches. */
+const onScreen = () => filesShown() && window()?.visible !== false;
 
 /** The folder the tree shows: where the thread works — its lead agent's folder, else its first
  *  pane's, else its space's (a space's folder is only where new terminals start, and can be old). */
@@ -85,7 +87,9 @@ export class Tree {
   tick(cx) {
     const ctx = this.ctx;
     if (!ctx) return;
-    if (!ctx.on) { if (this.watchFailed) this.refresh(cx, { quiet: true }); return; }
+    // Left unread while hidden: read it once it shows (the window waking draws nothing by itself).
+    if (this.unread) { if (onScreen()) this.fill(cx); return; }
+    if (!ctx.on) { if (this.watchFailed && onScreen()) this.refresh(cx, { quiet: true }); return; }
     const status = spaces().find(s => s.id === ctx.space)?.status ?? null;
     const statusChanged = status !== this.remoteStatus;
     this.remoteStatus = status;
@@ -107,7 +111,7 @@ export class Tree {
     const next = followed();
     this.thread = next?.thread ?? null;
     const k = next ? JSON.stringify([next.root, next.on]) : null;
-    if (k === this.ctx?.key) { if (next) this.ctx.space = next.space; return; }
+    if (k === this.ctx?.key) { if (next) this.ctx.space = next.space; if (this.unread && onScreen()) this.fill(cx); return; }
     this.remember();
     this.ctx = next ? { key: k, root: next.root, on: next.on, space: next.space } : null;
     this.dirs = new Map(); this.sel = null; this.git = null; this.marks = new Map(); this.inherit = new Map(); this.folderMarks = new Map(); this.lines = new Map();
@@ -117,11 +121,23 @@ export class Tree {
     this.open = new Set((saved ?? []).map(rel => join(next.root, rel)));
     if (!next) return;
     this.remoteAt = Date.now(); this.remoteStatus = spaces().find(s => s.id === next.space)?.status ?? null;
-    this.load([next.root, ...this.open], cx);
+    this.unread = true;
+    if (onScreen()) this.fill(cx);
+  }
+
+  /** Reads the followed folder, its git marks, and watches it. Hidden (the Files tab closed or
+   *  the window asleep) it waits: the tab follows every switch, and the panel starts closed. */
+  fill(cx) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const first = !this.dirs.size;
+    this.unread = false;
+    this.load([ctx.root, ...this.open], cx, { quiet: !first });
     this.refreshGit(cx);
     this.watch(cx);
+    if (this.index) this.index.stale = true;
     if (this.query) this.runSearch(cx);
-    if (this.lit) this.reveal(this.lit.path, this.lit.on, cx);
+    if (first && this.lit) this.reveal(this.lit.path, this.lit.on, cx);
   }
 
   /** Expanded folders survive switching threads and restarts (the 40 most recent roots). */
@@ -233,19 +249,23 @@ export class Tree {
 
   watch(cx) {
     const ctx = this.ctx;
-    if (!ctx || ctx.on) return;
+    if (!ctx || ctx.on || this.watching === ctx) return;
+    this.watching = ctx;
     cx.spawn(async cx => {
       while (this.ctx === ctx) {
         let paths;
         try { paths = await watchFolder(ctx.root); }
-        catch { if (this.ctx === ctx) this.watchFailed = true; return; }
-        if (this.ctx !== ctx) return;
+        catch { if (this.ctx === ctx) this.watchFailed = true; break; }
+        if (this.ctx !== ctx) break;
+        // Hidden: let the watch go; fill() reads and watches again when it shows.
+        if (!onScreen()) { this.unread = true; break; }
         for (const p of paths) (this.pending ??= new Set()).add(norm(p));
         if (!this.flushing) {
           this.flushing = true;
           cx.timer.after(150, cx => { this.flushing = false; this.flush(ctx, cx); });
         }
       }
+      if (this.watching === ctx) this.watching = null;
     });
   }
 
@@ -253,6 +273,7 @@ export class Tree {
   flush(ctx, cx) {
     const paths = [...(this.pending ?? [])]; this.pending = null;
     if (this.ctx !== ctx || !paths.length) return;
+    if (!onScreen()) { this.unread = true; return; }
     const reload = new Set();
     let git = false, everything = false, files = false;
     for (const p of paths) {

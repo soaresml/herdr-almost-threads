@@ -360,6 +360,8 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   the panel's own strip isn't loaded while the panel is hidden, so it can't answer keys then.
 - Polling (git in the details card every 20 s, terminal last lines every 3.5 s for working
   agents; any other once, and again when its status changes) only runs while the window is visible and that view is shown.
+  Files and Changes likewise read, run git and watch their folder only while their panel tab
+  shows and the window is awake; hidden, they note what they missed and read it on showing.
 
 ## Built from
 
