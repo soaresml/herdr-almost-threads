@@ -32,7 +32,9 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   time, with Open in VS Code and × at the top right.
 - **Sub-agents side panel.** The tab's agents as a tree: each sub-agent a two-line card on a
   rail under the agent that started it, with its last line and buttons; what a sub-agent
-  starts in turn, one line each (each level foldable). Watch any
+  starts in turn, one line each (the main agent's folds). Sub-agents with their own pane in
+  another space (a worktree, say) still show under the agent that started them, with where they
+  are; their tab says who started them, and the sidebar marks and lights them. Watch any
   sub-agent's live terminal in a panel tab, type into it, open it as a pane, peek, or stop it.
 - **Peek.** Click a sub-agent and its terminal opens over the window, ready to type into. Its bar
   moves it into the side panel or closes it.

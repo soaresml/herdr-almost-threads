@@ -11,7 +11,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
-import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
+import { threads, subAgents, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
 import { showPanel, panelShows, togglePanel } from "./actions.js";
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -133,7 +133,11 @@ export default class Sidebar extends View {
   card(t, th, grouped, drag) {
     const on = th.active;
     const subs = th.runningSubs;
-    const allSubs = th.subs.filter((k) => k.agent).length;
+    // Its sub-agents, those in other tabs too (a sub-agent with its own pane, often in a worktree's space).
+    const allSubs = subAgents(th).length;
+    // Started from another tab: a mark with that tab's space; lit while the one that started it is open.
+    const from = th.from;
+    const team = !on && Boolean(from?.thread.active);
     const pic = programIcon(th.program, 14, on ? t.muted : t.dim) ?? icon("terminal", 14, t.dim);
     const hover = this.hovered === th.id && !this.dragging();
     const status = th.status === "working" || Boolean(STATUS[th.status]);
@@ -151,7 +155,11 @@ export default class Sidebar extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); this.showSubs(th); })
       .child(icon("bot", 12)).child(String(subs || allSubs));
+    const fromMark = from && h_flex().id(`th-from-${th.id}`).flex_none().gap(2).items_center().text_color(t.dim)
+      .tooltip(`Started by ${from.name} in ${from.thread.space.name}`)
+      .child(icon("arrow-up-left", 11)).child(badge(from.thread.space, 14));
     const right = (el) => el
+      .when(Boolean(fromMark), (el) => el.child(fromMark))
       .when(Boolean(subsChip), (el) => el.child(subsChip))
       .when(status || !offer, (el) => el.child(this.statusNode(t, th)))
       .when(offer, (el) => el.child(this.rowButton(t, `th-sub-${th.id}`, "split", "New sub-agent under this tab's main agent", () => this.subAgent(th))));
@@ -172,6 +180,7 @@ export default class Sidebar extends View {
       .when(lifted, (el) => el.bg(t.raised).border_1().border_color(t.border).shadow_md())
       .when(!lifted, (el) => el.active((s) => s.opacity(0.8))
         .when(on, (el) => el.bg(t.selected))
+        .when(team, (el) => el.bg(t.hover).child(div().absolute().left(0).top(grouped ? 7 : 9).h(grouped ? 16 : 36).w(2).rounded(1).bg(t.input)))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover))))
       .tooltip(grouped ? th.title : `${th.title} · ${th.space.name}`)
       .on_hover((h, cx) => { if (h) this.hovered = th.id; else if (this.hovered === th.id) this.hovered = null; cx.notify(); })

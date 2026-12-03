@@ -139,7 +139,30 @@ export function threads() {
         active: s.active && tab.active, lead, agents: tabAgents, program, branch,
         cwd: first?.cwd ?? s.folder ?? null, panes: tabPanes, subs,
         runningSubs: subs.filter((k) => k.agent && k.status === "working").length,
+        away: [], from: null,
       });
+    }
+  }
+  // Agents started from another tab (a sub-agent given its own pane, often in a worktree's
+  // space): the tab that started them lists them as `away` (each with its tab, and with what it
+  // started), and their own tab says `from`: who started it, and in which tab.
+  const byTab = new Map(out.map((th) => [th.id, th]));
+  const under = (k, top) => {
+    const seen = new Set();
+    for (let x = k.parent; x && !seen.has(x); x = term.get(x)?.parent) { if (x === top) return true; seen.add(x); }
+    return false;
+  };
+  for (const th of out) {
+    for (const a of th.agents) {
+      const p = term.get(a.address)?.parent;
+      const home = p ? byTab.get(tabOf(p)) : null;
+      if (!home || home === th) continue;
+      const pa = ag.find((x) => x.address === p), ps = home.subs.find((x) => x.address === p);
+      if (!th.from) th.from = { address: p, thread: home, name: term.get(p)?.name || (pa ? agentTitle(pa) : ps?.name) || p, status: pa?.status ?? ps?.status ?? "idle", program: pa?.program ?? term.get(p)?.program ?? null };
+      const mine = [{ address: a.address, parent: p, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), away: th },
+        ...th.subs.filter((k) => under(k, a.address))];
+      home.away.push(...mine);
+      home.runningSubs += mine.filter((k) => k.agent && k.status === "working").length;
     }
   }
   return out;
@@ -152,6 +175,9 @@ export function currentThread(list = threads()) {
 
 /** Sub-agent tree under a thread: its agents with panes first, each followed by what it started.
  *  `ended`: more nodes (ones that ended, from hc ls --all), placed under their parents too. */
+/** A tab's sub-agents: those under its agents, and those they started in other tabs. */
+export const subAgents = (th) => (th ? [...th.subs, ...th.away].filter((k) => k.agent) : []);
+
 export function agentTree(th, ended = []) {
   if (!th) return [];
   const ts = terminals();
@@ -159,6 +185,7 @@ export function agentTree(th, ended = []) {
   const nodes = [
     ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
     ...th.subs,
+    ...(th.away ?? []),
     ...ended,
   ];
   const known = new Set(nodes.map((n) => n.address));

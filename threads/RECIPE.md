@@ -51,7 +51,10 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   color while any work; a click opens them in the Agents tab), and its status, which only shows
   when there is one (`Approval` with a shield in `blocked`, `Done` with a check in `done`,
   `Working 4m` with a spinner in `working`), else how long ago it last changed (`12m`, `3h`,
-  `dim`). On hover the time gives way to a `split` button (22 px, `raised` fill, 1 px `border`,
+  `dim`). A tab started from another tab (its agent a sub-agent there) shows `arrow-up-left`
+  and the badge of that tab's space before them (who started it in the tooltip), and while
+  that tab is the shown one, its row is lit (`hover` fill, a 2 px `input` bar on its left), so
+  a team spread over spaces reads as one. On hover the time gives way to a `split` button (22 px, `raised` fill, 1 px `border`,
   `foreground` glyph; `accent` on hover), New sub-agent under the tab's main agent (a tab with
   one): the list's own way to start one. Listed by recency, where tabs of every space mix, a
   second line, 22 px in under the title, names the space: its two-letter badge (14 px;
@@ -117,8 +120,8 @@ Right of that:
     several levels deep). Colour is only for status. The main agent and what it started are
     cards of two lines (`surface`, 1 px `border`, `input` on hover or when its pane is focused,
     8 px corners, 10 px across and 8 px down inside): program icon (a terminal's: `terminal`),
-    name, "started 2" when it started others (a 20 px `raised` chip with a chevron; a click
-    folds the branch), the address (a remote one without its machine), status; then the last
+    name, on the tab's main agent only "started 4" when it started others (a 20 px `raised`
+    chip with a chevron; a click folds them; a sub-agent's few stay plain on its rail), the address (a remote one without its machine), status; then the last
     line it printed when there is one worth reading (an agent's own hints and status lines,
     such as "? for shortcuts", "/clear to save", Claude's "Using … · /model", Codex's
     "gpt-… high · ~\path" or "[default]", are skipped; a line equal to the name is not
@@ -131,7 +134,15 @@ Right of that:
     past a 2 px `input` left border, as tall as they are, so it never breaks; cards 8 px
     apart, lines 4 px. On the rail, by each one's first row, an 8 px dot (`canvas` filled,
     2 px `input` ring) and a 2 px branch to its card, both the card's own and fixed in size.
-    A click on one looks at it (see "Looking at an agent").
+    A click on one looks at it (see "Looking at an agent"). Agents in other tabs belong too:
+    a sub-agent given its own pane, often in a worktree's space, is listed by the tab that
+    started it (counted in "Agents N" and the header's sub-agents), with what it started below
+    it, a tag after its name saying where it is (a 20 px `raised` chip: its space's 14 px badge
+    and name, the space and tab in the tooltip) and, for buttons, Go to it (`arrow-right`). Its
+    own tab starts with "Started by": a 32 px row in a dashed `input` border (`arrow-up-left`,
+    "Started by", the agent's icon, name and status, and the same tag; a click goes to it),
+    its tree on a rail below it, the tab's own agent marked "this tab" (an 18 px `raised`
+    tag), then "N more started by it" when it started others elsewhere (a click goes to it).
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
