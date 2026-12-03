@@ -23,7 +23,7 @@ function toggleSidebar() {
 
 // The New thread dialog (threads-new); `{ add: true }` opens it on Add project.
 export function newThread(extra = {}) {
-  openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: extra });
+  openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: extra });
 }
 
 // A press becomes a drag past 4 px; the others slide aside in 160 ms, as the header's strip does.

@@ -10,7 +10,7 @@ in any folder (also one another space already works in). Every field is optional
 
 ## What you see
 
-A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px `input` edge.
+A 560 px wide dialog, as tall as what it shows (the space and folder lists keep 366 px and scroll), no frame of Herdr's: `popover` fill, 12 px corners, a 1 px `input` edge.
 
 - A 48 px title row: a pen icon, "New tab" (or `folder-plus` "New space"), × on the right.
   New space with more than one machine: a segmented switch before ×, one segment per machine
@@ -64,7 +64,7 @@ A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px 
   `model.js` / `actions.js` (shared with the Threads layout), `icons/` (Lucide, ISC), and three
   Claude settings files: `code-mode.json` (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`),
   `fullscreen.json` (`CLAUDE_CODE_NO_FLICKER=1`), `code-mode-fullscreen.json` (both).
-- `mod.json`: `overlay` (dialog 560 × 470, `frame: "none"`), a palette entry "New tab".
+- `mod.json`: `overlay` (dialog 560 wide with no height, so it fits its content; `frame: "none"`), a palette entry "New tab".
 - `keys.json`: `Ctrl+Shift+T` opens it (`mod.open:threads-new`), in place of Herdr's own New tab.
 - Herdr: `spaces`, `knownAgents`, `run` (`tab.new`, `space.new`), `openOverlay` (the shipped
   `worktree` dialog), `readTextFile` (Claude's settings), `hc` (sub-agents in Threads), shared

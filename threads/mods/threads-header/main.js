@@ -216,7 +216,7 @@ export default class Header extends View {
           .children(shown.map((x, i) => this.tab(t, x, i, shown)))
           .child(div().id("tab-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`New tab in ${th.space.name}`)
-          .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: { space: th.space.id } }))
+          .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: { space: th.space.id } }))
           .child(icon("plus", 15))))
         // The strip takes the free width: the shown tab's state sits on the right, by the toggles.
         .when(th.status === "working", (el) => el.child(h_flex().flex_none().gap(5).items_center().text_size(12).text_color(t.working)

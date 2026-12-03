@@ -16,7 +16,7 @@ export default class Menu extends View {
 
   items(th) {
     const lead = th.lead;
-    const dialog = (p) => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: p });
+    const dialog = (p) => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: p });
     return [
       ["square-pen", "Open", () => openThread(th, run)],
       ["file-text", "Rename", () => run("tab.rename", { id: th.id })],

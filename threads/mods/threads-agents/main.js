@@ -205,7 +205,7 @@ export default class Agents extends View {
         .child(h_flex().id("delegate").flex_1().h(34).gap(8).items_center().justify_center().rounded(8).bg(t.raised).cursor_pointer()
           .text_size(13).font_medium().text_color(lead ? t.foreground : t.dim).hover((s) => s.bg(t.hover))
           .tooltip(lead ? `A new sub-agent of ${lead.address}, shown here` : "A new agent in this tab")
-          .on_click(() => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: { delegate: true } }))
+          .on_click(() => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: { delegate: true } }))
           .child(icon("split", 14)).child("New sub-agent")));
   }
 }

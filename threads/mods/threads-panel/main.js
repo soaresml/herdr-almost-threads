@@ -117,7 +117,7 @@ export default class PanelTabs extends View {
             active === "watch" && watching === a, () => watch(a), () => unwatch(a));
         })))
       .child(this.button(t, "pt-delegate", "split", "New sub-agent of the main agent",
-        () => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, height: 470, props: { delegate: true } })))
+        () => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: { delegate: true } })))
       .child(this.button(t, "pt-close", "x", "Close panel", () => run("layout.hide", { id: "panel" })));
   }
 }

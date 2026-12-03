@@ -180,7 +180,7 @@ Right of that:
   - **Watch**: a 38 px bar (program, name, `t5s · under t5r`, status; open as pane, peek, stop,
     close tab) over the sub-agent's live terminal.
 
-The **New tab** dialog (560×470, Ctrl+Shift+T, the pen button, a tab strip's or space's `+`),
+The **New tab** dialog (560 wide, as tall as its content, the space and folder lists 366 px; Ctrl+Shift+T, the pen button, a tab strip's or space's `+`),
 the **New space** dialog (the `folder-plus` button, a machine header's `+`) and the **New
 sub-agent** dialog (the Agents tab's and the tab menu's New sub-agent): the same dialog, its
 title saying which (no switch: where it was opened already chose).

@@ -25,6 +25,9 @@ import { threads, currentThread, icon, programIcon, badge, watch, iconsFrom, mac
 import { isWindows, peekSoon, peek, inThreads } from "./actions.js";
 import { norm, here, place, listDirs, folderIndex, searchFolders } from "./folders.js";
 
+// The space and folder lists' height: they scroll inside it.
+const LIST_H = 366;
+
 // Its own copy of the icons: it is also shared on its own, for any layout (see RECIPE).
 iconsFrom("threads-new");
 
@@ -246,7 +249,7 @@ export default class NewThread extends View {
         .child(icon("folder-plus", 14)).child(names.length ? `New space on ${machineName(m).replace(/^This/, "this")}…` : "New space…"));
     }
     if (q && !out.length) out.push(div().px(10).py(12).text_size(12.5).text_color(t.dim).child("No space matches."));
-    return v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
+    return v_flex().h(LIST_H).flex_none().px(16).py(12).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(div().id("sp-back").size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Back (Esc)").on_click((_e, cx) => { this.picking = false; this.focusInput(); cx.notify(); })
@@ -463,7 +466,7 @@ export default class NewThread extends View {
       ? (this.typed === false && !rows.length ? "No such folder" : this.lists?.get(this.typedPath(q).dir.toLowerCase()) === null ? "Looking…" : "Tab: into · Shift+Tab: up")
       : q ? (rows.length ? (this.index?.done ? "" : "Still looking…") : this.index?.done ? "No folder matches" : "Looking…")
       : this.near === null || (!this.near.length && this.projectFolders().length) ? "" : rows.length ? "Suggested" : "Type a folder's name, or paste its path";
-    return v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
+    return v_flex().h(LIST_H).flex_none().px(16).py(12).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(div().id("add-back").size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Back (Esc)").on_click((_e, cx) => { this.adding = false; this.focusInput(); cx.notify(); })
@@ -596,7 +599,9 @@ export default class NewThread extends View {
     const agent = (this.agents ?? []).find((a) => a.key === this.agent);
     const term = this.terminal();
     const field = (child) => h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface).child(child);
-    return v_flex().id("new-root").size_full().rounded(12).border_1().border_color(t.input).bg(t.popover).overflow_hidden()
+    // As tall as what it shows (Herdr sizes a dialog with no height to its content): the form
+    // grows and shrinks with its fields; the space and folder lists keep LIST_H and scroll.
+    return v_flex().id("new-root").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).overflow_hidden()
       .on_key_down((e, cx) => {
         if (this.adding && e.key === "tab") {
           // Tab into the highlighted folder (or the first), Shift+Tab up one.
@@ -632,7 +637,7 @@ export default class NewThread extends View {
           .on_click(() => this.close()).child(icon("x", 14))))
       .when(making && this.adding, (el) => el.child(this.picker(t)))
       .when(this.mode === "thread" && this.picking, (el) => el.child(this.spaceList(t)))
-      .when(!(making && this.adding) && !(this.mode === "thread" && this.picking), (el) => el.child(v_flex().flex_1().min_h(0).px(16).py(12).gap(10)
+      .when(!(making && this.adding) && !(this.mode === "thread" && this.picking), (el) => el.child(v_flex().flex_none().px(16).py(12).gap(10)
         .when(this.mode === "thread" && !this.fixedSpace, (el) => {
           const s = spaces().find((x) => x.id === this.space), m = machineOf(s);
           return el.child(this.label(t, "SPACE")).child(this.opener(t, "space-field", "Pick the space", [
