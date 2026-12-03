@@ -54,6 +54,8 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 
 ## Testing
 
+- Preview images: `preview/README.md` (demo data, scripts, and what to put back). Reshoot
+  them only when the owner asks.
 - Fake agents: a PowerShell script that writes `ESC ]7501;state=working:app=claude-code ESC \`
   and an OSC 0 title; sub-agents with `hc run --bg --keep --parent <terminal> --no-notify -- ...`.
 - `herdr-app shot` to look; clean up demo spaces (`space.close` with `"confirmed": true`) and

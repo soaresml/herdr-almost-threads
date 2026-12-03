@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=block" rel="stylesheet">
+<style>
+  /* 1600 x 1000: a product hero. The window is the subject: big, centered, running off the bottom edge
+     so its UI stays as large as possible in a thumbnail. Copy is short and set above it. */
+  * { margin: 0; box-sizing: border-box; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; }
+  body {
+    font-family: Geist, "Segoe UI", sans-serif;
+    color: #f4f4f5;
+    background:
+      radial-gradient(1100px 520px at 50% 640px, rgba(120, 130, 170, 0.16), transparent 70%),
+      radial-gradient(700px 260px at 50% 0px, rgba(255, 255, 255, 0.05), transparent 80%),
+      #09090b;
+    position: relative;
+  }
+  /* Fine noise so the gradient doesn't band. */
+  body::before {
+    content: ""; position: absolute; inset: 0; opacity: .035; pointer-events: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+
+  .copy { position: absolute; top: 38px; left: 0; right: 0; text-align: center; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 10px;
+    height: 34px; padding: 0 14px 0 6px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.045);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+    font-size: 15px; font-weight: 500; letter-spacing: 0.01em; color: #c4c4cc;
+  }
+  .mark {
+    height: 22px; padding: 0 7px; border-radius: 6px; display: grid; place-items: center;
+    font-family: "Geist Mono", monospace; font-size: 12.5px; font-weight: 500; letter-spacing: 0;
+    color: #0b0b0d; background: linear-gradient(180deg, #ffffff, #d4d4d8);
+  }
+  .dot { width: 3px; height: 3px; border-radius: 50%; background: #5b5b63; }
+  h1 {
+    margin-top: 18px;
+    font-size: 76px; line-height: 1; font-weight: 600; letter-spacing: -0.035em;
+  }
+  h1 .soft { color: #8b8b94; font-weight: 500; }
+  .sub {
+    margin-top: 14px; font-size: 20px; line-height: 1.4; font-weight: 400; letter-spacing: -0.005em;
+    color: #a1a1aa;
+  }
+
+  /* The window: 1404 px wide (the 1800 px shot at 0.78), off the bottom edge. */
+  .window {
+    position: absolute; left: 98px; top: 236px; width: 1404px;
+    border-radius: 14px; overflow: hidden;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.10),
+      0 1px 0 0 rgba(255, 255, 255, 0.10) inset,
+      0 40px 80px -20px rgba(0, 0, 0, 0.75),
+      0 18px 40px -12px rgba(0, 0, 0, 0.6);
+  }
+  .window img { display: block; width: 100%; }
+  /* A light line where the glass edge catches the top glow. */
+  .window::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  }
+  /* Fade the bottom into the page, so the cut reads as intended. */
+  .fade {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 44px;
+    background: linear-gradient(180deg, rgba(9, 9, 11, 0), #09090b 92%);
+  }
+  /* Split: copy on the left, the product on the right (for a dialog, taller than wide). */
+  body.split .copy { top: 0; bottom: 0; left: 80px; right: auto; width: 560px; text-align: left;
+    display: flex; flex-direction: column; justify-content: center; }
+  body.split .eyebrow { align-self: flex-start; }
+  body.split h1 { font-size: 80px; line-height: 1.02; margin-top: 22px; }
+  body.split h1 .soft { display: block; }
+  body.split .sub { margin-top: 20px; font-size: 25px; line-height: 1.35; max-width: 520px; color: #b4b4bc; }
+  body.split .points { list-style: none; padding: 0; margin: 34px 0 0; display: grid; gap: 16px; }
+  body.split .points li { display: flex; gap: 12px; align-items: baseline; font-size: 20px; line-height: 1.4;
+    color: #d4d4d8; letter-spacing: -0.003em; }
+  body.split .points li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%;
+    background: #71717a; transform: translateY(-3px); }
+  body.split .points b { font-weight: 600; color: #fafafa; }
+  body.split .window { box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 50px 100px -24px rgba(0,0,0,.8), 0 20px 44px -14px rgba(0,0,0,.6); }
+  .points { display: none; }
+  body.split .points { display: grid; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="eyebrow"><span class="mark">T3</span>T3 Code style<span class="dot"></span><span id="kind">A layout for Herdr App</span></div>
+    <h1><span id="t1">Herdr</span> <span class="soft" id="t2">Threads</span></h1>
+    <p class="sub" id="sub">Every tab a thread. Every agent a real terminal.</p>
+    <ul class="points" id="points"></ul>
+  </div>
+  <div class="window"><img id="img" src="shot.png"></div>
+  <div class="fade"></div>
+<script>
+  // ?img=&w=&top=&kind=&t1=&t2=&sub= : one template for every preview.
+  const q = new URLSearchParams(location.search), win = document.querySelector(".window");
+  if (q.get("img")) document.getElementById("img").src = q.get("img");
+  if (q.get("w")) { win.style.width = q.get("w") + "px"; win.style.left = (1600 - +q.get("w")) / 2 + "px"; }
+  if (q.get("top")) win.style.top = q.get("top") + "px";
+  if (q.get("r")) win.style.borderRadius = q.get("r") + "px";
+  if (q.get("fade") === "0") document.querySelector(".fade").style.display = "none";
+  if (q.get("layout") === "split") {
+    document.body.classList.add("split");
+    const w = +(q.get("w") || 908), h = +(q.get("h") || 762);
+    win.style.left = (1600 - 72 - w) + "px"; win.style.top = Math.round((1000 - h) / 2) + "px";
+    // Glow behind the product, not the middle.
+    document.body.style.background = "radial-gradient(760px 620px at " + (1600 - 72 - w / 2) + "px 520px, rgba(120,130,170,.17), transparent 70%), #09090b";
+  }
+  // points: items split by "|", **bold** at the start of an item.
+  for (const p of (q.get("points") || "").split("|").filter(Boolean)) {
+    const li = document.createElement("li"), m = /^\*\*(.+?)\*\*\s*(.*)$/.exec(p);
+    if (m) { const s = document.createElement("span"), bb = document.createElement("b"); bb.textContent = m[1]; s.append(bb, " " + m[2]); li.append(s); }
+    else li.textContent = p;
+    document.getElementById("points").append(li);
+  }
+  for (const k of ["kind", "t1", "t2", "sub"]) if (q.get(k)) document.getElementById(k).textContent = q.get(k);
+</script>
+</body>
+</html>
