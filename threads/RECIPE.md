@@ -29,8 +29,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Brand row**, 52 px: sidebar toggle, "Herdr" bold and "Threads" muted. Drags the window.
 - **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent
   names; Enter opens the first match), then three 28 px icon buttons: group by space
-  (`list-filter`, accent while on), new space (`folder-plus`: the New tab dialog on Add
-  space), new tab (`square-pen`).
+  (`list-filter`, accent while on), new space (`folder-plus`: the New space dialog), new tab
+  (`square-pen`).
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,
@@ -58,11 +58,20 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   a second passes), with no slide that once; leaving the list puts it back. Every offset comes
   from the drag or the drop alone, so none can outlive them. Not while searching (the list is
   partial).
+- **Machines**: once another machine has spaces or is connected (`machines()`), the list is a
+  block per machine, this computer first, then the others by name, never mixed: a 30 px header
+  (`monitor` for this computer, `server` with a 7 px dot, `ansi2` when connected, `dim`
+  otherwise; the name semibold in `muted`; "Connecting…" or "Offline" when not ready; the tab
+  count while folded; `+` New space on that machine; a chevron; a click folds it, remembered),
+  then that machine's own sections and list as above (by recency or by space). A 1 px `border`
+  line separates the blocks. A machine with no tabs shows "New space there". While searching,
+  only machines with a match show. Folded to the rail, each machine's badges run under a small
+  `monitor` / `server` mark.
 - **Footer**, 44 px: Settings and Add machine. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
 
 Right of that:
 - **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the
-  space to rename it), then the space's tabs as Herdr's bar (28 px pills, 7 px corners: program
+  space to rename it; a space on another machine has `server` and its name first, `devbox /`), then the space's tabs as Herdr's bar (28 px pills, 7 px corners: program
   icon, title up to 200 px; the shown one `raised` with a `border`, medium weight and × to
   close, a pinned one a pin instead of ×; the others `muted`, a spinner or a 6 px `blocked` / `done` dot for their state). Click
   shows a tab, double-click renames it, dragging moves it (it follows the pointer, the tabs it
@@ -165,22 +174,37 @@ Right of that:
     close tab) over the sub-agent's live terminal.
 
 The **New tab** dialog (560×470, Ctrl+Shift+T, the pen button, a tab strip's or space's `+`),
-or the **New sub-agent** dialog (the Agents tab's and the tab menu's New sub-agent): the same
-dialog, its title saying which (no switch: where it was opened already chose). Opened from a
-space (its `+`, its menu) the title says "New tab in" with the space's badge and name, and there
-are no space chips. Otherwise: space chips, then Add space (`folder-plus`, dimmer): it turns the dialog into a folder
+the **New space** dialog (the `folder-plus` button, a machine header's `+`) and the **New
+sub-agent** dialog (the Agents tab's and the tab menu's New sub-agent): the same dialog, its
+title saying which (no switch: where it was opened already chose).
+
+New tab only starts tabs in spaces that exist. Opened from a space (its `+`, its menu) the
+title says "New tab in" with the space's badge and name. Otherwise a 34 px SPACE field shows
+the chosen space (badge, name, where it works, and with several machines its machine with
+`monitor` / `server`); a click turns the dialog into the space list: "Search spaces" over 34 px
+rows (badge, name, folder, `2 tabs`), under a 26 px header per machine when there are several,
+each machine's group ending in "New space on <machine>…", which turns the dialog into New space
+there, keeping what was filled in. Esc or ‹ goes back. The agents offered are the chosen
+space's machine's. A tab starts in its space's folder.
+
+New space always makes a new space, also in a folder another space already works in (two spaces
+may share a folder). It is on one machine: the one it was opened for, else the shown space's;
+with several machines, a segmented switch in the title row (`monitor` This computer, `server`
+and each machine's name) changes it, and the folder and agents follow. It opens on the folder
 picker — a search field ("Search folders, or paste a path") over 34 px rows (folder icon, name,
-`~\Code\app`); with nothing typed, "Suggested": the folders beside your spaces (never beside
-or above home, so not `C:\Users\*`), then those in the usual code folders under home (`~\Code`,
-`~\Desktop\Code`, `~\source\repos`...); typed words search a
-background index of folders under home and near the spaces (Up/Down, Enter; Esc or ‹ goes
-back); a typed or pasted path (`C:\`, `C:\Users\as`, `~/`, `/`) browses folders as huntaway's New
-space does: its folder's subfolders, narrowed by the name being typed ("Use this folder" first
-when the path is one); Tab goes into the highlighted one (or the first), Shift+Tab up a folder,
-and each row's › looks inside. The chosen folder becomes a chip
-marked `new` (an existing space's folder picks that space instead), and Start makes the
-space (`space.new` with the folder, the agent and the first message); worktree is off for it.
-A tab in an existing space starts in that space's folder. Under RUN, Terminal (`terminal`)
+a `raised` "1 space" tag when spaces already work there, `~\Code\app`); with nothing typed,
+"Suggested": the folders your spaces on that machine work in, the folders beside them (never
+beside or above home, so not `C:\Users\*`), then those in the usual code folders under home
+(`~\Code`, `~\Desktop\Code`, `~\source\repos`...); typed words search a background index of
+folders under home and near the spaces (Up/Down, Enter; Esc or ‹ goes back); a typed or pasted
+path (`C:\`, `C:\Users\as`, `~/`, `/`) browses folders as huntaway's New space does: its folder's
+subfolders, narrowed by the name being typed ("Use this folder" first when the path is one);
+Tab goes into the highlighted one (or the first), Shift+Tab up a folder, and each row's › looks
+inside. On another machine all of this is asked of that machine (its home and whether it runs
+Windows first: "Connecting to devbox…", "Can't reach devbox"); no folder of another machine is
+offered. The chosen folder shows in a FOLDER field (a click picks again). Start makes the space
+(`space.new` with the machine, the folder, the agent and the first message); more agents
+(Shift+click) start as tabs in it once Herdr lists it. No worktree switch here. Under RUN, Terminal (`terminal`)
 comes first and is the default (a Herdr tab is a terminal before it is an agent; the last choice
 is remembered after that), a divider, then agent chips from `knownAgents()` (Shift+click
 several: one tab each, same first message). While they are looked up, grey placeholder chips
@@ -195,7 +219,7 @@ branch field; neither switch shows while picking a folder) or, for a sub-agent, 
 keeps you where you are).
 
 **Go to** (600×460, Ctrl+Shift+G, or "Go to tab, agent or file" in the palette): a 50 px
-field, then 44 px rows: every tab (badge, title, space · branch, status), every live agent and
+field, then 44 px rows: every tab (badge, title, its machine when another · space · branch, status), every live agent and
 terminal (program icon, name, address · tab · folder), and the files mentioned or opened
 (name:line, folder); a kind label on the right. Empty field: other tabs by newest change, then
 agents, then files. Typing ranks by substring, then by letters in order. Up/Down, Enter, Esc.

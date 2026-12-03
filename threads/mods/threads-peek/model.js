@@ -3,7 +3,21 @@
 // sub-agents that agent started with `hc run` (pane-less, found through `terminals()`' parent),
 // its branch and where it runs. Read fresh on every render: Herdr's data is live.
 import { svg, image, div } from "gpui-kit";
-import { spaces, panes, agents, terminals, shared, home } from "herdr";
+import { spaces, panes, agents, terminals, shared, home, machines } from "herdr";
+
+// Machines. Every space lives on one: this computer (null) or another from `hc machine ls`.
+// Lists keep them apart, as Herdr's own sidebar does: never one machine's spaces among another's.
+/** The machine a space is on: its name, null for this computer. */
+export const machineOf = (space) => space?.machine ?? null;
+/** The machines to show apart, this computer first, then the others by name; [] while there is
+ *  only this one (no other machine has spaces or a layout on this connection). */
+export function machineList(list = spaces()) {
+  const others = [...new Set([...list.map(machineOf), ...machines().map((m) => m.name)].filter(Boolean))].sort();
+  return others.length ? [null, ...others] : [];
+}
+export const machineName = (m) => m ?? "This computer";
+/** "ready", "loading" or "unavailable" (asleep, offline, needs a login). */
+export const machineState = (m) => (m ? machines().find((k) => k.name === m)?.layout ?? "ready" : "ready");
 
 // Icons: threads-sidebar's icons/ folder. A mod also shared on its own (threads-files,
 // threads-new) carries a copy and reads its own (iconsFrom), so it works without the layout.

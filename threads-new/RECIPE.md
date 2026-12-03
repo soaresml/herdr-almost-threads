@@ -1,9 +1,10 @@
 # Threads New Tab
 
-A New tab dialog for any Herdr layout, from the Threads layout. Pick a space (or a folder for a
-new one), then a plain Terminal or an agent: Claude Code, Codex, any agent Herdr knows. Give it a
+A New tab and New space dialog for any Herdr layout, from the Threads layout. New tab: pick a
+space, then a plain Terminal or an agent: Claude Code, Codex, any agent Herdr knows. Give it a
 first message, flags, Claude's Code Mode or a new Git worktree; Shift+click several agents to
-start the same message in one tab each. Every field is optional.
+start the same message in one tab each. New space: always a new space, on the machine you pick,
+in any folder (also one another space already works in). Every field is optional.
 
 ![Threads New Tab](preview.png)
 
@@ -11,13 +12,19 @@ start the same message in one tab each. Every field is optional.
 
 A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px `input` edge.
 
-- A 48 px title row: a pen icon, "New tab", × on the right.
-- **SPACE**: one chip per space (its colored two-letter badge and name), the shown one selected
-  (`accent` edge, `accent` at 11%), then Add space (`folder-plus`, dimmer). Add space turns the
-  dialog into a folder picker: "Search folders, or paste a path" over 34 px rows (folder icon,
-  name, `~\Code\app`). With nothing typed, "Suggested": the folders beside your spaces, then
-  those in the usual code folders under home (`~\Code`, `~\Desktop\Code`, `~\source\repos`...).
-  The chosen folder comes back as a chip marked `new`.
+- A 48 px title row: a pen icon, "New tab" (or `folder-plus` "New space"), × on the right.
+  New space with more than one machine: a segmented switch before ×, one segment per machine
+  (`monitor` This computer, `server` and the machine's name).
+- **SPACE** (New tab): a 34 px field with the chosen space (badge, name, where it works, its
+  machine when there are several). A click turns the dialog into the space list: "Search
+  spaces" over 34 px rows (badge, name, folder, `2 tabs`), under a header per machine when there
+  are several; each machine's group ends in "New space on <machine>…", which turns the dialog
+  into New space there.
+- **FOLDER** (New space): a 34 px field with the chosen folder; it opens on the folder picker:
+  "Search folders, or paste a path" over 34 px rows (folder icon, name, a "1 space" tag where
+  spaces already work, `~\Code\app`). With nothing typed, "Suggested": the folders your spaces
+  work in, the folders beside them, then those in the usual code folders under home (`~\Code`,
+  `~\Desktop\Code`, `~\source\repos`...). All of it is the chosen machine's.
 - **RUN**: Terminal first, a divider, then a chip per installed agent (its icon and name); a dim
   "Shift+click: several at once". While agents are looked up, grey chips breathe where they will
   be (as many and as wide as last time).
@@ -31,7 +38,10 @@ A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px 
 
 - Start (Ctrl+Enter) makes the tab in the chosen space, at the space's folder, with the agent and
   its first message, and shows it; Shift+Ctrl+Enter starts it and keeps you where you are.
-- A `new` folder chip makes a new space there (`space.new`) with the tab; worktree is off then.
+- New space makes a new space (`space.new` with the machine and folder), never picks an existing
+  one: two spaces may share a folder. More agents start as tabs in it once Herdr lists it. No
+  worktree there.
+- New tab never makes a space; the agents offered are those of the chosen space's machine.
 - New worktree hands the branch, folder and agent to Herdr's own worktree dialog (mod `worktree`),
   which makes the checkout and a space there running the agent.
 - Shift+click on more agents: one tab each, the same first message ("3 tabs, same message").
@@ -40,7 +50,8 @@ A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px 
   path (`C:\`, `~/`, `/`) browses its subfolders, narrowed by the name being typed ("Use this
   folder" first). Up/Down, Enter; Tab goes into the highlighted folder, Shift+Tab up a folder,
   each row's › looks inside; Esc or ‹ goes back.
-- On an ssh machine's space, agents and folders are that machine's.
+- On an ssh machine's space, agents and folders are that machine's; no other machine's folder is
+  offered, even when its paths look alike.
 - Claude Code started here stays fullscreen even when its tab is closed in its first 10 seconds:
   when `~/.claude/settings.json` says `"tui": "fullscreen"`, it starts with
   `CLAUDE_CODE_NO_FLICKER=1` (see Watch out).
@@ -81,4 +92,5 @@ A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px 
 - Terminal + Start opens a shell tab in the chosen space.
 - Claude Code with a first message starts working on it in a new tab; with Shift+click on Codex
   too, two tabs start with the same message.
-- Add space, typing `~/`, lists your home's folders; picking one and Start makes a new space.
+- New space, typing `~/`, lists your home's folders; picking one and Start makes a new space,
+  also when a space already works in that folder.

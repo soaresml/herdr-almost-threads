@@ -7,7 +7,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay } from "herdr";
-import { threads, currentThread, icon, programIcon, badge, elapsed, find, ICON } from "./model.js";
+import { threads, currentThread, icon, programIcon, badge, elapsed, find, ICON, machineOf } from "./model.js";
 import { togglePanel, panelShows, toggleFiles, guardFiles, flushPeek } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
@@ -198,6 +198,11 @@ export default class Header extends View {
     return h_flex().size_full().pl(sidebarHidden && w?.platform === "macos" ? 84 : 18).pr(10).gap(10).items_center().bg(t.canvas)
       .when(Boolean(sidebarHidden), (el) => el.child(this.toggle(t, "show-sidebar", "panel-left", "Show sidebar", false, () => run("layout.show", { id: "sidebar" }))))
       .when(Boolean(th), (el) => el
+        // A space on another machine: that machine first, as Herdr's sidebar heads its spaces.
+        .when(Boolean(machineOf(th.space)), (el) => el
+          .child(h_flex().flex_none().gap(6).items_center().text_size(13).text_color(t.dim).tooltip(`On ${machineOf(th.space)}`)
+            .child(icon("server", 13)).child(div().max_w(140).truncate().child(machineOf(th.space))))
+          .child(div().flex_none().text_size(14).text_color(t.dim).child("/")))
         .child(h_flex().flex_none().gap(8).items_center()
           .child(badge(th.space, 16))
           .child(div().id("crumb-space").max_w(220).truncate().text_size(14).text_color(t.muted).cursor_pointer()

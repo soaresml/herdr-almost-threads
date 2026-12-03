@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, terminals, shared } from "herdr";
-import { threads, icon, programIcon, badge, ICON, openThread, folderLabel } from "./model.js";
+import { threads, icon, programIcon, badge, ICON, openThread, folderLabel, machineOf } from "./model.js";
 import { jumpTo, openFile } from "./actions.js";
 import { run } from "herdr";
 
@@ -46,7 +46,7 @@ export default class GoTo extends View {
     const ths = threads();
     const term = new Map(terminals().map((k) => [k.address, k]));
     for (const th of ths) {
-      out.push({ kind: "thread", key: "t:" + th.id, th, text: `${th.title} ${th.space.name} ${th.branch ?? ""}`, rank: th.active ? -1 : 3 });
+      out.push({ kind: "thread", key: "t:" + th.id, th, text: `${th.title} ${th.space.name} ${th.branch ?? ""} ${machineOf(th.space) ?? ""}`, rank: th.active ? -1 : 3 });
     }
     const where = new Map();
     for (const th of ths) for (const a of th.agents) where.set(a.address, th);
@@ -86,7 +86,8 @@ export default class GoTo extends View {
       const th = x.th;
       pic = badge(th.space, 16);
       title = th.title;
-      sub = `${th.space.name}${th.branch ? " · " + th.branch : ""}`;
+      // Another machine's tab says where: the same space name can be on two machines.
+      sub = `${machineOf(th.space) ? machineOf(th.space) + " · " : ""}${th.space.name}${th.branch ? " · " + th.branch : ""}`;
       right = th.status === "working" ? svg(ICON("spinner")).size(11).text_color(t.working).spin(900)
         : th.status === "blocked" ? div().text_size(11).font_semibold().text_color(t.blocked).child("Approval")
         : th.status === "done" ? div().text_size(11).text_color(t.done).child("Done") : null;

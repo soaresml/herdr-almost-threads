@@ -4,11 +4,13 @@
 // Settled folded at the bottom. Grouped by space instead: each space a header with its tabs
 // nested under it on a guide line, in Herdr's order; drag a space or a tab to reorder it.
 // A card with a main agent offers New sub-agent on hover, and its sub-agent count opens them.
+// With another machine in use, each machine is a block of its own (this computer first): a header
+// (its icon, name, state, + for a new space there, fold) over its own list, never mixed.
 // props.part === "brand": the top row (window drag, sidebar toggle).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
-import { threads, icon, programIcon, badge, ago, elapsed, openThread, find, ICON } from "./model.js";
+import { threads, icon, programIcon, badge, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
 import { showPanel, panelShows, togglePanel } from "./actions.js";
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -42,9 +44,11 @@ export default class Sidebar extends View {
     this.search.on("submit", (_e, cx) => { const first = this.visible?.[0]; if (first) openThread(first, run); this.search.blur(); });
     this.open = JSON.parse(localStorage.getItem("open") ?? '{"settled":false,"working":true}');
     this.collapsedSpaces = new Set(JSON.parse(localStorage.getItem("collapsedSpaces") ?? "[]"));
+    this.foldedMachines = new Set(JSON.parse(localStorage.getItem("foldedMachines") ?? "[]")); // "" is this computer
     // Hovered row (its New sub-agent button); a press or drag { kind: "space" | "tab", ids, id,
     // from, to, y0, dy, h, moved }; the order a drop asked for until Herdr shows it; item heights.
     this.hovered = null;
+    this.scope = ""; // section ids' suffix: one list per machine when there are several
     this.drag = null;
     this.landed = null;
     this.heights = {};
@@ -68,6 +72,7 @@ export default class Sidebar extends View {
   save() {
     localStorage.setItem("open", JSON.stringify(this.open));
     localStorage.setItem("collapsedSpaces", JSON.stringify([...this.collapsedSpaces]));
+    localStorage.setItem("foldedMachines", JSON.stringify([...this.foldedMachines]));
   }
 
   iconButton(t, id, name, tip, action) {
@@ -171,7 +176,7 @@ export default class Sidebar extends View {
   }
 
   section(t, key, label, count, open, extra) {
-    return h_flex().id(`sec-${key}`).flex_none().h(28).mt(6).px(10).gap(6).items_center().rounded(6).cursor_pointer()
+    return h_flex().id(`sec-${key}${this.scope}`).flex_none().h(28).mt(6).px(10).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12.5).font_medium().text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => { this.open[key] = !open; this.save(); cx.notify(); })
       .child(div().flex_1().child(label))
@@ -186,7 +191,10 @@ export default class Sidebar extends View {
     return list.filter((th) => [th.title, th.space.name, th.branch, th.program?.name, ...th.subs.map((k) => k.name)].some((s) => s && s.toLowerCase().includes(q)));
   }
 
-  rows(t, all) {
+  /** The list of `all` (one machine's tabs when there are several: `m` names it). Adds what it
+   *  shows, in order, to this.visible (the keys' next / prev). */
+  rows(t, all, m) {
+    this.scope = m === undefined ? "" : `-${m ?? "local"}`;
     const list = this.filter(all);
     const grouped = shared("threads.grouped") === true;
     const by = (a, b) => (b.changed_at ?? 0) - (a.changed_at ?? 0);
@@ -197,7 +205,7 @@ export default class Sidebar extends View {
     const working = grouped ? [] : rest.filter((th) => th.status === "working").sort((a, b) => (a.working_since ?? 0) - (b.working_since ?? 0));
     const active = grouped ? rest : rest.filter((th) => th.status !== "working").sort(urgentFirst);
     const out = [];
-    this.visible = [...pinned, ...active, ...(this.open.working ? working : []), ...(this.open.settled ? settled : [])];
+    this.visible.push(...pinned, ...active, ...(this.open.working ? working : []), ...(this.open.settled ? settled : []));
     if (pinned.length) {
       out.push(this.section(t, "pinned", "Pinned", pinned.length, this.open.pinned !== false));
       if (this.open.pinned !== false) out.push(...pinned.map((th) => this.card(t, th, false)));
@@ -224,12 +232,57 @@ export default class Sidebar extends View {
       out.push(this.section(t, "working", "Working", working.length, this.open.working));
       if (this.open.working) out.push(...working.map((th) => this.card(t, th, false)));
     }
-    if (settled.length || !list.length) {
+    if (settled.length || (!list.length && m === undefined)) {
       if (!list.length) out.push(div().px(12).py(16).text_size(13).text_color(t.dim).child(this.query ? "No tabs match." : "No tabs yet."));
       out.push(this.section(t, "settled", "Settled", settled.length, this.open.settled));
       if (this.open.settled) out.push(...settled.map((th) => this.card(t, th, false)));
     }
     return out;
+  }
+
+  /** One block per machine, this computer first: its header, then its own list (or, with no tabs
+   *  there, New space there). While searching, only machines with a match show. */
+  byMachine(t, all, names) {
+    const out = [];
+    let hits = 0;
+    for (const m of names) {
+      const mine = all.filter((th) => machineOf(th.space) === m);
+      const found = this.filter(mine).length;
+      if (this.query.trim() && !found) continue;
+      hits += found;
+      const folded = this.foldedMachines.has(m ?? "");
+      if (out.length) out.push(div().flex_none().h(1).mx(10).mt(8).mb(2).bg(t.border));
+      out.push(this.machineHead(t, m, mine.length, folded));
+      if (folded) continue;
+      if (mine.length) out.push(...this.rows(t, mine, m));
+      else out.push(h_flex().id(`mach-new-${m ?? "local"}`).flex_none().h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+        .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => newThread({ add: true, machine: m ?? "" }))
+        .child(icon("plus", 13)).child("New space there"));
+    }
+    if (this.query.trim() && !hits) out.push(div().px(12).py(16).text_size(13).text_color(t.dim).child("No tabs match."));
+    return out;
+  }
+
+  /** A machine's header: monitor (this computer) or server with a dot for its connection, the
+   *  name, its state when not ready, how many tabs while folded, + New space on it, the fold. */
+  machineHead(t, m, count, folded) {
+    const state = machineState(m), key = m ?? "";
+    return h_flex().id(`mach-${m ?? "local"}`).flex_none().h(30).mt(4).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+      .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(m ? `${m} · ${state === "ready" ? "connected" : state === "loading" ? "connecting" : "not reachable"}` : "This computer")
+      .on_click((_e, cx) => { folded ? this.foldedMachines.delete(key) : this.foldedMachines.add(key); this.save(); cx.notify(); })
+      .child(div().relative().flex_none().child(icon(m ? "server" : "monitor", 14))
+        .when(Boolean(m), (el) => el.child(div().absolute().right(-3).bottom(-2).size(7).rounded(4).border_1().border_color(t.chrome)
+          .bg(state === "ready" ? t.ansi2 ?? t.done : t.dim))))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(machineName(m)))
+      .when(state !== "ready", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(state === "loading" ? "Connecting…" : "Offline")))
+      .when(folded, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(String(count))))
+      .child(div().id(`mach-add-${m ?? "local"}`).size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
+        .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(`New space on ${machineName(m).replace(/^This/, "this")}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); newThread({ add: true, machine: m ?? "" }); })
+        .child(icon("plus", 13)))
+      .child(icon(folded ? "chevron-right" : "chevron-down", 13, t.dim));
   }
 
   /** A space in the grouped list: a header (chevron, badge, name, how many tabs, + on hover), its
@@ -342,10 +395,22 @@ export default class Sidebar extends View {
   }
 
   rail(t, all) {
-    // Folded: one badge per thread that needs a look, then the rest.
+    // Folded: a badge per tab, in Herdr's order (this computer's spaces, then each machine's),
+    // each other machine's run under a small server mark.
+    const names = machineList(), several = names.length > 0;
+    const rank = (th) => (several ? names.indexOf(machineOf(th.space)) : 0);
+    const marks = [];
+    let last;
+    for (const th of all.filter((x) => !x.settled).sort((a, b) => rank(a) - rank(b))) {
+      const m = machineOf(th.space);
+      if (several && m !== last) marks.push({ sep: div().id(`rail-m-${m ?? "local"}`).mt(4).h(16).flex().items_center().text_color(t.dim)
+        .tooltip(machineName(m)).child(icon(m ? "server" : "monitor", 12)) });
+      last = m;
+      marks.push(th);
+    }
     return v_flex().size_full().bg(t.chrome).items_center().gap(4).pt(4)
       .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread()))
-      .children(all.filter((th) => !th.settled).map((th) => div().id(`rail-${th.id}`).relative().size(34).flex().items_center().justify_center().rounded(8)
+      .children(marks.map((th) => th.sep ?? div().id(`rail-${th.id}`).relative().size(34).flex().items_center().justify_center().rounded(8)
         .when(th.active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(`${th.space.name} · ${th.title}`)
         .on_click(() => openThread(th, run))
         .child(badge(th.space, 18))
@@ -364,7 +429,9 @@ export default class Sidebar extends View {
     const all = threads();
     if (narrow()) return this.rail(t, all);
     const grouped = shared("threads.grouped") === true;
-    const body = this.rows(t, all);
+    const names = machineList();
+    this.visible = [];
+    const body = names.length ? this.byMachine(t, all, names) : this.rows(t, all);
     // agent.next / agent.prev walk the threads as listed.
     setAgentOrder(this.visible.flatMap((th) => th.agents.map((a) => a.address)));
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)

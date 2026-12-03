@@ -23,7 +23,8 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   its state (`Approval`, `Done`, `Working 4m`, or how long ago). Group by space (one line per tab,
   as T3 Code groups threads by project) or list tabs on their own (two lines: space and branch
   under the title). Pinned, Working and Settled sections, search, a folded rail. Drag spaces
-  and tabs to reorder them; they slide into place.
+  and tabs to reorder them; they slide into place. With more than one machine, each machine
+  gets its own block (this computer first), never mixed.
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state, its sub-agents chip and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
@@ -33,8 +34,9 @@ Made for Windows. macOS and Linux should mostly work but are untested.
 - **Peek.** Click a sub-agent and its terminal opens over the window, ready to type into. Its bar
   moves it into the side panel or closes it.
 - **New tab / New sub-agent** (`Ctrl+Shift+T`). A plain Terminal, or an agent (Shift+click
-  several: one tab each) with a first message, flags, Claude's Code Mode, or a new worktree. Pick
-  a folder to start a new space there. New sub-agent starts one under the tab's main agent
+  several: one tab each) with a first message, flags, Claude's Code Mode, or a new worktree.
+  **New space** always makes a new space, on the machine you choose, even in a folder another
+  space already uses. New sub-agent starts one under the tab's main agent
   (`hc run --parent`). Every field is optional.
 - **Clickable agent output.** Ctrl+click a file path in a terminal and it opens beside the
   terminals at its line. The **Mentions** tab lists everything the tab's agents printed that
@@ -96,7 +98,9 @@ The New tab dialog of the layout, for whatever layout you use.
 
 - **Terminal first, then any agent Herdr knows.** Shift+click several agents to start one tab
   each with the same first message.
-- **Space or new folder.** Pick a space, or search and browse folders to start a new space there.
+- **New tab or New space.** New tab picks a space (grouped by machine when you use several).
+  New space always makes a new one, on the machine you choose, in any folder, also one another
+  space already works in.
 - **Extras.** Extra arguments, Claude's Code Mode, a new Git worktree (through Herdr's own worktree
   dialog). The last choices are remembered.
 - **Claude stays fullscreen**, the same fix as the layout (see [Good to know](#good-to-know)).
