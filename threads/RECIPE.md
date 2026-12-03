@@ -51,10 +51,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   color while any work; a click opens them in the Agents tab), and its status, which only shows
   when there is one (`Approval` with a shield in `blocked`, `Done` with a check in `done`,
   `Working 4m` with a spinner in `working`), else how long ago it last changed (`12m`, `3h`,
-  `dim`). A tab started from another tab (its agent a sub-agent there) shows `arrow-up-left`
-  and the badge of that tab's space before them (who started it in the tooltip), and while
-  that tab is the shown one, its row is lit (`hover` fill, a 2 px `input` bar on its left), so
-  a team spread over spaces reads as one. On hover the time gives way to a `split` button (22 px, `raised` fill, 1 px `border`,
+  `dim`). On hover the time gives way to a `split` button (22 px, `raised` fill, 1 px `border`,
   `foreground` glyph; `accent` on hover), New sub-agent under the tab's main agent (a tab with
   one): the list's own way to start one. Listed by recency, where tabs of every space mix, a
   second line, 22 px in under the title, names the space: its two-letter badge (14 px;
@@ -132,17 +129,9 @@ Right of that:
     each (12.5 px name, status, the buttons; the last line is in the tooltip). What one
     started hangs on a rail: their own column, 17 px in (under the parent's icon) and 12 px
     past a 2 px `input` left border, as tall as they are, so it never breaks; cards 8 px
-    apart, lines 4 px. On the rail, by each one's first row, an 8 px dot (`canvas` filled,
-    2 px `input` ring) and a 2 px branch to its card, both the card's own and fixed in size.
-    A click on one looks at it (see "Looking at an agent"). Agents in other tabs belong too:
-    a sub-agent given its own pane, often in a worktree's space, is listed by the tab that
-    started it (counted in "Agents N" and the header's sub-agents), with what it started below
-    it, a tag after its name saying where it is (a 20 px `raised` chip: its space's 14 px badge
-    and name, the space and tab in the tooltip) and, for buttons, Go to it (`arrow-right`). Its
-    own tab starts with "Started by": a 32 px row in a dashed `input` border (`arrow-up-left`,
-    "Started by", the agent's icon, name and status, and the same tag; a click goes to it),
-    its tree on a rail below it, the tab's own agent marked "this tab" (an 18 px `raised`
-    tag), then "N more started by it" when it started others elsewhere (a click goes to it).
+    apart, lines 4 px. On the rail, by each one's first row, a 12 px ring (2 px `input`, hollow:
+    `canvas` inside, so the rail stops at it), centred on the rail, and a 2 px branch to its card, both the card's own and fixed in size.
+    A click on one looks at it (see "Looking at an agent").
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,

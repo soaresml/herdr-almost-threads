@@ -5,7 +5,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc } from "herdr";
-import { threads, currentThread, subAgents, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
+import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
 import { openAsPane } from "./actions.js";
 
 const BASE = [
@@ -101,7 +101,7 @@ export default class PanelTabs extends View {
     // Watched terminals that ended drop out.
     const open = (shared("threads.watch") ?? []).filter((a) => term.has(a));
     const watching = shared("threads.watching");
-    const subs = subAgents(th);
+    const subs = th?.subs.filter((k) => k.agent) ?? [];
     return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
       .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()
         // Only the shown tab keeps its label; the others are icons (Agents keeps its count).

@@ -7,7 +7,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay } from "herdr";
-import { threads, currentThread, subAgents, icon, programIcon, badge, elapsed, find, ICON, machineOf } from "./model.js";
+import { threads, currentThread, icon, programIcon, badge, elapsed, find, ICON, machineOf } from "./model.js";
 import { togglePanel, panelShows, toggleFiles, guardFiles, flushPeek } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
@@ -182,7 +182,7 @@ export default class Header extends View {
     const sidebarHidden = find(layout(), "sidebar")?.hidden;
     const title = th ? `${th.title} · ${th.space.name}` : null;
     if (title !== this.title) { this.title = title; setWindowTitle(title); }
-    const subs = subAgents(th);
+    const subs = th?.subs.filter((k) => k.agent) ?? [];
     const working = subs.filter((k) => k.status === "working").length;
     // The space's tabs, in Herdr's order; settled ones stay in the sidebar unless shown.
     const shown = th ? all.filter((x) => x.space.id === th.space.id && (!x.settled || x.active)) : [];
