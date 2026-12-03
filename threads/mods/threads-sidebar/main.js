@@ -11,6 +11,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
+import { VERSION, checkIfDue, available } from "./version.js";
 import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
 import { showPanel, panelShows, togglePanel } from "./actions.js";
 
@@ -58,6 +59,9 @@ export default class Sidebar extends View {
     this.heights = {};
     // Durations in the list ("Working 4m", "12m") move on: redraw once a minute, only while shown.
     cx.timer.every(30000, (cx) => { if (window()?.visible !== false) cx.notify(); });
+    // Is there a newer Threads? Now and then hourly; checkIfDue asks GitHub at most every 6 hours.
+    checkIfDue();
+    cx.timer.every(3600000, () => { checkIfDue(); });
     if (checking()) return;
     // Keys (keys.json "layout:threads"): threads-sidebar.next / prev / search.
     cx.spawn(async (cx) => {
@@ -448,7 +452,28 @@ export default class Sidebar extends View {
       .when(names.length > 0, (el) => el.child(h_flex().px(10).pt(8).child(this.machineTabs(t, names, all))))
       .child(h_flex().h(44).px(10).gap(2).items_center()
         .child(this.iconButton(t, "f-settings", "settings", "Settings", () => run("app.settings")))
-        .child(this.iconButton(t, "f-machine", "server", "Add machine", () => run("mod.open", { name: "machine-add" }))));
+        .child(this.iconButton(t, "f-machine", "server", "Add machine", () => run("mod.open", { name: "machine-add" })))
+        .child(div().flex_1())
+        .child(this.versionButton(t)));
+  }
+
+  /** The footer's right end: "Threads 0.1.0" (a menu: check for updates, release notes, GitHub),
+   *  or, while a newer release waits, "Update to x" opening it. */
+  versionButton(t) {
+    const up = available();
+    const el = h_flex().id("f-version").flex_none().h(26).px(8).gap(5).items_center().rounded(7).cursor_pointer()
+      .text_size(12).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+    if (up) {
+      return el.bg(t.accent + "1f").text_color(t.accent).font_semibold().hover((s) => s.bg(t.accent + "33"))
+        .tooltip(`Threads ${up.version} is available (you have ${VERSION})`)
+        .on_click(() => openOverlay({ mod: "threads-update", kind: "dialog", frame: "none", width: 480 }))
+        .child(div().size(6).rounded(3).bg(t.accent)).child(`Update to ${up.version}`);
+    }
+    return el.text_color(t.dim).font_medium().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_hover((h, cx) => { if (this.verHover !== h) { this.verHover = h; cx.notify(); } })
+      .on_click(() => openOverlay({ mod: "threads-menu", kind: "popup", width: 210, height: 138, props: { version: true } }))
+      .child(`Threads ${VERSION}`)
+      .when(Boolean(this.verHover), (el) => el.child(icon("chevron-up", 12)));
   }
 
   render() {

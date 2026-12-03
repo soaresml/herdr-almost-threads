@@ -3,10 +3,14 @@
 // Up/Down move, Enter runs, Esc closes. Close asks twice: it ends the thread's terminals.
 // With props { space } instead, a space's menu (right-click its header in the grouped list):
 // rename it (Herdr asks for the name), give it back its automatic name, a new tab in it, close it.
+// With props { version } instead, the sidebar footer's version menu: check for updates, this
+// version's release notes, the repository.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme, props, closeOverlay, openOverlay, exec, window, notify, spaces } from "herdr";
 import { threads, icon, openThread } from "./model.js";
+import { openUrl } from "./actions.js";
+import { VERSION, REPO, releaseUrl } from "./version.js";
 
 export default class Menu extends View {
   init(_props, cx) {
@@ -45,6 +49,16 @@ export default class Menu extends View {
     ].filter(Boolean);
   }
 
+  /** The version menu's: a title row (no action), then what to do. */
+  versionItems() {
+    return [
+      [null, `Threads ${VERSION}`],
+      ["refresh-cw", "Check for updates…", () => openOverlay({ mod: "threads-update", kind: "dialog", frame: "none", width: 480, props: { check: true } })],
+      ["book-open", "Release notes", () => openUrl(releaseUrl(VERSION))],
+      ["external", "View on GitHub", () => openUrl(`https://github.com/${REPO}`)],
+    ];
+  }
+
   act(th, item, cx, sp = null) {
     if (item[3]) {
       if (!this.confirm) { this.confirm = true; cx.notify(); return; }
@@ -56,12 +70,13 @@ export default class Menu extends View {
 
   render() {
     const t = theme();
+    const ver = Boolean(props()?.version);
     const sp = props()?.space ? spaces().find((s) => s.id === props().space) : null;
-    const all = sp ? [] : threads();
-    const th = sp ? null : props()?.thread ? all.find((x) => x.id === props().thread) : all.find((x) => x.active);
-    if (!th && !sp) return div();
-    const list = sp ? this.spaceItems(sp) : this.items(th);
-    const runnable = list.map((it, i) => (it === "-" ? -1 : i)).filter((i) => i >= 0);
+    const all = sp || ver ? [] : threads();
+    const th = sp || ver ? null : props()?.thread ? all.find((x) => x.id === props().thread) : all.find((x) => x.active);
+    if (!th && !sp && !ver) return div();
+    const list = ver ? this.versionItems() : sp ? this.spaceItems(sp) : this.items(th);
+    const runnable = list.map((it, i) => (it === "-" || !it[0] ? -1 : i)).filter((i) => i >= 0);
     return v_flex().id("menu").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
@@ -73,6 +88,7 @@ export default class Menu extends View {
       })
       .children(list.map((it, i) => it === "-"
         ? div().h(1).mx(6).my(4).bg(t.border)
+        : !it[0] ? div().px(9).pt(4).pb(3).text_size(11.5).text_color(t.dim).child(it[1])
         : h_flex().id(`mi-${i}`).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer()
           .text_color(it[3] ? t.ansi1 : t.foreground)
           .when(i === this.at, (el) => el.bg(t.hover))

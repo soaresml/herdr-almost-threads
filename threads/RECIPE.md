@@ -71,7 +71,36 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   a second passes), with no slide that once; leaving the list puts it back. Every offset comes
   from the drag or the drop alone, so none can outlive them. Not while searching (the list is
   partial).
-- **Footer**, 44 px: Settings and Add machine. With other machines, a row above it (8 px in
+- **Footer**, 44 px: Settings and Add machine, and at its right end the version button.
+  - **Version button**, 26 px, 8 px in, 7 px corners, 12 px medium `dim`: "Threads 0.1.0";
+    on hover `hover` behind, `foreground`, and a 12 px `chevron-up` after it. A click opens a
+    210 px popup menu (`threads-menu`, props `{ version }`): a `dim` 11.5 px title row
+    "Threads 0.1.0", then Check for updates… (`refresh-cw`), Release notes (`book-open`: this
+    version's GitHub release page) and View on GitHub (`external`).
+  - While a newer release waits (and wasn't skipped) it is "Update to 0.2.0" instead: `accent`
+    at 12% (20% on hover), `accent` semibold text, a 6 px `accent` dot; a click opens the
+    update dialog on that release.
+  - The version is `VERSION` in `shared/version.js`, the release tag without its "v". The
+    sidebar asks GitHub (`curl` to the API's latest release: one anonymous request) when it
+    starts and hourly, at most once every 6 hours (an hour after a failure), and keeps the
+    answer in `shared("threads.update")`. A failed automatic check shows nothing.
+- **Update dialog** (`threads-update`, 480 px, `popover`, 14 px corners, `border`; also in the
+  palette as "Threads: Check for updates", Esc closes). 20 px in; a 34 px icon square (its
+  colour at 13%, 9 px corners) beside a 15.5 px semibold title and a 12.5 px `muted` line.
+  Opened to check (the menu, the palette) it checks at once and ignores a skipped version;
+  from "Update to" it shows the found release at once.
+  - Checking: `spinner` (`accent`, spinning), "Checking for updates…".
+  - Up to date: `check` (`ansi2`), "You're up to date", "Threads 0.1.0 is the latest · checked
+    just now" (or "no release to compare with yet"); View on GitHub (plain text), Close.
+  - Failed: `circle-alert` (`blocked`), "Couldn't check for updates"; Close, Try again (solid).
+  - Newer: `download` (`accent`), "Threads 0.2.0 is available", "You have 0.1.0 · released Dec
+    10, 2026". WHAT'S NEW (11 px semibold `dim` caps): the release notes' list items, at most
+    6, 12.5 px, each after a 4 px `muted` dot. ASK YOUR AGENT: the message to paste to an agent
+    (update the layout to that tag's `threads` folder the README's way, keep the keys, reload),
+    in the terminal font, 12 px, on `canvas` with a `border`, 9 px corners. Buttons: Skip this
+    version (plain text, left: no "Update to" until a newer one), View on GitHub (`surface`,
+    `border`, `external`), Copy message (solid, `copy`; "Copied" with `check` for 2 s).
+- With other machines, a row above it (8 px in
   from the top border): the machine switch, a 30 px segmented control the sidebar's width
   (`surface`, 1 px `border`, 8 px corners, 2 px inside), one equal segment per machine, this
   computer first: its icon (`monitor`, or `server` with a 7 px dot, `ansi2` while it answers,
@@ -121,7 +150,8 @@ Right of that:
     chip with a chevron; a click folds them; a sub-agent's few stay plain on its rail), the address (a remote one without its machine), status; then the last
     line it printed when there is one worth reading (an agent's own hints and status lines,
     such as "? for shortcuts", "/clear to save", Claude's "Using … · /model", Codex's
-    "gpt-… high · ~\path" or "[default]", are skipped; a line equal to the name is not
+    "gpt-… high · ~\path" or "[default]", Claude's timer "✻ Brewed for 58s · done" or
+    "✻ Processing… (56s", are skipped; a line equal to the name is not
     repeated; a terminal shows its folder) and the buttons of a paneless one: Open in the side
     panel (`panel-right`), Open as a pane in this tab (`external`), Stop ("Stop this agent" /
     "Stop this terminal"; the first click turns it into "Stop?" for 3 s, the second ends it
@@ -327,7 +357,7 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 - Ctrl+Shift+M shows Mentions (again: hides the panel). The command lives in `threads-header`:
   the panel's own strip isn't loaded while the panel is hidden, so it can't answer keys then.
 - Polling (git in the details card every 20 s, terminal last lines every 3.5 s for working
-  agents) only runs while the window is visible and that view is shown.
+  agents; any other once, and again when its status changes) only runs while the window is visible and that view is shown.
 
 ## Built from
 

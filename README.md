@@ -50,6 +50,9 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   a preview next to it: code with syntax colors at its line, Markdown rendered, images with zoom.
   Edit and save in place. `F11` lets Files take the whole work area while the terminals keep running.
 - **Go to** (`Ctrl+Shift+G`): one box for every tab, agent, terminal and mentioned file.
+- **Updates.** The version sits at the bottom of the sidebar. When a new release is out it
+  turns into "Update to x": its notes, and a message to paste to your agent, which installs it.
+  Check by hand from the same button or the palette ("Threads: Check for updates").
 - **Claude stays fullscreen.** Claude Code started from this layout keeps its fullscreen screen even
   when a tab is closed right after it starts (see [Good to know](#good-to-know)).
 
@@ -73,7 +76,9 @@ bindings alone). It needs nothing else installed.
 Copying by hand works too: `threads/mods/*` into `mods/`, `threads/layouts/*` into `layouts/`,
 `threads/themes/*` into `themes/`, and the lines of `threads/keys.json` into your `keys.json`.
 
-`Ctrl+Shift+L` switches back to your other layouts. To update, `git pull` and install again.
+`Ctrl+Shift+L` switches back to your other layouts. To update, ask your agent with the message
+the update dialog gives you, or `git pull` and install again. Each release is tagged (`v0.1.0`)
+and listed under [Releases](https://github.com/Hon-Lu/herdr-threads/releases).
 
 ## threads-files
 
@@ -145,6 +150,8 @@ layout these two mods are already included.
 - `threads/shared/` holds the model the mods share. Herdr mods can't import across folders, so
   `install.ps1 -Sync` copies it into each mod; edit it there, not in the mods. It also copies
   `threads-files` and `threads-new` into their own folders at the top of the repository.
+- The update check asks GitHub's API for the latest release, with `curl`, at most every 6 hours:
+  one anonymous request, nothing about you or your machine is sent.
 - `threads/RECIPE.md` describes exactly how the layout looks and behaves: an agent can rebuild it from it.
 
 ## Credits

@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Check for updates",
+  "overlay": { "kind": "dialog", "frame": "none", "width": 480 },
+  "palette": [
+    { "title": "Threads: Check for updates", "command": "mod.open", "args": { "name": "threads-update" }, "words": "update version release threads new" }
+  ]
+}
