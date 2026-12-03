@@ -131,7 +131,8 @@ Right of that:
     14 px past it, 8 px apart, lines 4 px. The rail is a 2 px `input` line down its left; a
     12 px branch reaches each one's first row (19 px down a card, 17 px down a line), and the
     last one's is the rail turning into it with an 8 px rounded corner, where the rail ends.
-    No dots. The rail and the last turn are one box (its left and bottom borders), as tall as
+    No dots. The main agent's card is a step up (`popover`, `input` border); every one it
+    started, at any depth, is on `surface`. The rail and the last turn are one box (its left and bottom borders), as tall as
     the column less what hangs below the last one's first row, both measured, so it never
     breaks, never runs past the last one, and has no seam; a see-through theme would show a
     border merely covered below. Each other branch is the card's own, fixed in size.

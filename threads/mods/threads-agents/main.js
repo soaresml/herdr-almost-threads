@@ -165,6 +165,7 @@ export default class Agents extends View {
   }
 
   /** One agent. depth 0-1: a card of two lines; deeper: one line (the last line in its tooltip).
+   *  The main one a step up (popover, input border), what it started on surface.
    *  Below the top, but for the last on its rail, a branch from the rail to its first row (the
    *  card's own, fixed in size: nothing to stretch). */
   card(t, r, depth, last = false) {
@@ -211,7 +212,7 @@ export default class Agents extends View {
         .child(s.text))
       .when(slim && hasButtons, (el) => el.child(buttons));
     return v_flex().id(`agc-${r.address}`).relative().px(10).py(slim ? 4 : 8).gap(3).rounded(8).border_1()
-      .border_color(r.focused ? t.input : t.border).bg(t.surface).when(Boolean(r.ended), (el) => el.opacity(0.6))
+      .border_color(r.focused || depth === 0 ? t.input : t.border).bg(depth === 0 ? t.popover : t.surface).when(Boolean(r.ended), (el) => el.opacity(0.6))
       .cursor_pointer().hover((st) => st.border_color(t.input))
       .tooltip(slim && line ? `${line}\n${shortAddress(r.address)} · ${look}` : look)
       .on_click((_e, cx) => (r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
