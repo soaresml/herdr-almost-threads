@@ -4,8 +4,9 @@
 // Settled folded at the bottom. Grouped by space instead: each space a header with its tabs
 // nested under it on a guide line, in Herdr's order; drag a space or a tab to reorder it.
 // A card with a main agent offers New sub-agent on hover, and its sub-agent count opens them.
-// With another machine in use, each machine is a block of its own (this computer first): a header
-// (its icon, name, state, + for a new space there, fold) over its own list, never mixed.
+// One machine at a time: with another machine in use, a bar above the search names the machine
+// listed (picked there, and following the shown tab when that moves to another machine), and
+// carries the other machines' Approval counts; everything below is that machine's alone.
 // props.part === "brand": the top row (window drag, sidebar toggle).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -44,11 +45,15 @@ export default class Sidebar extends View {
     this.search.on("submit", (_e, cx) => { const first = this.visible?.[0]; if (first) openThread(first, run); this.search.blur(); });
     this.open = JSON.parse(localStorage.getItem("open") ?? '{"settled":false,"working":true}');
     this.collapsedSpaces = new Set(JSON.parse(localStorage.getItem("collapsedSpaces") ?? "[]"));
-    this.foldedMachines = new Set(JSON.parse(localStorage.getItem("foldedMachines") ?? "[]")); // "" is this computer
     // Hovered row (its New sub-agent button); a press or drag { kind: "space" | "tab", ids, id,
     // from, to, y0, dy, h, moved }; the order a drop asked for until Herdr shows it; item heights.
     this.hovered = null;
-    this.scope = ""; // section ids' suffix: one list per machine when there are several
+    // The machine listed (null: this computer) and the shown tab's machine at the last look: the
+    // list follows the shown tab when it moves to another machine. Resolved in render().
+    this.view = undefined;
+    this.lastShown = undefined;
+    this.found = []; // other machines' matches for the search, when this one has none
+    this.machinesOpen = false; // the machine bar's list
     this.drag = null;
     this.landed = null;
     this.heights = {};
@@ -72,7 +77,6 @@ export default class Sidebar extends View {
   save() {
     localStorage.setItem("open", JSON.stringify(this.open));
     localStorage.setItem("collapsedSpaces", JSON.stringify([...this.collapsedSpaces]));
-    localStorage.setItem("foldedMachines", JSON.stringify([...this.foldedMachines]));
   }
 
   iconButton(t, id, name, tip, action) {
@@ -176,7 +180,7 @@ export default class Sidebar extends View {
   }
 
   section(t, key, label, count, open, extra) {
-    return h_flex().id(`sec-${key}${this.scope}`).flex_none().h(28).mt(6).px(10).gap(6).items_center().rounded(6).cursor_pointer()
+    return h_flex().id(`sec-${key}`).flex_none().h(28).mt(6).px(10).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12.5).font_medium().text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => { this.open[key] = !open; this.save(); cx.notify(); })
       .child(div().flex_1().child(label))
@@ -191,10 +195,7 @@ export default class Sidebar extends View {
     return list.filter((th) => [th.title, th.space.name, th.branch, th.program?.name, ...th.subs.map((k) => k.name)].some((s) => s && s.toLowerCase().includes(q)));
   }
 
-  /** The list of `all` (one machine's tabs when there are several: `m` names it). Adds what it
-   *  shows, in order, to this.visible (the keys' next / prev). */
-  rows(t, all, m) {
-    this.scope = m === undefined ? "" : `-${m ?? "local"}`;
+  rows(t, all) {
     const list = this.filter(all);
     const grouped = shared("threads.grouped") === true;
     const by = (a, b) => (b.changed_at ?? 0) - (a.changed_at ?? 0);
@@ -205,7 +206,7 @@ export default class Sidebar extends View {
     const working = grouped ? [] : rest.filter((th) => th.status === "working").sort((a, b) => (a.working_since ?? 0) - (b.working_since ?? 0));
     const active = grouped ? rest : rest.filter((th) => th.status !== "working").sort(urgentFirst);
     const out = [];
-    this.visible.push(...pinned, ...active, ...(this.open.working ? working : []), ...(this.open.settled ? settled : []));
+    this.visible = [...pinned, ...active, ...(this.open.working ? working : []), ...(this.open.settled ? settled : [])];
     if (pinned.length) {
       out.push(this.section(t, "pinned", "Pinned", pinned.length, this.open.pinned !== false));
       if (this.open.pinned !== false) out.push(...pinned.map((th) => this.card(t, th, false)));
@@ -232,57 +233,94 @@ export default class Sidebar extends View {
       out.push(this.section(t, "working", "Working", working.length, this.open.working));
       if (this.open.working) out.push(...working.map((th) => this.card(t, th, false)));
     }
-    if (settled.length || (!list.length && m === undefined)) {
-      if (!list.length) out.push(div().px(12).py(16).text_size(13).text_color(t.dim).child(this.query ? "No tabs match." : "No tabs yet."));
+    if (settled.length || !list.length) {
+      if (!list.length) out.push(div().px(12).py(16).text_size(13).text_color(t.dim).child(this.query ? "No tabs match." : "No tabs yet."), ...this.found);
       out.push(this.section(t, "settled", "Settled", settled.length, this.open.settled));
       if (this.open.settled) out.push(...settled.map((th) => this.card(t, th, false)));
     }
     return out;
   }
 
-  /** One block per machine, this computer first: its header, then its own list (or, with no tabs
-   *  there, New space there). While searching, only machines with a match show. */
-  byMachine(t, all, names) {
-    const out = [];
-    let hits = 0;
-    for (const m of names) {
-      const mine = all.filter((th) => machineOf(th.space) === m);
-      const found = this.filter(mine).length;
-      if (this.query.trim() && !found) continue;
-      hits += found;
-      const folded = this.foldedMachines.has(m ?? "");
-      if (out.length) out.push(div().flex_none().h(1).mx(10).mt(8).mb(2).bg(t.border));
-      out.push(this.machineHead(t, m, mine.length, folded));
-      if (folded) continue;
-      if (mine.length) out.push(...this.rows(t, mine, m));
-      else out.push(h_flex().id(`mach-new-${m ?? "local"}`).flex_none().h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-        .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => newThread({ add: true, machine: m ?? "" }))
-        .child(icon("plus", 13)).child("New space there"));
-    }
-    if (this.query.trim() && !hits) out.push(div().px(12).py(16).text_size(13).text_color(t.dim).child("No tabs match."));
-    return out;
+  /** A machine's icon: `monitor` for this computer, `server` with a dot for another (`ansi2` while
+   *  it answers, `dim` otherwise). */
+  machineIcon(t, m, size) {
+    const ready = machineState(m) === "ready";
+    return div().relative().flex_none().text_color(t.muted).child(icon(m ? "server" : "monitor", size))
+      .when(Boolean(m), (el) => el.child(div().absolute().right(-3).bottom(-2).size(7).rounded(4).border_1().border_color(t.chrome)
+        .bg(ready ? t.ansi2 ?? t.done : t.dim)));
   }
 
-  /** A machine's header: monitor (this computer) or server with a dot for its connection, the
-   *  name, its state when not ready, how many tabs while folded, + New space on it, the fold. */
-  machineHead(t, m, count, folded) {
-    const state = machineState(m), key = m ?? "";
-    return h_flex().id(`mach-${m ?? "local"}`).flex_none().h(30).mt(4).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-      .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(m ? `${m} · ${state === "ready" ? "connected" : state === "loading" ? "connecting" : "not reachable"}` : "This computer")
-      .on_click((_e, cx) => { folded ? this.foldedMachines.delete(key) : this.foldedMachines.add(key); this.save(); cx.notify(); })
-      .child(div().relative().flex_none().child(icon(m ? "server" : "monitor", 14))
-        .when(Boolean(m), (el) => el.child(div().absolute().right(-3).bottom(-2).size(7).rounded(4).border_1().border_color(t.chrome)
-          .bg(state === "ready" ? t.ansi2 ?? t.done : t.dim))))
-      .child(div().flex_1().min_w(0).truncate().font_semibold().child(machineName(m)))
-      .when(state !== "ready", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(state === "loading" ? "Connecting…" : "Offline")))
-      .when(folded, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(String(count))))
-      .child(div().id(`mach-add-${m ?? "local"}`).size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
-        .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(`New space on ${machineName(m).replace(/^This/, "this")}`)
-        .on_click((_e, cx) => { cx.stop_propagation(); newThread({ add: true, machine: m ?? "" }); })
-        .child(icon("plus", 13)))
-      .child(icon(folded ? "chevron-right" : "chevron-down", 13, t.dim));
+  /** What waits on a machine: its tabs needing approval, working, done. */
+  tally(all, m) {
+    const mine = all.filter((th) => machineOf(th.space) === m);
+    return { blocked: mine.filter((th) => th.status === "blocked").length, working: mine.filter((th) => th.status === "working").length,
+      done: mine.filter((th) => th.status === "done").length };
+  }
+
+  /** Small counts: a shield and the approvals, a spinner and the working, a check and the done. */
+  counts(t, c) {
+    return h_flex().flex_none().gap(8).items_center().text_size(12)
+      .when(c.blocked > 0, (el) => el.child(h_flex().gap(3).items_center().font_semibold().text_color(t.blocked).child(icon("shield-alert", 12)).child(String(c.blocked))))
+      .when(c.working > 0, (el) => el.child(h_flex().gap(3).items_center().text_color(t.working).child(svg(ICON("spinner")).size(11).flex_none().spin(900)).child(String(c.working))))
+      .when(c.done > 0, (el) => el.child(h_flex().gap(3).items_center().text_color(t.done).child(icon("circle-check", 12)).child(String(c.done))));
+  }
+
+  /** Shows another machine's tabs. */
+  showMachine(m, cx) { this.view = m; this.machinesOpen = false; this.hovered = null; this.drag = null; this.landed = null; cx.notify(); }
+
+  /** The bar above the search: the machine listed, its state when not answering, then the other
+   *  machines with tabs needing approval (a click shows that machine). A click on the bar opens
+   *  the list of machines, each with what waits there. */
+  machineBar(t, names, all) {
+    const m = this.view, state = machineState(m);
+    const others = names.filter((n) => n !== m).map((n) => ({ n, c: this.tally(all, n) }));
+    const asking = others.filter((o) => o.c.blocked > 0);
+    const row = (n, c) => h_flex().id(`mach-${n ?? "local"}`).h(32).px(8).gap(9).items_center().rounded(6).cursor_pointer()
+      .when(n === m, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => this.showMachine(n, cx))
+      .child(this.machineIcon(t, n, 14))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(n === m ? t.foreground : t.muted).child(machineName(n)))
+      .when(machineState(n) !== "ready", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(machineState(n) === "loading" ? "Connecting…" : "Offline")))
+      .child(this.counts(t, c));
+    return v_flex().flex_none().px(10).pb(4).gap(2)
+      .child(h_flex().id("machine-bar").h(34).px(8).gap(9).items_center().rounded(6).cursor_pointer()
+        .when(this.machinesOpen, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
+        .tooltip("Machine shown here: click for the others")
+        .on_click((_e, cx) => { this.machinesOpen = !this.machinesOpen; cx.notify(); })
+        .child(this.machineIcon(t, m, 15))
+        .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(machineName(m)))
+        .when(state !== "ready", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(state === "loading" ? "Connecting…" : "Offline")))
+        .children(asking.map((o) => h_flex().id(`mach-ask-${o.n ?? "local"}`).flex_none().h(22).px(6).gap(5).items_center().rounded(5)
+          .text_size(12).font_semibold().text_color(t.blocked).hover((s) => s.bg(t.raised))
+          .tooltip(`${machineName(o.n)}: ${o.c.blocked} ${o.c.blocked === 1 ? "tab needs" : "tabs need"} approval. Click to show it.`)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); this.showMachine(o.n, cx); })
+          .child(icon(o.n ? "server" : "monitor", 12)).child(icon("shield-alert", 12)).child(String(o.c.blocked))))
+        .child(icon("chevron-down", 13, t.dim)))
+      .when(this.machinesOpen, (el) => el.child(v_flex().gap(1).pb(6).mb(2).border_b(1).border_color(t.border)
+        .children(names.map((n) => row(n, this.tally(all, n))))));
+  }
+
+  /** A machine with no tabs: say so, and offer New space there. */
+  emptyMachine(t) {
+    const m = this.view, state = machineState(m);
+    return v_flex().flex_none().px(12).py(16).gap(10).text_size(13).text_color(t.dim)
+      .child(div().child(state === "ready" ? `No tabs on ${machineName(m).replace(/^This/, "this")} yet.`
+        : state === "loading" ? `Connecting to ${machineName(m)}…` : `${machineName(m)} isn't reachable right now.`))
+      .when(state === "ready", (el) => el.child(h_flex().id("mach-new").flex_none().h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+        .border_1().border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => newThread({ add: true, machine: m ?? "" }))
+        .child(icon("folder-plus", 14)).child("New space there")));
+  }
+
+  /** Searching finds nothing here but something on other machines: a row per machine to show it. */
+  elsewhere(t, names, all) {
+    return names.filter((n) => n !== this.view).map((n) => [n, this.filter(all.filter((th) => machineOf(th.space) === n)).length])
+      .filter(([, k]) => k > 0)
+      .map(([n, k]) => h_flex().id(`mach-found-${n ?? "local"}`).flex_none().h(30).mx(4).px(8).gap(8).items_center().rounded(6).cursor_pointer()
+        .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => this.showMachine(n, cx))
+        .child(icon(n ? "server" : "monitor", 13)).child(`${k} ${k === 1 ? "match" : "matches"} on ${machineName(n).replace(/^This/, "this")}`));
   }
 
   /** A space in the grouped list: a header (chevron, badge, name, how many tabs, + on hover), its
@@ -394,28 +432,28 @@ export default class Sidebar extends View {
     }
   }
 
-  rail(t, all) {
-    // Folded: a badge per tab, in Herdr's order (this computer's spaces, then each machine's),
-    // each other machine's run under a small server mark.
-    const names = machineList(), several = names.length > 0;
-    const rank = (th) => (several ? names.indexOf(machineOf(th.space)) : 0);
-    const marks = [];
-    let last;
-    for (const th of all.filter((x) => !x.settled).sort((a, b) => rank(a) - rank(b))) {
-      const m = machineOf(th.space);
-      if (several && m !== last) marks.push({ sep: div().id(`rail-m-${m ?? "local"}`).mt(4).h(16).flex().items_center().text_color(t.dim)
-        .tooltip(machineName(m)).child(icon(m ? "server" : "monitor", 12)) });
-      last = m;
-      marks.push(th);
-    }
+  rail(t, all, names, every) {
+    // Folded: one badge per thread that needs a look, then the rest. With other machines, a
+    // machine button first: the listed machine, a red dot while another needs approval; a click
+    // shows the next machine.
+    const m = this.view, next = names[(names.indexOf(m) + 1) % (names.length || 1)];
+    const asking = names.some((n) => n !== m && this.tally(every, n).blocked > 0);
     return v_flex().size_full().bg(t.chrome).items_center().gap(4).pt(4)
-      .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread()))
-      .children(marks.map((th) => th.sep ?? div().id(`rail-${th.id}`).relative().size(34).flex().items_center().justify_center().rounded(8)
+      .when(names.length > 0, (el) => el.child(div().id("rail-machine").relative().size(34).flex().items_center().justify_center().rounded(8)
+        .hover((s) => s.bg(t.hover)).tooltip(`${machineName(m)} · click for ${machineName(next)}`)
+        .on_click((_e, cx) => this.showMachine(next, cx))
+        .child(this.machineIcon(t, m, 16))
+        .when(asking, (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(t.blocked)))))
+      .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread(this.machineProps())))
+      .children(all.filter((th) => !th.settled).map((th) => div().id(`rail-${th.id}`).relative().size(34).flex().items_center().justify_center().rounded(8)
         .when(th.active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(`${th.space.name} · ${th.title}`)
         .on_click(() => openThread(th, run))
         .child(badge(th.space, 18))
         .when(th.status && th.status !== "idle", (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(t[th.status])))));
   }
+
+  /** New tab / New space from this list: on the machine it shows (only when there are several). */
+  machineProps() { return machineList().length ? { machine: this.view ?? "" } : {}; }
 
   footer(t) {
     return h_flex().flex_none().h(44).px(10).gap(2).items_center().border_t(1).border_color(t.border)
@@ -426,15 +464,25 @@ export default class Sidebar extends View {
   render() {
     const t = theme();
     if (props()?.part === "brand") return this.brand(t);
-    const all = threads();
-    if (narrow()) return this.rail(t, all);
-    const grouped = shared("threads.grouped") === true;
+    const every = threads();
+    // The machine listed: the shown tab's when that moves to another machine, else the one picked;
+    // back to the shown tab's (else this computer) when the picked one is gone.
     const names = machineList();
+    const shownOn = every.some((th) => th.active) ? machineOf(every.find((th) => th.active).space) : this.lastShown ?? null;
+    if (shownOn !== this.lastShown) { this.lastShown = shownOn; this.view = shownOn; }
+    if (!names.length) this.view = null;
+    else if (!names.includes(this.view)) this.view = names.includes(shownOn) ? shownOn : null;
+    const all = names.length ? every.filter((th) => machineOf(th.space) === this.view) : every;
+    if (narrow()) return this.rail(t, all, names, every);
+    const grouped = shared("threads.grouped") === true;
     this.visible = [];
-    const body = names.length ? this.byMachine(t, all, names) : this.rows(t, all);
+    // Searching finds nothing here: the other machines' matches, under "No tabs match."
+    this.found = names.length && this.query.trim() && !this.filter(all).length ? this.elsewhere(t, names, every) : [];
+    const body = names.length && !all.length && !this.query.trim() ? [this.emptyMachine(t)] : this.rows(t, all);
     // agent.next / agent.prev walk the threads as listed.
     setAgentOrder(this.visible.flatMap((th) => th.agents.map((a) => a.address)));
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+      .when(names.length > 0, (el) => el.child(this.machineBar(t, names, every)))
       .child(h_flex().flex_none().px(10).pb(6).gap(2).items_center()
         .child(h_flex().id("search").flex_1().min_w(0).h(32).px(8).gap(8).items_center().rounded(6)
           .text_color(t.dim).hover((s) => s.bg(t.hover))
@@ -444,8 +492,8 @@ export default class Sidebar extends View {
             .hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.search.set_value(""); this.query = ""; cx.notify(); }).child(icon("x", 12)))))
         .child(this.iconButton(t, "group", "list-filter", grouped ? "Show tabs by recency" : "Group tabs by space", () => setShared("threads.grouped", !grouped))
           .when(grouped, (el) => el.text_color(t.accent)))
-        .child(this.iconButton(t, "new-space", "folder-plus", "New space: pick its folder and start its first tab", () => newThread({ add: true })))
-        .child(this.iconButton(t, "new-thread", "square-pen", "New tab (Ctrl+Shift+T)", () => newThread())))
+        .child(this.iconButton(t, "new-space", "folder-plus", "New space: pick its folder and start its first tab", () => newThread({ add: true, ...this.machineProps() })))
+        .child(this.iconButton(t, "new-thread", "square-pen", "New tab (Ctrl+Shift+T)", () => newThread(this.machineProps()))))
       .child(v_flex().id("thread-list").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar()
         .on_mouse_move((e, cx) => this.dragMove(e, cx))
         .on_mouse_up("left", (_e, cx) => this.dragEnd(cx))

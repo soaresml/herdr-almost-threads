@@ -27,6 +27,22 @@ and excerpt highlights use `accent`.
 
 Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Brand row**, 52 px: sidebar toggle, "Herdr" bold and "Threads" muted. Drags the window.
+- **Machine bar**, 34 px, only once another machine has spaces or is connected (`machines()`):
+  the sidebar lists one machine at a time, and this names it: `monitor` for this computer,
+  `server` with a 7 px dot for another (`ansi2` while it answers, `dim` otherwise), the name
+  semibold, "Connecting…" or "Offline" when not ready; on the right, each other machine with
+  tabs needing approval (its icon, a shield, the count, in `blocked`; a click shows that
+  machine), then a chevron. A click on the bar opens the machines under it: 32 px rows (icon,
+  name, state, and what waits there: shield and approvals, spinner and working, check and done),
+  the listed one `selected`; a click shows that machine. The list follows the shown tab: when
+  it moves to another machine (a notification, Go to, the header), the sidebar shows that one.
+  Everything below (sections, both list modes, Settled, Pinned, dragging) is the listed
+  machine's alone, exactly as with one machine. A machine with no tabs says so ("No tabs on
+  devbox yet.") with New space there. A search with no match here lists the other machines'
+  matches under "No tabs match." ("4 matches on this computer"; a click shows them). New tab
+  and New space from the sidebar start on the listed machine. Folded to the rail: only the
+  listed machine's badges, under a machine button (its icon, a `blocked` dot while another
+  machine needs approval; a click shows the next machine).
 - **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent
   names; Enter opens the first match), then three 28 px icon buttons: group by space
   (`list-filter`, accent while on), new space (`folder-plus`: the New space dialog), new tab
@@ -58,15 +74,6 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   a second passes), with no slide that once; leaving the list puts it back. Every offset comes
   from the drag or the drop alone, so none can outlive them. Not while searching (the list is
   partial).
-- **Machines**: once another machine has spaces or is connected (`machines()`), the list is a
-  block per machine, this computer first, then the others by name, never mixed: a 30 px header
-  (`monitor` for this computer, `server` with a 7 px dot, `ansi2` when connected, `dim`
-  otherwise; the name semibold in `muted`; "Connecting…" or "Offline" when not ready; the tab
-  count while folded; `+` New space on that machine; a chevron; a click folds it, remembered),
-  then that machine's own sections and list as above (by recency or by space). A 1 px `border`
-  line separates the blocks. A machine with no tabs shows "New space there". While searching,
-  only machines with a match show. Folded to the rail, each machine's badges run under a small
-  `monitor` / `server` mark.
 - **Footer**, 44 px: Settings and Add machine. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
 
 Right of that:
@@ -180,7 +187,8 @@ title saying which (no switch: where it was opened already chose).
 
 New tab only starts tabs in spaces that exist. Opened from a space (its `+`, its menu) the
 title says "New tab in" with the space's badge and name. Otherwise a 34 px SPACE field shows
-the chosen space (badge, name, where it works, and with several machines its machine with
+the chosen space (from the sidebar: the shown one when it is on the listed machine, else that
+machine's space whose tab changed last) (badge, name, where it works, and with several machines its machine with
 `monitor` / `server`); a click turns the dialog into the space list: "Search spaces" over 34 px
 rows (badge, name, folder, `2 tabs`), under a 26 px header per machine when there are several,
 each machine's group ending in "New space on <machine>…", which turns the dialog into New space

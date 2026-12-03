@@ -14,7 +14,8 @@
 // computer, else the shown space's; switched in its title row when there are several), and the
 // folders it searches and lists, the agents it offers, are that machine's only.
 // Claude Code can start in Code Mode (`--settings` with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1).
-// props: { delegate?: boolean, space?: id, add?: boolean, machine?: string }. Ctrl+Enter starts;
+// props: { delegate?: boolean, space?: id, add?: boolean, machine?: string (New space's machine;
+// for New tab, the machine whose space to start with) }. Ctrl+Enter starts;
 // Shift+Ctrl+Enter keeps you here.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
@@ -67,6 +68,12 @@ export default class NewThread extends View {
     this.fixedSpace = Boolean(p.space) && spaces().some((s) => s.id === p.space);
     // New space's machine: props.machine ("" this computer), else the shown space's.
     this.machine = typeof p.machine === "string" ? p.machine || null : machineOf(spaces().find((s) => s.active));
+    // New tab with props.machine (the sidebar shows that machine): a space there, the shown one if
+    // it is, else the one whose tab changed last.
+    if (this.mode === "thread" && !this.fixedSpace && typeof p.machine === "string" && machineOf(spaces().find((s) => s.id === this.space)) !== this.machine) {
+      const recent = threads().filter((x) => machineOf(x.space) === this.machine).sort((a, b) => (b.changed_at ?? 0) - (a.changed_at ?? 0))[0];
+      this.space = recent?.space.id ?? spaces().find((s) => machineOf(s) === this.machine)?.id ?? this.space;
+    }
     // New tab's space list (picking), searched by name.
     this.picking = false;
     this.spaceQuery = InputState.new({ value: "", placeholder: "Search spaces" });

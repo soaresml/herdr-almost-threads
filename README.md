@@ -23,8 +23,9 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   its state (`Approval`, `Done`, `Working 4m`, or how long ago). Group by space (one line per tab,
   as T3 Code groups threads by project) or list tabs on their own (two lines: space and branch
   under the title). Pinned, Working and Settled sections, search, a folded rail. Drag spaces
-  and tabs to reorder them; they slide into place. With more than one machine, each machine
-  gets its own block (this computer first), never mixed.
+  and tabs to reorder them; they slide into place. With more than one machine, the list shows
+  one at a time: a machine bar on top switches it, follows the tab you look at, and shows when
+  another machine has an agent waiting for approval.
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state, its sub-agents chip and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
