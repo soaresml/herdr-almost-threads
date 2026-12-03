@@ -4,9 +4,9 @@
 // Settled folded at the bottom. Grouped by space instead: each space a header with its tabs
 // nested under it on a guide line, in Herdr's order; drag a space or a tab to reorder it.
 // A card with a main agent offers New sub-agent on hover, and its sub-agent count opens them.
-// One machine at a time: with another machine in use, a bar above the search names the machine
-// listed (picked there, and following the shown tab when that moves to another machine), and
-// carries the other machines' Approval counts; everything below is that machine's alone.
+// One machine at a time: with another machine in use, the footer holds one segment per machine
+// (a click shows it; the list also follows the shown tab when that moves to another machine), each
+// other machine with its Approval count; everything listed is that machine's alone.
 // props.part === "brand": the top row (window drag, sidebar toggle).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -53,7 +53,6 @@ export default class Sidebar extends View {
     this.view = undefined;
     this.lastShown = undefined;
     this.found = []; // other machines' matches for the search, when this one has none
-    this.machinesOpen = false; // the machine bar's list
     this.drag = null;
     this.landed = null;
     this.heights = {};
@@ -257,48 +256,28 @@ export default class Sidebar extends View {
       done: mine.filter((th) => th.status === "done").length };
   }
 
-  /** Small counts: a shield and the approvals, a spinner and the working, a check and the done. */
-  counts(t, c) {
-    return h_flex().flex_none().gap(8).items_center().text_size(12)
-      .when(c.blocked > 0, (el) => el.child(h_flex().gap(3).items_center().font_semibold().text_color(t.blocked).child(icon("shield-alert", 12)).child(String(c.blocked))))
-      .when(c.working > 0, (el) => el.child(h_flex().gap(3).items_center().text_color(t.working).child(svg(ICON("spinner")).size(11).flex_none().spin(900)).child(String(c.working))))
-      .when(c.done > 0, (el) => el.child(h_flex().gap(3).items_center().text_color(t.done).child(icon("circle-check", 12)).child(String(c.done))));
-  }
-
   /** Shows another machine's tabs. */
-  showMachine(m, cx) { this.view = m; this.machinesOpen = false; this.hovered = null; this.drag = null; this.landed = null; cx.notify(); }
+  showMachine(m, cx) { this.view = m; this.hovered = null; this.drag = null; this.landed = null; cx.notify(); }
 
-  /** The bar above the search: the machine listed, its state when not answering, then the other
-   *  machines with tabs needing approval (a click shows that machine). A click on the bar opens
-   *  the list of machines, each with what waits there. */
-  machineBar(t, names, all) {
-    const m = this.view, state = machineState(m);
-    const others = names.filter((n) => n !== m).map((n) => ({ n, c: this.tally(all, n) }));
-    const asking = others.filter((o) => o.c.blocked > 0);
-    const row = (n, c) => h_flex().id(`mach-${n ?? "local"}`).h(32).px(8).gap(9).items_center().rounded(6).cursor_pointer()
-      .when(n === m, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => this.showMachine(n, cx))
-      .child(this.machineIcon(t, n, 14))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(n === m ? t.foreground : t.muted).child(machineName(n)))
-      .when(machineState(n) !== "ready", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(machineState(n) === "loading" ? "Connecting…" : "Offline")))
-      .child(this.counts(t, c));
-    return v_flex().flex_none().px(10).pb(4).gap(2)
-      .child(h_flex().id("machine-bar").h(34).px(8).gap(9).items_center().rounded(6).cursor_pointer()
-        .when(this.machinesOpen, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
-        .tooltip("Machine shown here: click for the others")
-        .on_click((_e, cx) => { this.machinesOpen = !this.machinesOpen; cx.notify(); })
-        .child(this.machineIcon(t, m, 15))
-        .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(machineName(m)))
-        .when(state !== "ready", (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(state === "loading" ? "Connecting…" : "Offline")))
-        .children(asking.map((o) => h_flex().id(`mach-ask-${o.n ?? "local"}`).flex_none().h(22).px(6).gap(5).items_center().rounded(5)
-          .text_size(12).font_semibold().text_color(t.blocked).hover((s) => s.bg(t.raised))
-          .tooltip(`${machineName(o.n)}: ${o.c.blocked} ${o.c.blocked === 1 ? "tab needs" : "tabs need"} approval. Click to show it.`)
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); this.showMachine(o.n, cx); })
-          .child(icon(o.n ? "server" : "monitor", 12)).child(icon("shield-alert", 12)).child(String(o.c.blocked))))
-        .child(icon("chevron-down", 13, t.dim)))
-      .when(this.machinesOpen, (el) => el.child(v_flex().gap(1).pb(6).mb(2).border_b(1).border_color(t.border)
-        .children(names.map((n) => row(n, this.tally(all, n))))));
+  /** The footer's machine switch: a segment per machine, one click away (no menu to open). The
+   *  one listed is raised; another with tabs needing approval carries their count in `blocked`. */
+  machineTabs(t, names, all) {
+    return h_flex().id("machines").flex_1().min_w(0).h(30).p(2).gap(2).items_center().rounded(8).bg(t.surface).border_1().border_color(t.border)
+      .children(names.map((n) => {
+        const on = n === this.view, c = this.tally(all, n), state = machineState(n);
+        const asks = !on && c.blocked > 0;
+        const tip = [machineName(n), state === "loading" ? "connecting" : state !== "ready" ? "offline" : "",
+          c.blocked ? `${c.blocked} need${c.blocked === 1 ? "s" : ""} approval` : "", c.working ? `${c.working} working` : ""].filter(Boolean).join(" · ");
+        return h_flex().id(`mach-${n ?? "local"}`).flex_1().min_w(0).h_full().px(7).gap(6).items_center().justify_center().rounded(6).cursor_pointer()
+          .text_size(12.5).tooltip(tip)
+          .when(on, (el) => el.bg(t.raised).text_color(t.foreground).font_medium())
+          .when(!on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+          .on_click((_e, cx) => { if (!on) this.showMachine(n, cx); })
+          .child(this.machineIcon(t, n, 13))
+          .child(div().min_w(0).truncate().child(machineName(n)))
+          .when(asks, (el) => el.child(h_flex().flex_none().h(16).px(5).gap(3).items_center().rounded(8).bg(t.blocked + "26")
+            .text_size(11).font_semibold().text_color(t.blocked).child(icon("shield-alert", 10)).child(String(c.blocked))));
+      }));
   }
 
   /** A machine with no tabs: say so, and offer New space there. */
@@ -434,31 +413,37 @@ export default class Sidebar extends View {
 
   rail(t, all, names, every) {
     // Folded: one badge per thread that needs a look, then the rest. With other machines, a
-    // machine button first: the listed machine, a red dot while another needs approval; a click
-    // shows the next machine.
-    const m = this.view, next = names[(names.indexOf(m) + 1) % (names.length || 1)];
-    const asking = names.some((n) => n !== m && this.tally(every, n).blocked > 0);
-    return v_flex().size_full().bg(t.chrome).items_center().gap(4).pt(4)
-      .when(names.length > 0, (el) => el.child(div().id("rail-machine").relative().size(34).flex().items_center().justify_center().rounded(8)
-        .hover((s) => s.bg(t.hover)).tooltip(`${machineName(m)} · click for ${machineName(next)}`)
-        .on_click((_e, cx) => this.showMachine(next, cx))
-        .child(this.machineIcon(t, m, 16))
-        .when(asking, (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(t.blocked)))))
-      .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread(this.machineProps())))
-      .children(all.filter((th) => !th.settled).map((th) => div().id(`rail-${th.id}`).relative().size(34).flex().items_center().justify_center().rounded(8)
-        .when(th.active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(`${th.space.name} · ${th.title}`)
-        .on_click(() => openThread(th, run))
-        .child(badge(th.space, 18))
-        .when(th.status && th.status !== "idle", (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(t[th.status])))));
+    // button per machine at the bottom (as the footer's segments): the listed one raised, another
+    // with a `blocked` dot while it has tabs needing approval; a click shows it.
+    return v_flex().size_full().bg(t.chrome).items_center().pt(4)
+      .child(v_flex().id("rail-list").flex_1().min_h(0).w_full().items_center().gap(4).overflow_y_scrollbar()
+        .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread(this.machineProps())))
+        .children(all.filter((th) => !th.settled).map((th) => div().id(`rail-${th.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8)
+          .when(th.active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(`${th.space.name} · ${th.title}`)
+          .on_click(() => openThread(th, run))
+          .child(badge(th.space, 18))
+          .when(th.status && th.status !== "idle", (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(t[th.status]))))))
+      .when(names.length > 0, (el) => el.child(v_flex().flex_none().w_full().items_center().gap(2).py(6).border_t(1).border_color(t.border)
+        .children(names.map((n) => {
+          const on = n === this.view, asks = !on && this.tally(every, n).blocked > 0;
+          return div().id(`rail-mach-${n ?? "local"}`).relative().size(34).flex().items_center().justify_center().rounded(8)
+            .when(on, (el) => el.bg(t.raised)).hover((s) => s.bg(t.hover)).tooltip(machineName(n))
+            .on_click((_e, cx) => { if (!on) this.showMachine(n, cx); })
+            .child(this.machineIcon(t, n, 16))
+            .when(asks, (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(t.blocked)));
+        }))));
   }
 
   /** New tab / New space from this list: on the machine it shows (only when there are several). */
   machineProps() { return machineList().length ? { machine: this.view ?? "" } : {}; }
 
-  footer(t) {
-    return h_flex().flex_none().h(44).px(10).gap(2).items_center().border_t(1).border_color(t.border)
-      .child(this.iconButton(t, "f-settings", "settings", "Settings", () => run("app.settings")))
-      .child(this.iconButton(t, "f-machine", "server", "Add machine", () => run("mod.open", { name: "machine-add" })));
+  footer(t, names = [], all = []) {
+    // With other machines, their switch is the footer's first row, full width so names fit.
+    return v_flex().flex_none().border_t(1).border_color(t.border)
+      .when(names.length > 0, (el) => el.child(h_flex().px(10).pt(8).child(this.machineTabs(t, names, all))))
+      .child(h_flex().h(44).px(10).gap(2).items_center()
+        .child(this.iconButton(t, "f-settings", "settings", "Settings", () => run("app.settings")))
+        .child(this.iconButton(t, "f-machine", "server", "Add machine", () => run("mod.open", { name: "machine-add" }))));
   }
 
   render() {
@@ -482,7 +467,6 @@ export default class Sidebar extends View {
     // agent.next / agent.prev walk the threads as listed.
     setAgentOrder(this.visible.flatMap((th) => th.agents.map((a) => a.address)));
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .when(names.length > 0, (el) => el.child(this.machineBar(t, names, every)))
       .child(h_flex().flex_none().px(10).pb(6).gap(2).items_center()
         .child(h_flex().id("search").flex_1().min_w(0).h(32).px(8).gap(8).items_center().rounded(6)
           .text_color(t.dim).hover((s) => s.bg(t.hover))
@@ -500,6 +484,6 @@ export default class Sidebar extends View {
         // A drag that leaves the list is put back where it started.
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
         .children(body))
-      .child(this.footer(t));
+      .child(this.footer(t, names, every));
   }
 }

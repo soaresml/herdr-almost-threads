@@ -1,5 +1,9 @@
 // The side panel's Agents tab: the tab's agents as a tree (the main agent, then what each one
-// started with `hc run`), each a card with its status and the last thing it printed.
+// started with `hc run`, and what those started), one compact row each, like a file tree: thin
+// guide lines join a row to its parent, a chevron folds what one started (its count and their
+// most urgent status stay on the row), the status sits on the right (the actions take its place
+// on hover), and the last thing it printed is a dim second line when there is one worth reading
+// (an agent's own hints, such as "? for shortcuts", are skipped).
 // A click looks at it, as everywhere (actions.js jumpTo): an agent with a pane gets focus, one
 // without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
@@ -22,10 +26,19 @@ export function lastLine(text) {
   const end = rules.length >= 2 ? rules[rules.length - 2] : lines.length;
   for (let i = end - 1; i >= 0; i--) {
     const l = lines[i].replace(/^[\s│┃|╭╰╮╯>❯›]+/, "").replace(/[│┃]\s*$/, "").trim();
-    if (l.length > 1 && /[\p{L}\p{N}]/u.test(l)) return l;
+    if (l.length > 1 && /[\p{L}\p{N}]/u.test(l) && !HINT.test(l)) return l;
   }
   return "";
 }
+
+// An agent's own chrome under its answer, not something it said.
+const HINT = /\/clear to save|for shortcuts|← for agents|update installed|restart to update|esc to interrupt|bypass permissions|auto-accept|context left|^new task\?/i;
+
+// The tree's geometry: each level is GUIDE px; a row's chevron is centred at GUIDE - 8 + 4, so the
+// guide line dropped to its children (at LINE in their column) runs under it.
+const GUIDE = 20, LINE = 12, TOP = 16;
+// Which of the statuses wins when a folded row stands for its own: the most urgent.
+const RANK = { blocked: 3, working: 2, done: 1 };
 
 const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
@@ -44,6 +57,8 @@ export default class Agents extends View {
   init(_props, cx) {
     this.lines = {}; // address -> last line
     this.stopping = null; // address waiting for its second click
+    this.folded = new Set(); // addresses whose sub-agents are folded away
+    this.hovered = null; // the row under the pointer: its actions replace its status
     if (checking()) return;
     cx.timer.every(3500, (cx) => this.poll(cx));
     this.poll(cx);
@@ -143,46 +158,101 @@ export default class Agents extends View {
     });
   }
 
-  card(t, r) {
+  /** The guide lines left of a row, one GUIDE-wide column per level: an ancestor's line runs on
+   *  while it has a later sibling; the row's own column has the elbow (down to its middle, on
+   *  down when a sibling follows, and across to it). */
+  guides(t, r) {
+    const cols = [];
+    for (let c = 0; c < r.depth; c++) {
+      const own = c === r.depth - 1, on = own || r.open[c + 1];
+      cols.push(div().relative().w(GUIDE).flex_none()
+        .when(on, (el) => el.child(div().absolute().left(LINE).top(0).w(1).bg(t.input)
+          .when(own && r.last, (el) => el.h(TOP)).when(!(own && r.last), (el) => el.bottom(0))))
+        // Across to the chevron, or (a row with none: its place is empty) on to the icon.
+        .when(own, (el) => el.child(div().absolute().left(LINE).top(TOP).h(1).w(GUIDE - LINE + (r.children ? 2 : 18)).bg(t.input))));
+    }
+    return cols;
+  }
+
+  row(t, r) {
     const s = r.ended ? ended(r, t) : (STATUS[r.status] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
     const tail = r.ended && this.tail?.address === r.address ? this.tail : null;
-    const line = this.lines[r.address];
+    const line = this.lines[r.address] || where;
     const label = r.name || (r.paneless ? r.program?.name || r.address : r.title);
     const stopping = this.stopping === r.address;
-    return h_flex().id(`ag-${r.address}`).flex_none().items_start().pl(r.depth * 18).when(Boolean(r.ended), (el) => el.opacity(0.6))
-      .when(r.depth > 0, (el) => el.child(div().w(12).h(22).mr(6).flex_none().border_l(1.5).border_b(1.5).border_color(t.input).rounded_bl(6)))
-      .child(v_flex().id(`agc-${r.address}`).flex_1().min_w(0).px(10).py(8).gap(4).rounded(8).border_1().border_color(r.focused ? t.input : t.border).bg(t.surface)
-        .cursor_pointer().hover((st) => st.border_color(t.input))
-        .tooltip(r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane")
+    const hover = this.hovered === r.address || stopping;
+    const folded = this.folded.has(r.address);
+    // Folded: what it started, counted, and their most urgent status as a dot.
+    const urgent = folded ? r.below.reduce((a, k) => ((RANK[k.status] ?? 0) > (RANK[a] ?? 0) ? k.status : a), null) : null;
+    const actions = h_flex().flex_none().gap(1).items_center()
+      // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
+      .when(r.paneless && !r.ended, (el) => el
+        .child(this.action(t, `w-${r.address}`, "panel-right", "Open in the side panel", () => openInPanel(r.address)))
+        .child(this.action(t, `k-${r.address}`, "external", "Open as a pane in this tab", () => openAsPane(r.address)))
+        .child(stopping
+          ? div().id(`s2-${r.address}`).h(22).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
+            .tooltip("Click again to stop it").on_click((_e, cx) => { cx.stop_propagation(); this.stop(r, label, cx); })
+            .child("Stop?")
+          : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
+      .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))));
+    const status = h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(s.color)
+      .when(r.status !== "idle" || r.ended, (el) => el.font_semibold())
+      .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
+      .when(r.status === "blocked" && !r.ended, (el) => el.child(icon("shield-alert", 11)))
+      .child(s.text);
+    return h_flex().id(`ag-${r.address}`).flex_none().items_stretch()
+      .on_hover((h, cx) => { if (h) this.hovered = r.address; else if (this.hovered === r.address) this.hovered = null; cx.notify(); })
+      .children(this.guides(t, r))
+      .child(v_flex().id(`agc-${r.address}`).flex_1().min_w(0).my(1).px(4).py(4).rounded(6).cursor_pointer()
+        .when(Boolean(r.focused), (el) => el.bg(t.selected)).hover((st) => st.bg(t.hover))
+        .when(Boolean(r.ended), (el) => el.opacity(0.6))
+        .tooltip(`${r.address} · ${r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane"}`)
         .on_click((_e, cx) => (r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
-        .child(h_flex().gap(8).items_center()
-          .child((r.agent ? programIcon(r.program, 15, t.muted) : null) ?? icon(r.agent ? "bot" : "terminal", 15, t.muted))
-          .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(label))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(r.address))
-          .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(s.color)
-            .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
-            .child(s.text)))
-        .when(Boolean(line) && !tail, (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(line)))
-        .when(Boolean(tail), (el) => el.child(div().max_h(220).overflow_hidden().rounded(5).bg(t.canvas).px(8).py(6)
+        .child(h_flex().h(22).gap(6).items_center()
+          // The chevron's place is kept on every row, so icons line up level by level.
+          .child(div().id(`fold-${r.address}`).size(16).flex_none().flex().items_center().justify_center().rounded(4)
+            .when(r.children > 0, (el) => el.text_color(t.dim).hover((st) => st.bg(t.raised).text_color(t.foreground))
+              .tooltip(folded ? "Show what it started" : "Fold what it started")
+              .on_click((_e, cx) => { cx.stop_propagation(); folded ? this.folded.delete(r.address) : this.folded.add(r.address); cx.notify(); })
+              .child(icon(folded ? "chevron-right" : "chevron-down", 12))))
+          .child((r.agent ? programIcon(r.program, 14, t.muted) : null) ?? icon(r.agent ? "bot" : "terminal", 14, t.muted))
+          .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground)
+            .when(r.depth === 0, (el) => el.font_semibold()).when(r.depth > 0, (el) => el.font_medium()).child(label))
+          .when(folded, (el) => el.child(h_flex().flex_none().h(18).px(6).gap(4).items_center().rounded(9).bg(t.raised).text_size(11).text_color(t.muted)
+            .when(Boolean(urgent), (el) => el.child(div().size(6).rounded(3).bg(urgent === "blocked" ? t.blocked : urgent === "working" ? t.working : t.done)))
+            .child(`+${r.below.length}`)))
+          .child(hover ? actions : status))
+        .when(Boolean(line) && line !== label && !tail, (el) => el.child(div().pl(42).pr(4).truncate().text_size(12).text_color(t.dim).child(line)))
+        .when(Boolean(tail), (el) => el.child(div().ml(42).mt(4).max_h(220).overflow_hidden().rounded(5).bg(t.canvas).px(8).py(6)
           .font_family(settings().font_family).text_size(11.5).text_color(t.muted)
-          .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " ")))))
-        .child(h_flex().gap(2).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-            .child(r.paneless ? [r.agent ? "sub-agent" : "terminal", where, r.children ? `started ${r.children}` : ""].filter(Boolean).join(" · ")
-              : r.children ? `in this tab · started ${r.children}` : "in this tab"))
-          // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
-          .when(r.paneless && !r.ended, (el) => el
-            .child(this.action(t, `w-${r.address}`, "panel-right", "Open in the side panel", () => openInPanel(r.address)))
-            .child(this.action(t, `k-${r.address}`, "external", "Open as a pane in this tab", () => openAsPane(r.address))))
-          .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
-          .when(r.paneless && !r.ended, (el) => el.child(stopping
-            ? div().id(`s2-${r.address}`).h(22).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
-              .tooltip("Click again to stop it").on_click((_e, cx) => { cx.stop_propagation(); this.stop(r, label, cx); })
-              .child("Stop?")
-            : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))));
+          .children((tail.text ?? "Reading…").split(/\r?\n/).slice(-14).map((l) => div().truncate().child(l.trimEnd() || " "))))));
+  }
+
+  /** The rows shown: folded ones hide what they started (kept in `below` for the count). Each
+   *  row learns whether it is the last of its siblings, and, per level above it, whether that
+   *  ancestor's guide line still runs (a later sibling follows it). */
+  shownRows(rows) {
+    const out = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], below = [];
+      for (let j = i + 1; j < rows.length && rows[j].depth > r.depth; j++) below.push(rows[j]);
+      let last = true;
+      for (let j = i + 1; j < rows.length && rows[j].depth >= r.depth; j++) if (rows[j].depth === r.depth) { last = false; break; }
+      out.push({ ...r, below, last });
+      if (this.folded.has(r.address)) i += below.length;
+    }
+    // Visible order may skip folded rows: siblings are found in the full list above, so the
+    // lines stay right. Then each ancestor's line, from the levels above.
+    const open = [];
+    for (const r of out) {
+      open.length = r.depth;
+      r.open = [...open];
+      open[r.depth] = !r.last;
+    }
+    return out;
   }
 
   render() {
@@ -192,7 +262,7 @@ export default class Agents extends View {
     const lead = th?.lead;
     const done = rows.filter((r) => r.ended).map((r) => r.address);
     return v_flex().size_full().min_h(0).bg(t.canvas)
-      .child(v_flex().id("agents-list").flex_1().min_h(0).p(10).gap(8).overflow_y_scrollbar()
+      .child(v_flex().id("agents-list").flex_1().min_h(0).px(8).py(8).overflow_y_scrollbar()
         .when(done.length > 1, (el) => el.child(h_flex().flex_none().justify_end()
           .child(h_flex().id("clear-ended").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove the ones that ended from the list")
@@ -200,7 +270,7 @@ export default class Agents extends View {
         .when(!rows.length, (el) => el.child(v_flex().py(30).gap(8).items_center().text_color(t.dim)
           .child(icon("bot", 26)).child(div().text_size(13).child("No agents in this tab"))
           .child(div().text_size(12).text_center().child("Start one with New sub-agent, or an agent here can run hc run --bg."))))
-        .children(rows.map((r) => this.card(t, r))))
+        .children(this.shownRows(rows).map((r) => this.row(t, r))))
       .child(h_flex().flex_none().p(10).border_t(1).border_color(t.border)
         .child(h_flex().id("delegate").flex_1().h(34).gap(8).items_center().justify_center().rounded(8).bg(t.raised).cursor_pointer()
           .text_size(13).font_medium().text_color(lead ? t.foreground : t.dim).hover((s) => s.bg(t.hover))

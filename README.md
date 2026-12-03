@@ -24,13 +24,14 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   as T3 Code groups threads by project) or list tabs on their own (two lines: space and branch
   under the title). Pinned, Working and Settled sections, search, a folded rail. Drag spaces
   and tabs to reorder them; they slide into place. With more than one machine, the list shows
-  one at a time: a machine bar on top switches it, follows the tab you look at, and shows when
-  another machine has an agent waiting for approval.
+  one at a time: a switch at the bottom changes it in one click, it follows the tab you look
+  at, and it shows when another machine has an agent waiting for approval.
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state, its sub-agents chip and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
   time, with Open in VS Code and × at the top right.
-- **Sub-agents side panel.** The tab's agents as a tree with each one's last line. Watch any
+- **Sub-agents side panel.** The tab's agents as a compact tree (sub-agents of sub-agents too,
+  each level foldable) with each one's last line. Watch any
   sub-agent's live terminal in a panel tab, type into it, open it as a pane, peek, or stop it.
 - **Peek.** Click a sub-agent and its terminal opens over the window, ready to type into. Its bar
   moves it into the side panel or closes it.

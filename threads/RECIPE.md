@@ -27,22 +27,17 @@ and excerpt highlights use `accent`.
 
 Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Brand row**, 52 px: sidebar toggle, "Herdr" bold and "Threads" muted. Drags the window.
-- **Machine bar**, 34 px, only once another machine has spaces or is connected (`machines()`):
-  the sidebar lists one machine at a time, and this names it: `monitor` for this computer,
-  `server` with a 7 px dot for another (`ansi2` while it answers, `dim` otherwise), the name
-  semibold, "Connecting…" or "Offline" when not ready; on the right, each other machine with
-  tabs needing approval (its icon, a shield, the count, in `blocked`; a click shows that
-  machine), then a chevron. A click on the bar opens the machines under it: 32 px rows (icon,
-  name, state, and what waits there: shield and approvals, spinner and working, check and done),
-  the listed one `selected`; a click shows that machine. The list follows the shown tab: when
-  it moves to another machine (a notification, Go to, the header), the sidebar shows that one.
-  Everything below (sections, both list modes, Settled, Pinned, dragging) is the listed
+- **Machines**: once another machine has spaces or is connected (`machines()`), the sidebar
+  lists one machine at a time, switched in the footer (below). The list follows the shown tab:
+  when it moves to another machine (a notification, Go to, the header), the sidebar shows that
+  one. Everything listed (sections, both list modes, Settled, Pinned, dragging) is that
   machine's alone, exactly as with one machine. A machine with no tabs says so ("No tabs on
   devbox yet.") with New space there. A search with no match here lists the other machines'
   matches under "No tabs match." ("4 matches on this computer"; a click shows them). New tab
   and New space from the sidebar start on the listed machine. Folded to the rail: only the
-  listed machine's badges, under a machine button (its icon, a `blocked` dot while another
-  machine needs approval; a click shows the next machine).
+  listed machine's badges; at the bottom, over a 1 px `border` line, a 34 px button per
+  machine (its icon; the listed one `raised`; another with a `blocked` dot while it has tabs
+  needing approval; a click shows it).
 - **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent
   names; Enter opens the first match), then three 28 px icon buttons: group by space
   (`list-filter`, accent while on), new space (`folder-plus`: the New space dialog), new tab
@@ -74,7 +69,15 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   a second passes), with no slide that once; leaving the list puts it back. Every offset comes
   from the drag or the drop alone, so none can outlive them. Not while searching (the list is
   partial).
-- **Footer**, 44 px: Settings and Add machine. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
+- **Footer**, 44 px: Settings and Add machine. With other machines, a row above it (8 px in
+  from the top border): the machine switch, a 30 px segmented control the sidebar's width
+  (`surface`, 1 px `border`, 8 px corners, 2 px inside), one equal segment per machine, this
+  computer first: its icon (`monitor`, or `server` with a 7 px dot, `ansi2` while it answers,
+  `dim` otherwise) and name, 12.5 px, truncated. The listed one is `raised` in `foreground`,
+  medium; the others `muted`, `hover` on hover, one click shows them (no menu to open).
+  Another machine with tabs needing approval carries a 16 px pill (`blocked` at 15%, a shield
+  and the count in `blocked`). The tooltip: the name, "connecting" or "offline", how many need
+  approval and work. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
 
 Right of that:
 - **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the
@@ -108,15 +111,26 @@ Right of that:
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
-  - **Agents**: the tab's agents as a tree (each level 18 px in, a rounded `input`-colored
-    elbow): program icon (a terminal's: `terminal`), name, address, status, the last line it
-    printed, and a footer (`in this tab`, `sub-agent`, or `terminal · ~\folder`; a shell's argv
-    is how hc started it, never shown). A click looks at it (see "Looking at an agent"). Buttons
-    on a paneless one: Open in the side panel (`panel-right`), Open as a pane in this tab
-    (`external`), Stop ("Stop this agent" / "Stop this terminal"; the first click turns it
-    into "Stop?" for 3 s, the second ends it and removes its record). One that ended by itself
-    (from `hc ls --all`: `terminals()` lists only live ones) stays dimmed with Exited N
-    (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
+  - **Agents**: the tab's agents as a tree of compact rows, like a file tree (sub-agents can
+    start their own, so it may run several levels deep). Each level is 20 px in; 1 px `input`
+    guide lines join a row to its parent: a line runs down under the parent's chevron while
+    more siblings follow, and an elbow turns across at the row's first line, on to the icon
+    when the row has no chevron. A row: a 16 px chevron place (a chevron when it started others:
+    a click folds them away, and the row then shows a pill with their count, `+2`, and a 6 px
+    dot in the most urgent of their statuses), program icon 14 px (a terminal's: `terminal`),
+    the name 13 px (semibold at the top level, medium below), and on the right its status
+    (Working with a spinner, Needs you with a shield, Done: semibold in their colors; Idle
+    plain `dim`). Under the name, in `dim` 12 px, the last line it printed when there is one
+    worth reading (an agent's own hints under its answer, such as "? for shortcuts" or
+    "/clear to save", are skipped; a line equal to the name is not repeated) or a terminal's
+    folder. No card borders, no address, no "sub-agent" label: the address is in the tooltip.
+    Rows are 6 px rounded, `hover` on hover, the focused pane's `selected`. A click looks at it
+    (see "Looking at an agent"). On hover the status gives way to the buttons of a paneless
+    one: Open in the side panel (`panel-right`), Open as a pane in this tab (`external`), Stop
+    ("Stop this agent" / "Stop this terminal"; the first click turns it into "Stop?" for 3 s,
+    the second ends it and removes its record). One that ended by itself (from
+    `hc ls --all`: `terminals()` lists only live ones) stays dimmed with Exited N (`blocked`)
+    or Done: a click shows its last 14 lines under the row, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
     closed elsewhere) were ended on purpose: they never show and their records are removed. A
     New sub-agent button at the bottom. The watch bar: Open as a pane, Stop, and × "Back to
