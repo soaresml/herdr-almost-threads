@@ -111,26 +111,21 @@ Right of that:
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
-  - **Agents**: the tab's agents as a tree of compact rows, like a file tree (sub-agents can
-    start their own, so it may run several levels deep). Each level is 20 px in; 1 px `input`
-    guide lines join a row to its parent: a line runs down under the parent's chevron while
-    more siblings follow, and an elbow turns across at the row's first line, on to the icon
-    when the row has no chevron. A row: a 16 px chevron place (a chevron when it started others:
-    a click folds them away, and the row then shows a pill with their count, `+2`, and a 6 px
-    dot in the most urgent of their statuses), program icon 14 px (a terminal's: `terminal`),
-    the name 13 px (semibold at the top level, medium below), and on the right its status
-    (Working with a spinner, Needs you with a shield, Done: semibold in their colors; Idle
-    plain `dim`). Under the name, in `dim` 12 px, the last line it printed when there is one
-    worth reading (an agent's own hints under its answer, such as "? for shortcuts" or
-    "/clear to save", are skipped; a line equal to the name is not repeated) or a terminal's
-    folder. No card borders, no address, no "sub-agent" label: the address is in the tooltip.
-    Rows are 6 px rounded, `hover` on hover, the focused pane's `selected`. A click looks at it
-    (see "Looking at an agent"). On hover the status gives way to the buttons of a paneless
-    one: Open in the side panel (`panel-right`), Open as a pane in this tab (`external`), Stop
-    ("Stop this agent" / "Stop this terminal"; the first click turns it into "Stop?" for 3 s,
-    the second ends it and removes its record). One that ended by itself (from
-    `hc ls --all`: `terminals()` lists only live ones) stays dimmed with Exited N (`blocked`)
-    or Done: a click shows its last 14 lines under the row, × removes it (`hc rm`),
+  - **Agents**: the tab's agents as a tree of two-line cards (sub-agents can start their own,
+    so it may run several levels deep). Each level is 20 px in: an 8 px rounded `input`-colored
+    elbow from 8 px inside the parent card. A card (`surface`, 1 px `border`, `input` when its
+    pane is focused, 8 px corners): a chevron when it started others (a click folds them away;
+    the card then shows a pill with their count, `+2`, and a 6 px dot in the most urgent of
+    their statuses), program icon (a terminal's: `terminal`), name, address, status; under it
+    the last line it printed when there is one worth reading (an agent's own hints under its
+    answer, such as "? for shortcuts" or "/clear to save", are skipped; a line equal to the name
+    is not repeated) or a terminal's folder. No "sub-agent" or "started n" footer: the tree
+    shows both. A click looks at it (see "Looking at an agent"). On hover the address and
+    status give way to the buttons of a paneless one: Open in the side panel (`panel-right`),
+    Open as a pane in this tab (`external`), Stop ("Stop this agent" / "Stop this terminal";
+    the first click turns it into "Stop?" for 3 s, the second ends it and removes its record).
+    One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
+    dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
     closed elsewhere) were ended on purpose: they never show and their records are removed. A
     New sub-agent button at the bottom. The watch bar: Open as a pane, Stop, and × "Back to

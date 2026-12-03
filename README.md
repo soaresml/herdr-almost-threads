@@ -30,7 +30,7 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   +), the shown tab's state, its sub-agents chip and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
   time, with Open in VS Code and × at the top right.
-- **Sub-agents side panel.** The tab's agents as a compact tree (sub-agents of sub-agents too,
+- **Sub-agents side panel.** The tab's agents as a tree of cards (sub-agents of sub-agents too,
   each level foldable) with each one's last line. Watch any
   sub-agent's live terminal in a panel tab, type into it, open it as a pane, peek, or stop it.
 - **Peek.** Click a sub-agent and its terminal opens over the window, ready to type into. Its bar
