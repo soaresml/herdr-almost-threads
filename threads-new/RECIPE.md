@@ -1,9 +1,9 @@
 # Threads New Tab
 
 A New tab and New space dialog for any Herdr layout, from the Threads layout. New tab: pick a
-space, then a plain Terminal or an agent: Claude Code, Codex, any agent Herdr knows. Give it a
-first message, flags, Claude's Code Mode or a new Git worktree; Shift+click several agents to
-start the same message in one tab each. New space: always a new space, on the machine you pick,
+space, then a plain Terminal or an agent: Claude Code, Codex, any agent Herdr knows, with
+flags, Claude's Code Mode or a new Git worktree; Shift+click several agents to start one tab
+each. You tell the agent what to do in its own input, once it opens. New space: always a new space, on the machine you pick,
 in any folder (also one another space already works in). Every field is optional.
 
 ![Threads New Tab](preview.png)
@@ -28,23 +28,23 @@ A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px 
 - **RUN**: Terminal first, a divider, then a chip per installed agent (its icon and name); a dim
   "Shift+click: several at once". While agents are looked up, grey chips breathe where they will
   be (as many and as wide as last time).
-- **FIRST MESSAGE** (optional): a 5-line text area, "What should it do? Leave empty to start it
-  idle. (Ctrl+Enter to start)". Then "Extra arguments, e.g. --model opus". Terminal has neither:
-  a one-line hint says where to type.
+- No first message: a one-line hint, "Tell it what to do in the agent itself, once it opens."
+  (its own input has its commands, `@` files and pasted images). Then **ARGUMENTS** (optional):
+  "Extra arguments, e.g. --model opus". Terminal has neither: a one-line hint says where to type.
 - A bottom row: Code Mode (Claude only) and New worktree switches (worktree opens a branch
   field), and Start ↑ on the right.
 
 ## How it behaves
 
-- Start (Ctrl+Enter) makes the tab in the chosen space, at the space's folder, with the agent and
-  its first message, and shows it; Shift+Ctrl+Enter starts it and keeps you where you are.
+- Start (Ctrl+Enter) makes the tab in the chosen space, at the space's folder, running the agent,
+  and shows it; Shift+Ctrl+Enter starts it and keeps you where you are.
 - New space makes a new space (`space.new` with the machine and folder), never picks an existing
   one: two spaces may share a folder. More agents start as tabs in it once Herdr lists it. No
   worktree there.
 - New tab never makes a space; the agents offered are those of the chosen space's machine.
 - New worktree hands the branch, folder and agent to Herdr's own worktree dialog (mod `worktree`),
   which makes the checkout and a space there running the agent.
-- Shift+click on more agents: one tab each, the same first message ("3 tabs, same message").
+- Shift+click on more agents: one tab each ("3 tabs, one each").
 - The last agent, Code Mode and extra arguments are remembered.
 - Folder picker: typed words search folders under home and near your spaces; a typed or pasted
   path (`C:\`, `~/`, `/`) browses its subfolders, narrowed by the name being typed ("Use this
@@ -90,7 +90,7 @@ A 560 × 470 dialog, no frame of Herdr's: `popover` fill, 12 px corners, a 1 px 
 - `herdr-app check` passes for `mods/threads-new`.
 - Ctrl+Shift+T opens the dialog with your spaces as chips and the agents found.
 - Terminal + Start opens a shell tab in the chosen space.
-- Claude Code with a first message starts working on it in a new tab; with Shift+click on Codex
-  too, two tabs start with the same message.
+- Claude Code + Start opens it in a new tab, idle, ready to type into; with Shift+click on Codex
+  too, two tabs start.
 - New space, typing `~/`, lists your home's folders; picking one and Start makes a new space,
   also when a space already works in that folder.

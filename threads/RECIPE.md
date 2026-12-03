@@ -211,18 +211,19 @@ Tab goes into the highlighted one (or the first), Shift+Tab up a folder, and eac
 inside. On another machine all of this is asked of that machine (its home and whether it runs
 Windows first: "Connecting to devbox…", "Can't reach devbox"); no folder of another machine is
 offered. The chosen folder shows in a FOLDER field (a click picks again). Start makes the space
-(`space.new` with the machine, the folder, the agent and the first message); more agents
+(`space.new` with the machine, the folder and the agent); more agents
 (Shift+click) start as tabs in it once Herdr lists it. No worktree switch here. Under RUN, Terminal (`terminal`)
 comes first and is the default (a Herdr tab is a terminal before it is an agent; the last choice
 is remembered after that), a divider, then agent chips from `knownAgents()` (Shift+click
-several: one tab each, same first message). While they are looked up, grey placeholder chips
+several: one tab each). While they are looked up, grey placeholder chips
 stand where they will be (one per agent found last time, about as wide, else two; icon and
-name as `input` blocks, breathing 0.35–0.9 over 1.2 s), so the row reads as loading. Terminal has nothing to fill in (the first message
-and extra arguments go, a one-line hint says where to type): it opens a shell, as a new tab or
+name as `input` blocks, breathing 0.35–0.9 over 1.2 s), so the row reads as loading. Terminal has nothing to fill in (extra arguments
+go, a one-line hint says where to type): it opens a shell, as a new tab or
 under the main agent (`hc run` with no argv, named `shell-xxxx` unless named, shown in the panel
 at once); you type commands into it, where you see them work. Nothing in the dialog is
-required: labels say "optional" in a dimmer tone; no first message or task starts the agent
-idle. Then the first message; extra arguments; a Code Mode switch for Claude; New worktree (with a
+required: labels say "optional" in a dimmer tone. There is no first message: the agent starts
+idle and you tell it what to do in its own input (its commands, `@` files, pasted images), a
+one-line hint under RUN says so. Then ARGUMENTS (extra arguments); a Code Mode switch for Claude; New worktree (with a
 branch field; neither switch shows while picking a folder) or, for a sub-agent, "Tell the main agent when done"; Start (Ctrl+Enter; Shift+Ctrl+Enter
 keeps you where you are).
 
@@ -256,8 +257,7 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 - Keeping one in view is a deliberate second step, with the same buttons in the same order
   everywhere: Open in the side panel (`panel-right`, a watch tab), Open as a pane in this tab
   (`external`, `terminal.keep`), then Stop.
-- Started from New sub-agent: one that waits for you (a terminal, or an agent with no task) is
-  peeked at, ready to type into; one with a task works on its own and shows in the lists.
+- Started from New sub-agent: a terminal or an agent, it is peeked at, ready to type into.
 
 - working: spinner and duration on the card and header, the card moves to Working; blocked:
   `Approval` / `Needs approval`, listed first; done: `Done` until you look (then idle); idle: the
@@ -267,7 +267,7 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 - Watching a sub-agent swaps a `watch` column (bar + terminal block) into the panel's stack with
   `layout.set`; open tabs live in shared `threads.watch`, the shown one in `threads.watching`.
 - New sub-agent runs `hc run --bg --keep --json --parent <lead> --name <slug> --cwd <tab folder>
-  [--no-notify] -- <agent argv> <task>` and then watches the new terminal.
+  [--no-notify] -- <agent argv>` and then peeks at the new terminal.
 - Claude gets one `--settings <path>`, a file beside `threads-new` (not inline JSON: a new tab runs
   the program inside the shell, and Windows PowerShell drops quotes inside arguments):
   `code-mode.json` (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`) for Code Mode, `fullscreen.json`
@@ -365,7 +365,7 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   Working with a duration; a pinned agent's tab sits under Pinned; a settled tab under Settled.
 - Sub-agents started with `hc run --parent` show as a tree in Agents, with their last line; the
   eye button shows the live terminal in a panel tab, and the bar's × closes it.
-- The New tab dialog lists the installed agents and starts a tab with the first message.
+- The New tab dialog lists the installed agents and starts a tab running the one picked.
 - An agent printing `src\db\schema.sql:10`, `review-orders` (a sub-agent's name), a GitHub URL and
   `PR #131` gives four Mentions rows; clicking the file opens it in Files with line 10 lit.
 - Ctrl+Shift+G lists tabs, agents and those files; Enter on one goes there.

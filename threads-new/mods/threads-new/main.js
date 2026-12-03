@@ -1,7 +1,8 @@
 // New tab / New sub-agent: one dialog for starting work (on screen in Herdr's words; the code
 // still says thread for a tab and lead for its main agent).
-// New tab: a new tab in the chosen space running the agent with the task as its first message
-// (optionally in a new git worktree, through Herdr's worktree dialog).
+// New tab: a new tab in the chosen space running the agent (optionally in a new git worktree,
+// through Herdr's worktree dialog). No first message here: you type it into the agent itself,
+// with its own input (commands, @ files, pasted images), once it is shown.
 // New sub-agent: one under the shown tab's main agent (`hc run --bg --keep --parent`), shown live
 // in the side panel; Herdr types a note into the main agent when it finishes unless turned off.
 // Terminal, first under RUN: a shell, as a new tab or under the main agent (shown in the panel at
@@ -18,7 +19,7 @@
 // for New tab, the machine whose space to start with) }. Ctrl+Enter starts;
 // Shift+Ctrl+Enter keeps you here.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, closeOverlay, openOverlay, spaces, terminals, knownAgents, hc, notify, checking, shared, setShared, home, readTextFile } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, watch, iconsFrom, machineOf, machineList, machineName } from "./model.js";
 import { isWindows, peekSoon, peek, inThreads } from "./actions.js";
@@ -83,14 +84,12 @@ export default class NewThread extends View {
     const last = shared("threads.new.last") ?? {};
     // Terminal first: a Herdr tab is a terminal before it is an agent. The last choice is kept.
     this.agent = last.agent ?? TERMINAL;
-    this.extra = new Set(); // more agents (Shift+click): the same first message, one thread each
+    this.extra = new Set(); // more agents (Shift+click): one tab each
     this.codeMode = Boolean(last.codeMode);
     this.fullscreen = false; // see wantsFullscreen()
     this.notifyLead = last.notifyLead !== false;
     this.worktree = false;
     this.error = null;
-    this.task = TextareaState.new({ placeholder: "What should it do? Leave empty to start it idle.  (Ctrl+Enter to start)", rows: 5 });
-    this.task.set_soft_wrap(true);
     this.args = InputState.new({ value: last.args ?? "", placeholder: "Extra arguments, e.g. --model opus" });
     this.branch = InputState.new({ value: "", placeholder: "Branch name for the worktree" });
     this.name = InputState.new({ value: "", placeholder: "Name (optional): a-z 0-9 -" });
@@ -133,12 +132,12 @@ export default class NewThread extends View {
   }
 
   close() {
-    for (const s of [this.task, this.args, this.branch, this.name, this.folder, this.spaceQuery]) s?.release();
+    for (const s of [this.args, this.branch, this.name, this.folder, this.spaceQuery]) s?.release();
     closeOverlay(props()?.overlay);
   }
 
   terminal() { return this.agent === TERMINAL; }
-  focusInput() { (this.terminal() ? (this.mode === "delegate" ? this.name : null) : this.task)?.focus(); }
+  focusInput() { (this.mode === "delegate" ? this.name : null)?.focus(); }
 
   argv(key = this.agent) {
     // The terminal: no argv, the machine's default shell.
@@ -157,46 +156,44 @@ export default class NewThread extends View {
   }
 
   start(stay, cx) {
-    const term = this.terminal();
-    const task = term ? "" : this.task.value().trim();
     const argv = this.argv();
     if (!argv) { this.error = "Pick an agent."; cx.notify(); return; }
     setShared("threads.new.last", { agent: this.agent, codeMode: this.codeMode, notifyLead: this.notifyLead, args: this.args.value() });
-    if (this.mode === "delegate") return this.delegate(task, argv, cx);
-    if (this.mode === "space") return this.startSpace(task, argv, cx);
+    if (this.mode === "delegate") return this.delegate(argv, cx);
+    if (this.mode === "space") return this.startSpace(argv, cx);
     const space = spaces().find((s) => s.id === this.space);
     // Where the project's threads work (else its folder): tab.new would take the focused terminal's.
     const folder = threads().find((x) => x.space.id === space?.id)?.cwd ?? space?.folder ?? undefined;
     if (this.worktree) {
       const branch = this.branch.value().trim();
       if (!branch) { this.error = "Name the worktree's branch."; cx.notify(); return; }
-      // The worktree dialog makes the checkout, then a space there running argv (the task as its prompt).
+      // The worktree dialog makes the checkout, then a space there running argv.
       this.close();
       openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280,
-        props: { space: space?.id, folder, action: "new", branch, ...launch(task ? [...argv, task] : argv) } });
+        props: { space: space?.id, folder, action: "new", branch, ...launch(argv) } });
       return;
     }
     // The first agent's thread is shown (unless kept in the background); the others start beside it.
     const keys = [this.agent, ...[...this.extra].filter((k) => k !== this.agent)];
-    keys.forEach((key, i) => run("tab.new", { space: space?.id, ...(folder ? { folder } : {}), ...launch(this.argv(key)), ...(task ? { task } : {}), focus: !stay && i === 0 }));
+    keys.forEach((key, i) => run("tab.new", { space: space?.id, ...(folder ? { folder } : {}), ...launch(this.argv(key)), focus: !stay && i === 0 }));
     this.close();
   }
 
   /** New space: always a new one, on its machine, in the chosen folder, the first agent its first
    *  tab. More agents (Shift+click) start beside it once Herdr lists the space (the dialog waits:
    *  closing it would stop that), never in whatever space happens to be shown. */
-  startSpace(task, argv, cx) {
+  startSpace(argv, cx) {
     if (!this.newFolder) { this.error = "Pick the space's folder."; cx.notify(); return; }
     const on = this.on(), folder = this.native(this.newFolder);
     const more = this.terminal() ? [] : [...this.extra].filter((k) => k !== this.agent);
     const before = new Set(spaces().map((s) => s.id));
-    run("space.new", { machine: on ?? "", folder, ...launch(argv), ...(task ? { task } : {}), focus: true });
+    run("space.new", { machine: on ?? "", folder, ...launch(argv), focus: true });
     if (!more.length) { this.close(); return; }
     this.busy = true; cx.notify();
     cx.spawn(async (cx) => {
       let made = null;
       for (let i = 0; i < 100 && !made; i++) { await cx.sleep(100); made = spaces().find((s) => !before.has(s.id) && machineOf(s) === on); }
-      if (made) for (const key of more) run("tab.new", { space: made.id, folder, ...launch(this.argv(key)), ...(task ? { task } : {}), focus: false });
+      if (made) for (const key of more) run("tab.new", { space: made.id, folder, ...launch(this.argv(key)), focus: false });
       this.close();
     });
   }
@@ -497,19 +494,17 @@ export default class NewThread extends View {
         })));
   }
 
-  delegate(task, argv, cx) {
+  delegate(argv, cx) {
     const th = currentThread();
     const lead = th?.lead;
     if (!lead) { this.error = "This tab has no main agent to start a sub-agent under."; cx.notify(); return; }
     const term = this.terminal();
-    const first = (s) => slug(s.split(/\s+/).slice(0, 3).join(" "));
     const tail = Date.now().toString(36).slice(-4);
-    // Nothing is required: no task starts the agent idle; a terminal is hc run with no argv (a shell).
-    const name = slug(this.name.value()) || (term ? `shell-${tail}`
-      : `${slug(this.agent) || "agent"}-${first(task) || tail}`).slice(0, 32);
+    // Nothing is required: the agent starts idle, a terminal is hc run with no argv (a shell).
+    const name = slug(this.name.value()) || (term ? `shell-${tail}` : `${slug(this.agent) || "agent"}-${tail}`).slice(0, 32);
     const on = th.space.machine;
     const args = ["run", "--bg", "--keep", "--json", "--parent", lead.address, "--name", name.replace(/-+$/, ""),
-      ...(th.cwd ? ["--cwd", th.cwd] : []), ...(on ? ["--on", on] : []), ...(this.notifyLead ? [] : ["--no-notify"]), ...(term ? [] : ["--", ...argv, ...(task ? [task] : [])])];
+      ...(th.cwd ? ["--cwd", th.cwd] : []), ...(on ? ["--on", on] : []), ...(this.notifyLead ? [] : ["--no-notify"]), ...(term ? [] : ["--", ...argv])];
     this.busy = true; cx.notify();
     cx.spawn(async (cx) => {
       const r = await hc(args).catch((e) => ({ code: 1, stderr: String(e) }));
@@ -524,16 +519,14 @@ export default class NewThread extends View {
       let address = null;
       try { address = JSON.parse(r.stdout).address ?? JSON.parse(r.stdout).terminal; } catch {}
       address ??= (r.stdout.match(/\b(?:[\w-]+\/)?t[0-9a-z]+\b/) ?? [])[0];
-      // Waiting for you (a terminal, or an agent with no task): peeked at, ready to type into.
-      // With a task it works on its own: listed in the details card and the Agents tab.
-      const waits = term || !task;
-      // Outside threads no header is there to peek once Herdr lists it: wait for it here (closing
-      // the dialog would stop this), then Herdr's own peek.
-      const solo = address && waits && !inThreads();
+      // It waits for you: peeked at, ready to type into. Outside threads no header is there to
+      // peek once Herdr lists it: wait for it here (closing the dialog would stop this), then
+      // Herdr's own peek.
+      const solo = address && !inThreads();
       for (let i = 0; solo && i < 40 && !terminals().some((k) => k.address === address && k.state === "live"); i++) await cx.sleep(100);
       this.close();
-      if (address && waits) { if (solo) peek(address); else peekSoon(address); }
-      notify({ title: term ? "Terminal started" : "Sub-agent started", body: waits ? `${name} under ${lead.address}` : `${name} is working under ${lead.address}`, level: "success", timeout: 3000 });
+      if (address) { if (solo) peek(address); else peekSoon(address); }
+      notify({ title: term ? "Terminal started" : "Sub-agent started", body: `${name} under ${lead.address}`, level: "success", timeout: 3000 });
     });
   }
 
@@ -674,14 +667,15 @@ export default class NewThread extends View {
               else { this.agent = a.key; this.extra.clear(); this.focusInput(); }
               cx.notify();
             }).when(this.extra.has(a.key) && !delegate, (el) => el.border_color(t.accent).bg(t.accent + "1c").text_color(t.foreground))))
-          .when(!delegate && !term && (this.agents?.length ?? 0) > 1, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(this.extra.size ? `${this.extra.size + 1} tabs, same message` : "Shift+click: several at once"))))
+          .when(!delegate && !term && (this.agents?.length ?? 0) > 1, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(this.extra.size ? `${this.extra.size + 1} tabs, one each` : "Shift+click: several at once"))))
         .when(term, (el) => el.child(h_flex().gap(8).items_center().text_size(12).text_color(t.dim)
           .child(icon("terminal", 13, t.dim))
           .child(delegate ? "A shell under the main agent, opened in the panel: type into it there."
             : making ? "A shell in the new space: type into it there." : "A shell in the new tab: type into it there.")))
-        .when(!term, (el) => el.child(this.label(t, delegate ? "TASK" : "FIRST MESSAGE", "optional"))
-          .child(div().h(116).rounded(7).border_1().border_color(t.border).bg(t.surface).px(10).py(8)
-            .child(Textarea.new(this.task).size_full().text_size(13.5).text_color(t.foreground)))
+        .when(!term, (el) => el.child(h_flex().gap(8).items_center().text_size(12).text_color(t.dim)
+            .child(icon("message", 13, t.dim))
+            .child(delegate ? "It opens in the panel: tell it what to do there." : "Tell it what to do in the agent itself, once it opens."))
+          .child(this.label(t, "ARGUMENTS", "optional"))
           .child(field(Input.new(this.args).flex_1().h(32).text_size(13).text_color(t.foreground))))
         .when(delegate, (el) => el.child(field(Input.new(this.name).flex_1().h(32).text_size(13).text_color(t.foreground))))
         .when(this.mode === "thread" && this.worktree, (el) => el.child(field(Input.new(this.branch).flex_1().h(32).text_size(13).text_color(t.foreground))))))

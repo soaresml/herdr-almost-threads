@@ -11,7 +11,7 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | --- | --- |
 | [**threads**](threads) | The layout: a thread list on the left, a header with the tab's state and sub-agents, a side panel for sub-agents, Files and Mentions, and a New tab dialog. Includes all its mods. |
 | [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
-| [**threads-new**](threads-new) | The layout's New tab dialog, as a mod for any layout: a Terminal or any agent (several at once), a first message, Code Mode or a worktree. |
+| [**threads-new**](threads-new) | The layout's New tab dialog, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
 
 Made for Windows. macOS and Linux should mostly work but are untested.
 
@@ -35,7 +35,8 @@ Made for Windows. macOS and Linux should mostly work but are untested.
 - **Peek.** Click a sub-agent and its terminal opens over the window, ready to type into. Its bar
   moves it into the side panel or closes it.
 - **New tab / New sub-agent** (`Ctrl+Shift+T`). A plain Terminal, or an agent (Shift+click
-  several: one tab each) with a first message, flags, Claude's Code Mode, or a new worktree.
+  several: one tab each) with flags, Claude's Code Mode, or a new worktree. You tell the agent
+  what to do in its own input once it opens.
   **New space** always makes a new space, on the machine you choose, even in a folder another
   space already uses. New sub-agent starts one under the tab's main agent
   (`hc run --parent`). Every field is optional.
@@ -98,7 +99,7 @@ agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/thread
 The New tab dialog of the layout, for whatever layout you use.
 
 - **Terminal first, then any agent Herdr knows.** Shift+click several agents to start one tab
-  each with the same first message.
+  each. No message box: you type into the agent itself, with its own commands and `@` files.
 - **New tab or New space.** New tab picks a space (grouped by machine when you use several).
   New space always makes a new one, on the machine you choose, in any folder, also one another
   space already works in.
