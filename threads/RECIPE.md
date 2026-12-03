@@ -111,19 +111,23 @@ Right of that:
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
-  - **Agents**: the tab's agents as a tree of two-line cards (sub-agents can start their own,
-    so it may run several levels deep). Each level is 20 px in: an 8 px rounded `input`-colored
-    elbow from 8 px inside the parent card. A card (`surface`, 1 px `border`, `input` when its
-    pane is focused, 8 px corners): a chevron when it started others (a click folds them away;
-    the card then shows a pill with their count, `+2`, and a 6 px dot in the most urgent of
-    their statuses), program icon (a terminal's: `terminal`), name, address, status; under it
-    the last line it printed when there is one worth reading (an agent's own hints under its
-    answer, such as "? for shortcuts" or "/clear to save", are skipped; a line equal to the name
-    is not repeated) or a terminal's folder. No "sub-agent" or "started n" footer: the tree
-    shows both. A click looks at it (see "Looking at an agent"). At the end of the second line,
-    always there, the buttons of a paneless one: Open in the side panel (`panel-right`),
-    Open as a pane in this tab (`external`), Stop ("Stop this agent" / "Stop this terminal";
-    the first click turns it into "Stop?" for 3 s, the second ends it and removes its record).
+  - **Agents**: the tab's agents as a tree of cards (sub-agents can start their own, so it may
+    run several levels deep), whose is whose shown by containment: what an agent started is
+    drawn inside its card, so the main agent's card holds its sub-agents, and each of those
+    holds its own. Cards alternate `surface` and `canvas` by depth (1 px `border`, `input` when
+    its pane is focused, 8 px corners, 10 px inside, 6 px apart), so each level reads as a box
+    in a box. A card's own part (6 px rounded, `hover` on hover; a click looks at it, see
+    "Looking at an agent"): program icon (a terminal's: `terminal`), name, address, status;
+    then the last line it printed when there is one worth reading (an agent's own hints under
+    its answer, such as "? for shortcuts" or "/clear to save", are skipped; a line equal to the
+    name is not repeated; a terminal's folder) and, at the end of that line, always there, the
+    buttons of a paneless one: Open in the side panel (`panel-right`), Open as a pane in this
+    tab (`external`), Stop ("Stop this agent" / "Stop this terminal"; the first click turns it
+    into "Stop?" for 3 s, the second ends it and removes its record). Under it, when it started
+    others: a 22 px line, a chevron and "2 sub-agents" (11.5 px `dim`, medium; "started 2"
+    when one is a terminal), then their cards. A click on the line folds them; folded, it adds
+    what waits under it, most urgent first, a 6 px dot and the count in each status's color
+    ("· 1 needs you · 1 working").
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
