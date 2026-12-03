@@ -73,7 +73,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   partial).
 - **Footer**, 44 px: Settings and Add machine, and at its right end the version button.
   - **Version button**, 26 px, 8 px in, 7 px corners, 12 px medium `dim`: "Threads 0.1.0";
-    on hover `hover` behind, `foreground`, and a 12 px `chevron-up` after it. A click opens a
+    a 12 px `chevron-up` after it, always (at 70 % at rest: it reads as a menu, not a label);
+    on hover `hover` behind, `foreground`, the chevron at full strength. A click opens a
     210 px popup menu (`threads-menu`, props `{ version }`): a `dim` 11.5 px title row
     "Threads 0.1.0", then Check for updates… (`refresh-cw`), Release notes (`book-open`: this
     version's GitHub release page) and View on GitHub (`external`).
@@ -132,12 +133,14 @@ Right of that:
 - **Details card**, floating at the top right of the tab, 300 px: machine with two 24 px
   buttons at the top right, Open in VS Code (`vscode`) and × that closes the card (the header's
   button brings it back), folder (`folder` icon, opens Files), branch with ↑↓, Changes `+71 −2` (opens
-  Changes), the pull request when `gh` knows one, sub-agents (`2 sub-agents · 1 terminal`,
-  `1 working`, opens Agents), how long it has worked or when it last changed. The
+  Changes), the pull request when `gh` knows one, sub-agents (`4 sub-agents · +3 · 1 terminal`:
+  the ones the tab's agents started, plus the ones those started; `1 working`, opens Agents), how long it has worked or when it last changed. The
   folder, Changes and sub-agents rows toggle: a second click closes the panel, and the row is
-  `raised` while its tab shows. Under the sub-agents row, each live sub-agent and terminal (28 px,
-  34 px in: program or terminal icon, name or command, Needs you / Working with a spinner / Idle /
-  Running), needing you first, then working; up to 5, then "n more in the Agents tab". A click
+  `raised` while its tab shows. Under the sub-agents row, each live sub-agent and terminal the tab's agents started
+  (28 px, 34 px in: program or terminal icon, name or command, Needs you / Working with a spinner /
+  Idle / Running); what it started in turn is not listed but counted in an 18 px `raised` chip
+  (`bot` 11 px and the number), and its state is the most urgent of it and those (the tooltip
+  says whose). Needing you first, then working; up to 5, then "n more in the Agents tab". A click
   peeks at it over the tab (`terminal.peek`), so a glance needs no side panel.
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab

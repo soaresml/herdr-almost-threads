@@ -7,7 +7,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme, shared, setShared, exec, window, checking, nextCommand, layout } from "herdr";
-import { threads, currentThread, icon, programIcon, folderLabel, elapsed, ago, find, ICON } from "./model.js";
+import { threads, currentThread, agentTree, icon, programIcon, folderLabel, elapsed, ago, find, ICON } from "./model.js";
 import { jumpTo } from "./actions.js";
 
 const SUBS_SHOWN = 5;
@@ -100,17 +100,25 @@ export default class Details extends View {
     run("layout.show", { id: "panel" });
   }
 
-  /** One sub-agent or terminal under the tab: its state at a glance; a click peeks at it. */
-  subRow(t, k) {
-    const st = k.status;
+  /** One sub-agent or terminal the tab's agents started: its state at a glance (the most urgent of
+   *  it and the ones it started, so nothing that needs you hides a level down), how many it started,
+   *  and a click peeks at it. */
+  subRow(t, k, below = []) {
+    const order = { blocked: 0, working: 1 };
+    const urgent = [k, ...below].reduce((a, b) => ((order[b.status] ?? 2) < (order[a.status] ?? 2) ? b : a));
+    const st = urgent.status;
+    const word0 = (x) => (x.status === "working" ? "working" : x.status === "blocked" ? "needs you" : "idle");
+    const tip = urgent === k ? "Peek at it (Esc closes)" : `${word0(k)[0].toUpperCase()}${word0(k).slice(1)}; ${urgent.name || "one it started"} ${word0(urgent)}. Peek at it (Esc closes)`;
     const color = st === "working" ? t.working : st === "blocked" ? t.blocked : t.dim;
     const word = st === "working" ? "Working" : st === "blocked" ? "Needs you" : k.agent ? "Idle" : "Running";
     const label = k.name || (k.agent ? k.program?.name : k.argv?.join(" ")) || k.address;
     return h_flex().id(`d-sub-${k.address}`).h(28).pl(34).pr(10).gap(8).items_center().rounded(7).cursor_pointer()
       .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Peek at it (Esc closes)").on_click(() => jumpTo(k.address))
+      .tooltip(tip).on_click(() => jumpTo(k.address))
       .child((k.agent ? programIcon(k.program, 13, t.muted) : null) ?? icon(k.agent ? "bot" : "terminal", 13, t.muted))
       .child(div().flex_1().min_w(0).truncate().child(label))
+      .when(below.length > 0, (el) => el.child(h_flex().flex_none().h(18).px(5).gap(3).items_center().rounded(5).bg(t.raised)
+        .text_size(11).text_color(t.muted).child(icon("bot", 11, t.muted)).child(String(below.length))))
       .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(color)
         .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(10).spin(900)))
         .when(st !== "working", (el) => el.child(div().size(6).rounded(3).bg(color)))
@@ -127,11 +135,23 @@ export default class Details extends View {
     const g = th.cwd ? this.git[th.cwd] : null;
     const subs = th.subs.filter((k) => k.agent);
     const working = subs.filter((k) => k.status === "working").length;
-    // Listed: the ones that need you first, then the working ones, then the rest.
+    // Listed: only what the tab's own agents started; what those started is a count on their row
+    // (the whole tree is the Agents tab's). Families that need you first, then working, then the rest.
+    const own = new Set(th.agents.map((a) => a.address));
+    const fams = [];
+    let top = -1; // the depth of the last of the tab's own agents passed in the tree's order
+    for (const n of agentTree(th)) {
+      if (own.has(n.address)) { top = n.depth; continue; }
+      if (n.depth <= top + 1 || !fams.length) fams.push({ k: n, below: [] });
+      else fams[fams.length - 1].below.push(n);
+    }
     const order = { blocked: 0, working: 1 };
-    const kids = [...th.subs].sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2));
+    const rank = (f) => Math.min(...[f.k, ...f.below].map((x) => order[x.status] ?? 2));
+    const kids = fams.sort((a, b) => rank(a) - rank(b));
+    const first = kids.filter((f) => f.k.agent).length;
+    const deeper = subs.length - first;
     const terms = th.subs.length - subs.length;
-    const count = [subs.length ? `${subs.length} sub-agent${subs.length > 1 ? "s" : ""}` : "", terms ? `${terms} terminal${terms > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
+    const count = [first ? `${first} sub-agent${first > 1 ? "s" : ""}${deeper ? ` · +${deeper}` : ""}` : "", terms ? `${terms} terminal${terms > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
     const sep = () => div().h(1).mx(10).my(4).bg(t.border);
     const stat = h_flex().gap(6).text_size(12.5).flex_none()
       .when((g?.add ?? 0) > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${g.add}`)))
@@ -161,7 +181,7 @@ export default class Details extends View {
         dim: !count, on: this.showing("agents"), tip: this.showing("agents") ? "Hide the Agents tab" : "All of them in the Agents tab", click: () => this.showPanel("agents"),
         tail: working ? h_flex().gap(4).items_center().text_size(12).text_color(t.working).child(svg(ICON("spinner")).size(11).spin(900)).child(`${working} working`) : null,
       }))
-      .children(kids.slice(0, SUBS_SHOWN).map((k) => this.subRow(t, k)))
+      .children(kids.slice(0, SUBS_SHOWN).map((f) => this.subRow(t, f.k, f.below)))
       .when(kids.length > SUBS_SHOWN, (el) => el.child(h_flex().id("d-more").h(24).pl(34).items_center().rounded(7).cursor_pointer()
         .text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(() => this.showPanel("agents"))
         .child(`${kids.length - SUBS_SHOWN} more in the Agents tab`)))

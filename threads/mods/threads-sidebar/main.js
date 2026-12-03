@@ -473,7 +473,8 @@ export default class Sidebar extends View {
       .on_hover((h, cx) => { if (this.verHover !== h) { this.verHover = h; cx.notify(); } })
       .on_click(() => openOverlay({ mod: "threads-menu", kind: "popup", width: 210, height: 138, props: { version: true } }))
       .child(`Threads ${VERSION}`)
-      .when(Boolean(this.verHover), (el) => el.child(icon("chevron-up", 12)));
+      // The chevron always shows (faint at rest): the version is a menu, not just a label.
+      .child(div().flex_none().opacity(this.verHover ? 1 : 0.7).child(icon("chevron-up", 12)));
   }
 
   render() {
