@@ -8,12 +8,18 @@
 // (a click shows it; the list also follows the shown tab when that moves to another machine), each
 // other machine with its Approval count; everything listed is that machine's alone.
 // props.part === "brand": the top row (window drag, sidebar toggle).
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
 import { VERSION, checkIfDue, available } from "./version.js";
 import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
 import { showPanel, panelShows, togglePanel } from "./actions.js";
+
+// A bot's face as herdr-claude-bot draws it: its picture on a tile of its colour (an older engine sends neither).
+const botFace = (b, size, t) => b.avatar
+  ? div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg((b.color ?? t.accent) + "33").flex().items_center().justify_center()
+    .child(image(`mods/herdr-claude-bot/avatars/${b.avatar}.png`).size(Math.round(size * 0.9)))
+  : div().size(size).flex_none().flex().items_center().justify_center().rounded(Math.round(size * 0.3)).bg(t.accent + "28").child(icon("bot-message-square", Math.round(size * 0.55), t.accent));
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 function toggleSidebar() {
@@ -199,6 +205,35 @@ export default class Sidebar extends View {
     return list.filter((th) => [th.title, th.space.name, th.branch, th.program?.name, ...th.subs.map((k) => k.name)].some((s) => s && s.toLowerCase().includes(q)));
   }
 
+  isBot(th) { return (shared("herdr-claude-bot.bots") ?? []).some((b) => b.tab && b.tab === th.id); }
+
+  /** Bots (herdr-claude-bot): each with what it needs; a click shows it and its Work panel. On this
+   *  computer only, and not among search results. */
+  bots(t) {
+    const list = shared("herdr-claude-bot.bots") ?? [];
+    const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
+    return v_flex().flex_none().pb(14).gap(1)
+      .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
+        .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
+          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } })).child(icon("plus", 13))))
+      .children(list.map((b) => {
+        const color = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : t.dim;
+        return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
+          .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
+          .on_click(() => { setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() }); showPanel("bot-work"); })
+          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id: b.id } }))
+          .child(botFace(b, 28, t))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
+            .child(div().truncate().text_size(12).text_color(color).child(b.note)));
+      }))
+      // Removed bots (herdr-claude-bot keeps the count): its Recently removed dialog.
+      .when((shared("herdr-claude-bot.removed") ?? 0) > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+        .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } }))
+        .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(shared("herdr-claude-bot.removed"))))));
+  }
+
   rows(t, all) {
     const list = this.filter(all);
     // Grouped by space unless turned off (Herdr itself works by space).
@@ -230,7 +265,8 @@ export default class Sidebar extends View {
         const now = l.kind === "space" ? spaceIds : (groups.find(([, mine]) => mine.some((th) => th.id === l.id))?.[1] ?? []).map((th) => th.id);
         if (now.join(",") === l.order || Date.now() > l.until) { this.landed = null; this.snap = true; }
       }
-      for (const [id, mine] of groups) out.push(this.group(t, id, mine, canDrag ? spaceIds : null));
+      // The first space right under the list's name needs no gap above it.
+      for (const [id, mine] of groups) out.push(this.group(t, id, mine, canDrag ? spaceIds : null, out.length === 0));
     } else {
       out.push(...active.map((th) => this.card(t, th, false)));
     }
@@ -313,7 +349,7 @@ export default class Sidebar extends View {
    *  tabs nested under it on a line in the space's own color, so the two levels read apart: the
    *  header larger (14.5 px, a 20 px badge), the tabs quieter (13 px), room between spaces. The header drags the
    *  whole space; a click folds it. */
-  group(t, id, mine, ids) {
+  group(t, id, mine, ids, first = false) {
     const sp = mine[0].space, closed = this.collapsedSpaces.has(id);
     const at = ids ? this.offset("space", id) : null;
     const lifted = this.dragging() && this.drag.id === id;
@@ -332,7 +368,7 @@ export default class Sidebar extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); newThread({ space: id }); })
         .child(icon("plus", 13)));
     const tabIds = mine.map((th) => th.id);
-    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(10).rounded(8)
+    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(first ? 0 : 10).rounded(8)
       .when(Boolean(ids), (el) => el
         .on_size_change((size) => { this.heights[id] = size.height; })
         .top(at.px).when(at.slide && !this.snap, (el) => el.transition("top", SLIDE)))
@@ -480,7 +516,8 @@ export default class Sidebar extends View {
   render() {
     const t = theme();
     if (props()?.part === "brand") return this.brand(t);
-    const every = threads();
+    // Bots have their own section, not a space among the others.
+    const every = threads().filter((th) => !this.isBot(th));
     // The machine listed: the shown tab's when that moves to another machine, else the one picked;
     // back to the shown tab's (else this computer) when the picked one is gone.
     const names = machineList();
@@ -506,7 +543,8 @@ export default class Sidebar extends View {
           .when(Boolean(this.query), (el) => el.child(div().id("search-clear").size(18).flex().items_center().justify_center().rounded(4)
             .hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.search.set_value(""); this.query = ""; cx.notify(); }).child(icon("x", 12)))))
         .child(this.iconButton(t, "group", "list-filter", grouped ? "Show tabs by recency" : "Group tabs by space", () => setShared("threads.grouped", !grouped))
-          .when(grouped, (el) => el.text_color(t.accent)))
+          // Lit only off the default (by space): like a filter, it shows that the list isn't as it starts.
+          .when(!grouped, (el) => el.text_color(t.accent)))
         .child(this.iconButton(t, "new-space", "folder-plus", "New space: pick its folder and start its first tab", () => newThread({ add: true, ...this.machineProps() })))
         .child(this.iconButton(t, "new-thread", "square-pen", "New tab (Ctrl+Shift+T)", () => newThread(this.machineProps()))))
       .child(v_flex().id("thread-list").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar()
@@ -514,6 +552,9 @@ export default class Sidebar extends View {
         .on_mouse_up("left", (_e, cx) => this.dragEnd(cx))
         // A drag that leaves the list is put back where it started.
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
+        .when(this.view === null && !this.query.trim(), (el) => el.child(this.bots(t))
+          // What follows the bots gets a name like theirs, so the two read as two parts.
+          .child(h_flex().flex_none().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(grouped ? "Spaces" : "Tabs")))
         .children(body))
       .child(this.footer(t, names, every));
   }

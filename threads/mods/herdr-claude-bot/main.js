@@ -1,0 +1,817 @@
+// Bots: long-running Claude Code sessions with their own folder, work items and sub-agents, kept in
+// ~/.herdr-claude-bot; their memory is Claude's own auto memory.
+// One mod, for any layout. props.part: "work" (default: the Work panel), "list" (the bots, for a
+// sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog),
+// "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
+import { View, div, svg, image } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, readTextFile } from "herdr";
+import * as B from "./bots.js";
+import * as M from "./memory.js";
+import { base, shortId, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES } from "./core.js";
+
+const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
+const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
+const STATE = {
+  needs_you: ["Needs you", "blocked"], stalled: ["Stalled", "blocked"], unchecked: ["No result", "blocked"],
+  working: ["Working", "working"], waiting: ["Waiting", "muted"], done: ["Done", "done"], canceled: ["Canceled", "dim"],
+};
+const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
+// The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
+const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id } });
+/** What else there is to do with a bot: its CLAUDE.md and folder, and clearing its conversation. */
+const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: 107, props: { part: "more", id } });
+const clearOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "clear", id } });
+/** Its name, picture and colour, in one dialog. */
+const editOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 600, props: { part: "edit", id } });
+/** The lists' last line while there are removed bots: opens Recently removed. */
+const removedRow = (t, id) => h_flex().id(id).flex_none().h(30).mt(4).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(12.5).text_color(t.dim)
+  .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => removedDialog())
+  .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(shared("herdr-claude-bot.removed"))));
+/** A bot's face: its picture on a tile of its colour. */
+const face = (look, size) => div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg(look.color + "33").flex().items_center().justify_center()
+  .child(image(`mods/herdr-claude-bot/avatars/${look.avatar}.png`).size(Math.round(size * 0.9)));
+/** Recently removed: bring a removed bot back, or delete it for good. */
+const removedDialog = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } });
+const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } });
+const mono = () => settings().font_family ?? "JetBrains Mono";
+
+// A project's badge as the threads sidebar draws it (same two letters, same color), without importing it.
+const MARK = { ansi6: "#4fc6c0", ansi3: "#f0a35a", ansi4: "#6ea0f5", ansi5: "#b391f2", ansi2: "#5fd08a", ansi1: "#ef7aa6" };
+function monogram(name) {
+  const parts = (name ?? "").replace(/^[~.]+/, "").trim().split(/[\s\-_.\/\\]+/).filter(Boolean);
+  if (!parts.length) return "~";
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  const w = [...parts[0]];
+  return (w.length > 1 ? w[0] + w[w.length - 1] : w[0]).toUpperCase();
+}
+function badge(name) {
+  const space = spaces().find((s) => s.name === name), stored = space && (shared("space.colors") ?? {})[space.id];
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  const c = stored ? (stored.startsWith("#") ? stored : MARK[stored] ?? MARK.ansi6) : Object.values(MARK)[h % 6];
+  return div().flex_none().h(20).min_w(24).px(3).rounded(4).bg(c + "24").flex().items_center().justify_center().text_size(11).font_bold().text_color(c).child(monogram(name));
+}
+
+/** Puts text where the agent in `terminal` types, without pressing Enter: through the clipboard and
+ *  terminal.paste (mods can't type into a terminal); the clipboard comes back after. Needs a cx that
+ *  reaches the clipboard (a click's or a timer's). */
+function paste(text, terminal, cx) {
+  const pane = panes().find((p) => p.terminal === terminal);
+  if (pane) {
+    const space = spaces().find((s) => s.tabs.some((x) => x.id === pane.tab));
+    if (space && !space.active) run("space.select", { id: space.id });
+    run("tab.select", { id: pane.tab });
+    run("pane.focus", { pane: pane.pane });
+  } else run("pane.focus", { terminal });
+  // Pasted at once, it would land wherever the keyboard still is (the panel that was clicked).
+  cx.timer.after(150, (cx) => {
+    const before = cx.read_from_clipboard();
+    cx.write_to_clipboard(text);
+    run("terminal.paste");
+    if (before !== undefined && before !== null) cx.timer.after(600, (cx) => { if (cx.read_from_clipboard() === text) cx.write_to_clipboard(before); });
+  });
+}
+
+/** A file as Claude's input names it: "@path ", quoted when it has spaces. */
+function mention(file) {
+  const path = window()?.platform === "windows" ? file.replace(/\//g, "\\") : file;
+  return `@${/\s/.test(path) ? `"${path}"` : path} `;
+}
+
+/** Puts `text` in the bot's input (a memory's "@file ", a work item's "[Work 2] "), for the person
+ *  to say the rest. A bot that isn't running starts first, and gets it once Claude is ready. */
+function askBot(id, text, cx) {
+  const ready = (k) => k?.agentRuns && k.status && k.status !== "working" && k.status !== "blocked";
+  const term = B.terminalOf(id);
+  if (ready(term)) { paste(text, term.address, cx); return; }
+  if (!term?.agentRuns) cx.spawn(async (cx) => { await B.open(id, cx); });
+  const wait = (n, cx) => {
+    const k = B.terminalOf(id);
+    if (ready(k)) paste(text, k.address, cx);
+    else if (n > 0) cx.timer.after(250, (cx) => wait(n - 1, cx));
+    else notify({ title: "The bot isn't ready", body: "Try again once it has started.", level: "warning" });
+  };
+  cx.timer.after(400, (cx) => wait(120, cx));
+}
+
+/** A sub-agent named in a work item: its live terminal first, else the ended one, else null. */
+function workerOf(name) {
+  const ts = terminals(), is = (k) => k.name === name || k.address === name;
+  return ts.find((k) => is(k) && k.state === "live") ?? ts.find(is) ?? null;
+}
+
+/** How many agents run under a terminal, at any depth. */
+function agentsUnder(address) {
+  const ts = terminals().filter((k) => k.state === "live"), under = new Set([address]);
+  let n = 0;
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const k of ts) if (k.parent && under.has(k.parent) && !under.has(k.address)) { under.add(k.address); grew = true; if (k.program?.agent) n++; }
+  }
+  return n;
+}
+
+/** Shows an agent: its pane when it has one, else a peek (threads' own, through its shared
+ *  "threads.peek.soon", when the layout is threads; Herdr's otherwise). */
+function lookAt(address, name) {
+  const k = terminals().find((x) => x.address === address);
+  if (k?.state !== "live") { notify({ title: "Not running", body: `${name || address} has ended.`, level: "info", timeout: 2500 }); return; }
+  const pane = panes().find((p) => p.terminal === address);
+  if (pane) {
+    const space = spaces().find((s) => s.tabs.some((x) => x.id === pane.tab));
+    if (space && !space.active) run("space.select", { id: space.id });
+    run("tab.select", { id: pane.tab });
+    run("pane.focus", { pane: pane.pane });
+  } else if (has(layout(), "threads-panel")) setShared("threads.peek.soon", { address, at: Date.now() });
+  else run("terminal.peek", { terminal: address });
+}
+
+const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "dim"], done: ["Done", "done"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
+
+/** Opens one of the bot's files: in threads' Files tab, else with the system's program. */
+function openFile(path) {
+  if (has(layout(), "threads-panel")) {
+    setShared("threads.file", { path, line: null, on: null, from: null, at: Date.now() });
+    run("layout.select", { stack: "panel-body", child: "files" });
+    run("layout.show", { id: "panel" });
+    return;
+  }
+  const p = window()?.platform;
+  if (p === "windows") exec("cmd", ["/c", "start", "", path.replace(/\//g, "\\")]);
+  else exec(p === "macos" ? "open" : "xdg-open", [path]);
+}
+
+function openFolder(path) {
+  const p = window()?.platform;
+  if (p === "windows") exec("explorer", [path.replace(/\//g, "\\")]);
+  else exec(p === "macos" ? "open" : "xdg-open", [path]);
+}
+
+export default class Bots extends View {
+  init(p, cx) {
+    this.part = p?.part ?? props()?.part ?? "work";
+    if (this.part === "new") {
+      this.name = InputState.new({ placeholder: "Name your bot" });
+      this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
+      this.purpose.set_auto_grow(3, 6);
+      this.projects = []; this.limit = 3;
+      // A picture picked at random, to change with a click on it.
+      this.code = shortId();
+      this.look = { avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: TILES[Math.floor(Math.random() * TILES.length)] };
+      // The part of CLAUDE.md being filled in lights up on the right.
+      this.lit = "name";
+      for (const [state, key] of [[this.name, "name"], [this.purpose, "purpose"]]) {
+        state.on("focus", (_e, cx) => { this.lit = key; cx.notify(); });
+        state.on("change", (_e, cx) => cx.notify());
+      }
+      this.name.focus();
+      return;
+    }
+    if (["menu", "remove", "edit", "more", "clear", "removed"].includes(this.part)) {
+      this.handle = cx.focus_handle();
+      if (this.part === "removed") { this.gone = null; this.armed = null; this.busy = null; cx.spawn(async (cx) => { this.gone = await B.removedList(); cx.notify(); }); }
+      if (this.part === "edit") {
+        this.newName = InputState.new({ placeholder: "Name" });
+        this.newName.on("submit", (_e, cx) => this.save(cx));
+        this.newName.on("change", (_e, cx) => cx.notify());
+        this.newName.focus();
+      } else this.handle.focus();
+      if (this.part !== "menu" && !checking()) cx.spawn(async (cx) => {
+        await B.reload(); this.ready = true;
+        const b = B.get(props().id);
+        if (this.part === "edit" && b) { this.newName.set_value(b.name); this.draft = { ...b.look }; }
+        cx.notify();
+      });
+      return;
+    }
+    this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null; this.taskOpen = null;
+    this.watches = new Map(); this.memFor = null; this.memBot = null; this.seenAt = null; this.drill = null;
+    this.find = InputState.new({ placeholder: "Search" });
+    this.memOpen = null; this.memFile = null; this.bodies = new Map(); // the memory shown open, and the texts read
+    this.find.on("change", (_e, cx) => cx.notify());
+    this.reply = InputState.new({ placeholder: "Your answer" });
+    this.reply.on("submit", (_e, cx) => { const i = this.replyTo, text = this.reply.value().trim(); if (i && text) this.answer(i, text, cx); });
+    if (checking()) return;
+    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
+    cx.timer.every(2000, (cx) => { this.serve(cx); });
+    this.serve(cx);
+  }
+
+  /** Pictures to pick from, and tile colours under them. */
+  picker(t, look, pick, size = 56) {
+    const tile = (a) => div().id(`pk-${a}`).size(size).flex().items_center().justify_center().rounded(12).cursor_pointer().bg(look.color + "33")
+      .when(a === look.avatar, (el) => el.border_2().border_color(t.accent)).when(a !== look.avatar, (el) => el.hover((s) => s.bg(look.color + "55")))
+      .on_click((_e, cx) => { pick({ avatar: a }, cx); }).child(image(`mods/herdr-claude-bot/avatars/${a}.png`).size(Math.round(size * 0.86)));
+    const swatch = (c) => div().id(`pc-${c}`).size(22).rounded(11).cursor_pointer().bg(c).border_2().border_color(c === look.color ? t.foreground : "#00000000")
+      .on_click((_e, cx) => { pick({ color: c }, cx); });
+    return v_flex().gap(10)
+      .child(div().flex().flex_wrap().gap(8).children(AVATARS.map(tile)))
+      .child(h_flex().gap(8).items_center().children(TILES.map(swatch)));
+  }
+
+  serve(cx) { cx.spawn(async (cx) => { await B.tick(this, cx); }); }
+  async close() { B.release(this); for (const w of this.watches?.values() ?? []) w.cancel(); }
+
+  button(t, id, label, action, solid) {
+    return div().id(id).h(28).px(11).flex().flex_none().items_center().rounded(7).border_1().cursor_pointer().text_size(12.5)
+      .border_color(solid ? t.foreground : t.border).bg(solid ? t.foreground : t.raised).text_color(solid ? t.background : t.foreground).when(Boolean(solid), (el) => el.font_semibold())
+      .hover((s) => s.opacity(0.88)).on_click(action).child(div().max_w(220).truncate().child(label));
+  }
+  small(t, id, name, tip, action) {
+    return div().id(id).size(28).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip).on_click(action).child(icon(name, 14));
+  }
+
+  answer(item, text, cx) {
+    const id = this.id;
+    cx.spawn(async (cx) => {
+      if (await B.tell(id, `[Work ${item.id}] My answer: ${text}. Update the work item and carry on.`)) {
+        this.answered = { file: item.file, at: Date.now() }; this.replyTo = null; this.reply.set_value("");
+      }
+      cx.notify();
+    });
+  }
+
+  /** Something the bot asks: the only card, red-edged, its question and answers right in it. */
+  askCard(t, i) {
+    const sent = this.answered?.file === i.file && Date.now() - this.answered.at < 60000;
+    const line = (text) => div().text_size(12.5).text_color(t.muted).child(text);
+    const who = i.workers.join(", ") || base(i.project);
+    return v_flex().id(`w-${i.file}`).flex_none().p(12).gap(6).rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface)
+      .child(h_flex().gap(8).items_center().text_size(13)
+        .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).tooltip(i.title).child(i.title))
+        .when(Boolean(who), (el) => el.child(div().flex_none().max_w(160).truncate().text_size(12).text_color(t.dim).child(who))))
+      .when(sent, (el) => el.child(line("Sent. The bot is taking it from here.")))
+      .when(!sent, (el) => el
+        .child(line(i.question || "A sub-agent is waiting for approval. Open it under Agents."))
+        .when(Boolean(i.question), (el) => el.child(h_flex().gap(6).flex_wrap()
+          .children(i.options.map((o, n) => this.button(t, `o-${n}-${i.file}`, o, (_e, cx) => this.answer(i, o, cx), n === 0).tooltip(o)))
+          .child(this.button(t, `r-${i.file}`, "Reply…", (_e, cx) => { this.replyTo = i; this.reply.focus(); cx.notify(); }))))
+        .when(this.replyTo?.file === i.file, (el) => el.child(h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.input).bg(t.canvas)
+          .child(Input.new(this.reply).flex_1().h(32).text_size(13).text_color(t.foreground)))));
+  }
+
+  /** The blue icon that puts `text` in the bot's input (Ask the bot about this). */
+  askIcon(t, key, text) {
+    const id = this.id;
+    return div().id(`${key}-ask`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+      .bg(t.accent + "1f").text_color(t.accent).hover((s) => s.bg(t.accent + "33")).tooltip("Ask the bot about this")
+      .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child(icon("message-square-plus", 15));
+  }
+
+  /** A state at a row's right: a dot (a spinner while working) and its word, in its colour. */
+  stateMark(t, state) {
+    const [word, color] = STATE[state];
+    const mark = state === "working" ? svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)
+      : ["waiting", "canceled"].includes(state) ? null : div().size(7).flex_none().rounded(4).bg(t[color]);
+    return h_flex().flex_none().gap(6).items_center().mt(1).text_size(12).text_color(t[color]).when(Boolean(mark), (el) => el.child(mark)).child(word);
+  }
+
+  /** One work item as a row, like a memory: a click opens it in place (its sub-agents, its result
+   *  or what it waits for, and Ask the bot), a second closes it. */
+  taskRow(t, i) {
+    const open = this.taskOpen === i.file;
+    const first = (s) => (s ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
+    const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", done: first(i.result), working: i.workers.join(", ") }[i.state];
+    const sub = [base(i.project), open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
+    return v_flex().id(`w-${i.file}`).flex_none().px(8).py(6).rounded(7).cursor_pointer().when(open, (el) => el.bg(t.hover)).when(!open, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => { this.taskOpen = open ? null : i.file; cx.notify(); })
+      .child(h_flex().w_full().gap(10).items_start()
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(13).line_height("19px").text_color(t.foreground).when(!open, (el) => el.truncate()).child(i.title))
+          .when(Boolean(sub), (el) => el.child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(sub)))
+          .when(i.state === "stalled", (el) => el.child(h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
+            (_e, cx) => { cx.stop_propagation(); this.answer(i, "nothing is running for this; check it and continue or say what it waits for", cx); })))))
+        .child(this.stateMark(t, i.state)))
+      .when(open, (el) => el.child(this.taskDetail(t, i)));
+  }
+
+  /** An open work item: its sub-agents (each with its state and how many run under it; a click
+   *  shows it), its result or what it waits for, its number, and Ask the bot ("[Work 2] "). */
+  taskDetail(t, i) {
+    const chips = i.workers.map((w) => {
+      const k = workerOf(w), live = k?.state === "live";
+      const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "dim"] : ["Ended", "dim"];
+      const n = live ? agentsUnder(k.address) : 0;
+      return h_flex().id(`wk-${i.file}-${w}`).h(24).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.border).bg(t.raised).cursor_pointer()
+        .text_size(12).text_color(t.foreground).hover((s) => s.border_color(t.accent + "80")).tooltip(live ? `Look at ${w}` : `${w} has ended`)
+        .on_click((_e, cx) => { cx.stop_propagation(); lookAt(k?.address ?? w, w); })
+        .child(div().size(7).flex_none().rounded(4).bg(t[color])).child(`${w} · ${word}`)
+        .when(n > 0, (el) => el.child(div().text_color(t.muted).child(`+${n}`)));
+    });
+    const text = ["done", "unchecked", "canceled"].includes(i.state) ? i.result : i.state === "waiting" ? i.waiting_for : "";
+    const lines = (text ?? "").split("\n");
+    return v_flex().w_full().mt(8).pt(8).gap(8).border_t(1).border_color(t.border)
+      .when(chips.length > 0, (el) => el.child(div().text_size(12).text_color(t.dim).child("Sub-agents")).child(h_flex().gap(6).flex_wrap().children(chips)))
+      .when(Boolean(text), (el) => el.child(v_flex().text_size(12.5).line_height("19px").text_color(t.foreground)
+        .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
+        .when(lines.length > 12, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in its file"))))
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().text_size(11.5).font_family(mono()).text_color(t.dim).child(`Work ${i.id}`))
+        .child(this.askIcon(t, `w-${i.file}`, `[Work ${i.id}] `)));
+  }
+
+  /** A sub-agent of the bot that no work item names: a click shows it. */
+  looseRow(t, k) {
+    const [word, color] = AGENT_WORD[k.status] ?? ["Idle", "dim"];
+    return h_flex().id(`lo-${k.address}`).flex_none().px(8).py(6).gap(10).items_start().rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
+      .tooltip(`Look at ${k.name || k.address}`).on_click(() => lookAt(k.address, k.name))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(13).line_height("19px").text_color(t.foreground).child(k.name || k.address))
+        .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child("Running, but in no work item")))
+      .child(h_flex().flex_none().gap(6).items_center().mt(1).text_size(12).text_color(t[color])
+        .child(div().size(7).flex_none().rounded(4).bg(t[color])).child(word));
+  }
+
+  /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
+  work(t, v) {
+    const asks = v.items.filter((i) => i.state === "needs_you"), ended = v.items.filter((i) => i.state === "done" || i.state === "canceled");
+    const going = v.items.filter((i) => !asks.includes(i) && !ended.includes(i));
+    const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
+    return [
+      ...(v.status === "blocked" ? [h_flex().flex_none().p(12).gap(8).items_center().rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface).text_size(13)
+        .child(icon("shield-alert", 14, t.blocked)).child(div().flex_1().child("The bot is waiting for your approval.")).child(this.button(t, "appr", "Show", (_e, cx) => cx.spawn(async (cx) => B.open(v.id, cx))))] : []),
+      ...(asks.length ? [label("Needs you"), ...asks.map((i) => this.askCard(t, i))] : []),
+      ...(going.length || v.loose.length ? [label("In progress"), ...going.map((i) => this.taskRow(t, i)), ...v.loose.map((k) => this.looseRow(t, k))] : []),
+      ...(!asks.length && !going.length && !v.loose.length ? [v_flex().flex_none().py(28).gap(6).items_center().text_color(t.dim).child(icon("circle-check", 20, t.dim)).child(div().text_size(13).child(v.status === "off" ? "Start the bot and tell it what to do." : "No open work."))] : []),
+      ...(ended.length ? [h_flex().id("ended").flex_none().mt(6).h(24).px(2).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => { this.closed = !this.closed; cx.notify(); }).child(icon(this.closed ? "chevron-down" : "chevron-right", 13)).child(`Finished ${ended.length}`)] : []),
+      ...(this.closed ? ended.slice(0, 30).map((i) => this.taskRow(t, i)) : []),
+    ];
+  }
+
+  // ---- Memory tab: Claude's own memory of this bot and of each of its projects ----------------
+
+  /** Whose memory the tab shows: this bot, then its projects. */
+  memSources(v) {
+    return [{ key: v.memDir, label: "This bot", bot: true, look: v.look }, ...projectsOf(v.claude).map((p) => ({ key: memoryDir(home(), p), label: base(p) }))];
+  }
+
+  /** Reads when the tab opens on a bot, then watches its folders while the tab shows. Nothing while closed. */
+  syncMemory(v, cx) {
+    const dirs = v && this.tab === "memory" ? this.memSources(v).map((s) => s.key) : [];
+    const want = dirs.length ? `${v.id}|${dirs.join("|")}` : null;
+    if (want === this.memFor) return;
+    for (const w of this.watches.values()) w.cancel();
+    this.watches.clear();
+    // Each time the tab opens, "new" counts from the last time it was looked at.
+    if (want && (!this.memFor || v.id !== this.memBot)) this.seenAt = null;
+    if (v?.id !== this.memBot) this.drill = null;
+    this.memFor = want; this.memBot = want ? v.id : null;
+    if (!want) return;
+    cx.spawn(async (cx) => {
+      if (this.seenAt === null) { const before = await M.look(v.id); this.seenAt = before || Date.now(); }
+      this.reading = true; cx.notify();
+      for (const d of dirs) { if (this.memFor !== want) return; await M.scan(d); cx.notify(); }
+      this.reading = false; cx.notify();
+      for (const d of dirs) this.watchMemory(d, want, cx);
+    });
+  }
+  watchMemory(dir, want, cx) {
+    cx.spawn(async (cx) => {
+      while (this.memFor === want) {
+        // Claude makes the memory folder when it first remembers something: until then, watch the
+        // folder above it (the conversations), and read the memory once it shows up.
+        const there = await M.exists(dir);
+        const w = watchFolder(there ? dir : dir.replace(/\/memory$/, ""));
+        this.watches.set(dir, w);
+        let paths;
+        try { paths = await w; } catch { return; } // not even the folder above yet: read again when the tab opens
+        if (this.memFor !== want) return;
+        if (!there && !paths.some((p) => /[\\/]memory([\\/]|$)/i.test(p))) continue;
+        await M.scan(dir, there ? paths : null);
+        if (this.memFile) this.bodies.set(this.memFile, memoryBody(await readTextFile(this.memFile).catch(() => null)));
+        cx.notify();
+      }
+    });
+  }
+
+  newBadge(t, n) {
+    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
+  }
+
+  /** One memory. A click opens it in place (its text, then Ask the bot… and Open file), a second
+   *  closes it. One open at a time. */
+  memLine(t, key, i, sub, isNew) {
+    const hot = this.hov === key, open = this.memOpen === key;
+    const text = open || i.title.length <= 120 ? i.title : i.title.slice(0, 118).trimEnd() + "…";
+    const b = open ? this.bodies.get(i.file) : null;
+    return v_flex().id(key).flex_none().px(8).py(6).rounded(7).cursor_pointer().when(hot || open, (el) => el.bg(t.hover))
+      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
+      .when(!open, (el) => el.tooltip(i.title))
+      .on_click((_e, cx) => {
+        this.memOpen = open ? null : key; this.memFile = open ? null : i.file;
+        if (!open) cx.spawn(async (cx) => { this.bodies.set(i.file, memoryBody(await readTextFile(i.file).catch(() => null))); cx.notify(); });
+        cx.notify();
+      })
+      .child(h_flex().w_full().gap(8).items_start()
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().when(!open, (el) => el.max_h(38).overflow_hidden()).text_size(13).line_height("19px").text_color(t.foreground).child(text))
+          .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub)))
+        .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
+        .when(open, (el) => el.child(div().pt(2).child(icon("chevron-up", 14, t.dim)))))
+      .when(open, (el) => el.child(this.memText(t, key, i, b)));
+  }
+
+  /** An open memory: its text (up to 12 lines), its file's name, then two icons: Ask the bot (the main
+   *  one: `accent` on a faint `accent` tile) and Open file (`muted`, a tile only under the pointer). */
+  memText(t, key, i, b) {
+    const lines = b === undefined ? ["Reading…"] : b?.text ? b.text.split("\n") : ["This memory has no text."];
+    const more = lines.length > 12 || (b?.text?.length ?? 0) > 900;
+    const id = this.id;
+    return v_flex().w_full().mt(8).pt(8).gap(8).border_t(1).border_color(t.border)
+      .child(v_flex().max_h(228).overflow_hidden().text_size(12.5).line_height("19px").text_color(t.foreground)
+        .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
+      .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file")))
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()))
+        .child(div().id(`${key}-ask`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+          .bg(t.accent + "1f").text_color(t.accent).hover((s) => s.bg(t.accent + "33")).tooltip("Ask the bot about this")
+          .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, mention(i.file), cx); }).child(icon("message-square-plus", 15)))
+        .child(div().id(`${key}-open`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+          .text_color(t.muted).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Open the file")
+          .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); }).child(icon("external", 14))));
+  }
+
+  /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */
+  sourceRow(t, s, seen, now) {
+    const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length;
+    return h_flex().id(`ms-${s.key}`).flex_none().h(36).px(8).gap(9).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
+      .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
+      .child(s.bot ? face(s.look, 22) : badge(s.label))
+      .child(div().min_w(0).truncate().font_medium().child(s.label))
+      .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh)))
+      .child(div().flex_1())
+      .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} memor${n === 1 ? "y" : "ies"} · ${ago(s.items[0].at, now) || "—"}` : "none yet"));
+  }
+
+  /** Everything one source remembers, newest first, with a search. */
+  memoryList(t, s, seen, now) {
+    const q = this.find.value().trim().toLowerCase();
+    const shown = q ? s.items.filter((i) => i.title.toLowerCase().includes(q) || i.name.toLowerCase().includes(q)) : s.items;
+    return [
+      h_flex().id("m-back").flex_none().h(34).px(4).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
+        .on_click((_e, cx) => { this.drill = null; cx.notify(); })
+        .child(icon("chevron-left", 14, t.muted)).child(div().min_w(0).truncate().font_semibold().child(s.label)).child(div().flex_1())
+        .child(div().flex_none().text_size(12).text_color(t.dim).child(`${s.items.length} memor${s.items.length === 1 ? "y" : "ies"}`))
+        .when(s.items.length > 0, (el) => el.child(this.link(t, "m-index", "MEMORY.md", "Open Claude's index of these memories", `${s.key}/MEMORY.md`))),
+      h_flex().flex_none().h(30).px(10).gap(8).mb(4).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface)
+        .child(icon("search", 13, t.dim)).child(Input.new(this.find).flex_1().h(28).text_size(12.5).text_color(t.foreground)),
+      ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, ago(i.at, now) || i.name, i.at > seen)),
+      ...(shown.length ? [] : [div().flex_none().py(12).text_size(12.5).text_color(t.dim).child(q ? "Nothing matches." : "Nothing remembered yet.")]),
+    ];
+  }
+
+  /** Small text that opens a file, inside a row that does something else on click. */
+  link(t, id, label, tip, path) {
+    return div().id(id).flex_none().text_size(12).text_color(t.muted).cursor_pointer().hover((el) => el.text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); openFile(path); }).child(label);
+  }
+
+  memory(t, v) {
+    const now = Date.now(), seen = this.seenAt ?? Infinity;
+    const sources = this.memSources(v).map((s) => ({ ...s, items: M.entries(s.key) }));
+    const open = this.drill && sources.find((s) => s.key === this.drill);
+    if (open) return this.memoryList(t, open, seen, now);
+    const [bot, ...projects] = sources;
+    const used = projects.filter((s) => s.items.length).sort((a, b) => b.items[0].at - a.items[0].at);
+    const empty = projects.filter((s) => !s.items.length);
+    const recent = newest(sources, 5);
+    const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
+    const note = (text) => div().flex_none().px(8).py(6).text_size(12.5).text_color(t.dim).child(text);
+    return [
+      label("Just learned"),
+      ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, `${i.from} · ${ago(i.at, now)}`, i.at > seen)),
+      ...(recent.length ? [] : [note(this.reading ? "Reading…" : "Nothing yet. Claude saves what it learns by itself.")]),
+      label(projects.length ? `This bot and ${projects.length} project${projects.length > 1 ? "s" : ""}` : "This bot"),
+      this.sourceRow(t, bot, seen, now),
+      ...used.map((s) => this.sourceRow(t, s, seen, now)),
+      ...(empty.length ? [note(`No memories yet: ${empty.map((s) => s.label).join(", ")}`)] : []),
+    ];
+  }
+
+  workPanel(t, cx) {
+    const all = B.list(), here = B.shownBot();
+    if (here && here !== this.here) { this.id = here; this.replyTo = null; this.said = null; }
+    this.here = here;
+    if (!B.get(this.id)) this.id = all[0]?.id ?? null;
+    const v = this.id ? B.view(this.id) : null;
+    if (!checking()) this.syncMemory(v, cx);
+    if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot-message-square", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
+    const seg = (id, label) => div().id(`seg-${id}`).h(26).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
+      .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
+    const off = v.status === "off", color = v.status === "blocked" ? t.blocked : v.status === "working" ? t.working : t.dim;
+    const go = (fresh) => (_e, cx) => { cx.spawn(async (cx) => { await B.open(v.id, cx, fresh); cx.notify(); }); cx.notify(); };
+    // A new conversation the "…" menu asked for, once.
+    const fresh = shared("herdr-claude-bot.fresh");
+    if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.open(v.id, cx, true); cx.notify(); }); }
+    const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
+    const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
+    const unseen = this.tab === "memory" && this.seenAt ? this.memSources(v).reduce((n, s) => n + M.entries(s.key).filter((x) => x.at > this.seenAt).length, 0) : 0;
+    return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
+      .child(h_flex().flex_none().h(56).pl(6).pr(12).gap(6).items_center().border_b(1).border_color(t.border)
+        .child(h_flex().id("hd-edit").min_w(0).gap(10).items_center().pl(8).pr(12).py(6).rounded(9).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Edit name and picture")
+          .on_click(() => editOf(v.id))
+          .child(div().relative().child(face(v.look, 30)).child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(color)))
+          .child(v_flex().min_w(0)
+            .child(div().truncate().text_size(13).font_semibold().child(v.name))
+            .child(div().truncate().text_size(12).text_color(v.status === "blocked" ? t.blocked : t.dim)
+              .child(unseen ? `${state} · ${unseen} new memor${unseen === 1 ? "y" : "ies"}` : state))))
+        .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks")).child(seg("memory", "Memory"))
+        .when(off, (el) => el.child(this.button(t, "start", B.isStarting(v.id) ? "Starting…" : "Start", go(false), true)))
+        .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
+      .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)));
+  }
+
+  listPart(t) {
+    const here = B.shownBot();
+    return v_flex().size_full().min_h(0).p(8).gap(1).bg(t.chrome ?? t.surface)
+      .child(h_flex().flex_none().h(28).px(8).items_center().text_size(12.5).text_color(t.dim).child(div().flex_1().child("Bots")).child(this.small(t, "l-new", "plus", "New bot", () => newBot())))
+      .children(B.list().map((b) => {
+        const v = B.view(b.id);
+        return h_flex().id(`l-${b.id}`).flex_none().h(34).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).when(here === b.id, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => cx.spawn(async (cx) => B.open(b.id, cx)))
+          .on_mouse_down("right", () => botMenu(b.id))
+          .child(face(b.look, 22)).child(div().flex_1().min_w(0).truncate().child(b.name))
+          .when(v.needs > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Needs you")));
+      }))
+      .when((shared("herdr-claude-bot.removed") ?? 0) > 0, (el) => el.child(removedRow(t, "l-removed")));
+  }
+
+  /** The folders to offer as projects: this computer's Herdr spaces, then any other folder picked. */
+  projectChoices() {
+    const key = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const out = [], seen = new Set();
+    for (const sp of spaces()) {
+      // Not this computer's, or the bots' own space (its folder is under ~/.herdr-claude-bot).
+      if (sp.machine || !sp.folder || seen.has(key(sp.folder)) || key(sp.folder).startsWith(key(B.root()))) continue;
+      seen.add(key(sp.folder)); out.push({ path: sp.folder, name: sp.name });
+    }
+    for (const p of this.projects) if (!seen.has(key(p))) { seen.add(key(p)); out.push({ path: p, name: base(p) }); }
+    return { out, key };
+  }
+
+  dialog(t) {
+    const close = () => closeOverlay(props().overlay);
+    const name = this.name.value().trim(), purpose = this.purpose.value().trim();
+    const make = (_e, cx) => {
+      if (this.busy || !this.name.value().trim()) return;
+      this.busy = true; this.error = null; cx.notify();
+      cx.spawn(async (cx) => {
+        try {
+          const id = await B.create({ name: this.name.value(), purpose: this.purpose.value(), projects: this.projects, limit: this.limit, ...this.look, want: this.code });
+          setShared("herdr-claude-bot.open", { id, at: Date.now() });
+          close();
+        } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
+      });
+    };
+    const label = (text) => div().mt(6).text_size(12.5).font_medium().text_color(t.muted).child(text);
+    const step = (id, text, by) => div().id(id).w(22).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => { this.limit = Math.min(9, Math.max(1, this.limit + by)); this.lit = "limit"; cx.notify(); }).child(text);
+    // Projects: the Herdr spaces as chips to tick; any other folder through "Other folder…".
+    const { out: choices, key } = this.projectChoices();
+    const picked = new Set(this.projects.map(key));
+    const chip = (c, n) => {
+      const on = picked.has(key(c.path));
+      return h_flex().id(`pj-${n}`).h(30).pl(6).pr(10).gap(7).items_center().rounded(15).border_1().cursor_pointer().text_size(13).tooltip(c.path)
+        .border_color(on ? t.accent + "66" : t.border).bg(on ? t.accent + "1f" : t.surface).hover((s) => s.border_color(t.accent + "99"))
+        .on_click((_e, cx) => {
+          this.projects = on ? this.projects.filter((p) => key(p) !== key(c.path)) : [...this.projects, c.path];
+          this.lit = "projects"; cx.notify();
+        })
+        .when(on, (el) => el.child(div().size(14).rounded(7).bg(t.accent).flex().items_center().justify_center().child(icon("check", 9, t.background))))
+        .child(badge(c.name)).child(div().max_w(180).truncate().child(c.name));
+    };
+    const left = v_flex().flex_1().min_w(0)
+      // Its face and its name, with the folder it gets under the name.
+      .child(h_flex().px(16).pt(18).pb(6).gap(14).items_center()
+        .child(div().id("nb-face").relative().cursor_pointer().tooltip("Pick its picture").on_click((_e, cx) => { this.picking = true; cx.notify(); })
+          .child(face(this.look, 56)).child(div().absolute().right(-4).bottom(-4).size(18).rounded(9).bg(t.raised).border_1().border_color(t.border).flex().items_center().justify_center().child(icon("pencil", 10, t.foreground))))
+        .child(v_flex().flex_1().min_w(0).gap(5)
+          .child(div().border_b(1).border_color(this.lit === "name" ? t.accent : t.border)
+            .child(Input.new(this.name).w_full().h(30).text_size(19).font_semibold().text_color(t.foreground)))
+          .child(div().truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(`~/.herdr-claude-bot/bots/${this.code}`))))
+      .child(v_flex().px(16).pt(6).pb(14).gap(8)
+        .child(label("What it is for"))
+        .child(div().px(10).py(6).rounded(7).border_1().border_color(this.lit === "purpose" ? t.accent : t.border).bg(t.surface)
+          .child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
+        .child(label("Projects"))
+        .child(div().flex().flex_wrap().gap(6)
+          .children(choices.map(chip))
+          .child(h_flex().id("pj-other").h(30).px(10).gap(6).items_center().rounded(15).border_1().border_dashed().border_color(t.border).cursor_pointer().text_size(13).text_color(t.muted)
+            .hover((s) => s.text_color(t.foreground).bg(t.hover))
+            .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); if (p && !this.projects.some((x) => key(x) === key(p))) this.projects.push(p); cx.notify(); }); })
+            .child(icon("plus", 13)).child("Other folder…")))
+        // 6: the limit reads as the line it writes.
+        .child(h_flex().mt(6).gap(8).items_center().text_size(13).text_color(t.muted)
+          .child("Up to")
+          .child(h_flex().h(24).px(2).gap(4).items_center().rounded(6).border_1().border_color(this.lit === "limit" ? t.accent : t.border).text_color(t.foreground)
+            .child(step("lim-", "−", -1)).child(div().w(14).flex().justify_center().child(String(this.limit))).child(step("lim+", "+", 1)))
+          .child("sub-agents at once")));
+    // 3: the picture picker opens from the face, over the form, which stays where it is.
+    const pop = div().id("nb-pick").absolute().left(16).top(138).w(360).p(12).rounded(12).border_1().border_color(t.input).bg(t.popover).shadow_lg()
+      .on_mouse_down_out((_e, cx) => { this.picking = false; cx.notify(); })
+      .child(this.picker(t, this.look, (change, cx) => { this.look = { ...this.look, ...change }; if (change.avatar) this.picking = false; cx.notify(); }, 38));
+    return v_flex().id("bot-new").relative().w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden()
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") { if (this.picking) { this.picking = false; cx.notify(); } else close(); }
+        else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) make(e, cx);
+      })
+      .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium()
+        .child(icon("bot-message-square", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
+      .child(h_flex().items_start().child(left).child(this.preview(t, name, purpose)))
+      // 7: Make is faint until it has a name; the left says how to make it from the keyboard.
+      .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border)
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Ctrl+Enter makes it"))
+        .child(this.button(t, "cancel", "Cancel", close))
+        .child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true).when(!name, (el) => el.opacity(0.4).cursor_default())))
+      .when(Boolean(this.picking), (el) => el.child(pop));
+  }
+
+  /** The CLAUDE.md the new bot starts with, as it will be written; the part being filled in is lit. */
+  preview(t, name, purpose) {
+    const text = starterClaude({ name: name || "Name", purpose, projects: this.projects, limit: this.limit }).replace(/\n+$/, "");
+    const [head, ...sections] = text.split(/\n(?=## )/);
+    const [title, ...rest] = head.split("\n");
+    const parts = [["name", title], ["purpose", rest.join("\n").trim()], ...sections.map((s) => [/^## Projects/.test(s) ? "projects" : "limit", s.trim()])];
+    return v_flex().w(320).flex_none().self_stretch().border_l(1).border_color(t.border).bg(t.surface)
+      .child(h_flex().h(36).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5).text_color(t.muted)
+        .child(icon("file-text", 14, t.muted)).child("CLAUDE.md").child(div().flex_1()).child(div().text_size(11.5).text_color(t.dim).child("what the bot reads first")))
+      .child(v_flex().px(14).py(12).gap(10).text_size(12)
+        .children(parts.map(([key, body]) => v_flex().px(12).mx(-14).py(2).border_l(2).font_family(mono()).border_color(this.lit === key ? t.accent : "#00000000").when(this.lit === key, (el) => el.bg(t.accent + "1f"))
+          // Blank lines are left out: the gaps between parts stand for them. What it is for wraps; paths are cut.
+          .children(body.split("\n").filter(Boolean).map((l) => div().min_h(18).when(key !== "purpose", (el) => el.truncate()).text_color(/^#/.test(l) ? t.foreground : t.muted).when(/^#/.test(l), (el) => el.font_semibold()).child(l)))))
+        .child(div().text_size(11.5).text_color(t.dim).child("Change it later by telling the bot.")));
+  }
+
+  moreMenu(t) {
+    const id = props().id, close = () => closeOverlay(props().overlay);
+    const row = (key, name, label, act, color) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
+      .text_color(color ?? t.foreground).on_click(() => { act(); close(); }).child(icon(name, 14, color ?? t.muted)).child(label);
+    return v_flex().id("bot-more").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground).track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`)))
+      .child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id))))
+      .child(div().h(1).mx(4).my(2).bg(t.border))
+      .child(row("mo-clear", "eraser", "Clear conversation…", () => clearOf(id), t.ansi1));
+  }
+
+  menu(t) {
+    const id = props().id, close = () => closeOverlay(props().overlay);
+    const row = (key, name, label, color, act) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().text_color(color ?? t.foreground).hover((s) => s.bg(t.hover))
+      .on_click(() => { act(); close(); }).child(icon(name, 14, color ?? t.muted)).child(label);
+    return v_flex().id("bot-menu").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
+      .child(row("bm-edit", "pencil", "Edit…", null, () => editOf(id)))
+      .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
+  }
+
+  save(cx) {
+    const id = props().id, name = this.newName.value().trim();
+    if (!name || this.busy || !this.draft) { if (!name) { this.error = "Give it a name."; cx.notify(); } return; }
+    this.busy = true; this.error = null; cx.notify();
+    cx.spawn(async (cx) => {
+      try { await B.update(id, { name, ...this.draft }); closeOverlay(props().overlay); }
+      catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
+    });
+  }
+
+  /** Edit: on the left how it will look (in the sidebar, on the panel), on the right its name, picture and colour.
+   *  Nothing changes until Save. */
+  editDialog(t) {
+    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    const look = this.draft ?? b?.look, name = this.newName.value().trim() || b?.name || "";
+    const label = (text) => div().mt(4).text_size(11.5).font_medium().text_color(t.dim).child(text);
+    const cap = (text) => div().w_full().mt(6).text_size(11.5).text_color(t.dim).child(text);
+    const root = v_flex().id("bot-edit").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden()
+      .on_key_down((e) => { if (e.key === "escape" && !this.busy) close(); })
+      .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium()
+        .child(icon("pencil", 14, t.muted)).child("Edit bot").child(div().flex_1()).child(this.small(t, "ex", "x", "Close", close)));
+    if (!b || !look) return root.child(div().p(16).text_size(13).text_color(t.dim).child(this.ready ? "This bot is gone." : "One moment…"));
+    const dir = B.dirOf(id);
+    return root
+      .child(h_flex().items_start()
+        .child(v_flex().w(200).flex_none().self_stretch().px(16).py(18).gap(8).items_center().border_r(1).border_color(t.border).bg(t.surface)
+          .child(face(look, 96)).child(div().w_full().text_center().truncate().text_size(16).font_semibold().child(name))
+          .child(cap("In the sidebar"))
+          .child(h_flex().w_full().px(9).py(7).gap(9).items_center().rounded(8).bg(t.chrome ?? t.canvas)
+            .child(face(look, 28)).child(v_flex().min_w(0).child(div().truncate().text_size(13).child(name)).child(div().text_size(11.5).text_color(t.muted).child("Idle")))))
+        .child(v_flex().flex_1().min_w(0).px(16).py(14).gap(8)
+          .child(label("NAME"))
+          .child(h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface)
+            .child(Input.new(this.newName).flex_1().h(32).text_size(13).text_color(t.foreground)))
+          .child(label("PICTURE"))
+          .child(this.picker(t, look, (change, cx) => { this.draft = { ...look, ...change }; cx.notify(); }, 44))))
+      .child(h_flex().h(56).px(16).gap(8).items_center().border_t(1).border_color(t.border)
+        .child(div().id("ed-dir").flex_1().min_w(0).truncate().text_size(11.5).font_family(settings().font_family ?? "JetBrains Mono").cursor_pointer()
+          .text_color(this.error ? t.blocked : t.dim).hover((s) => s.text_color(t.foreground)).tooltip("Its folder: it keeps this name. Click to open it.")
+          .on_click(() => openFolder(dir)).child(this.error ?? `~/.herdr-claude-bot/bots/${id}`))
+        .child(this.button(t, "ed-cancel", "Cancel", () => { if (!this.busy) close(); }))
+        .child(this.button(t, "ed-save", this.busy ? "Saving…" : "Save", (_e, cx) => this.save(cx), true)));
+  }
+
+  /** Clearing a bot's conversation (like /clear): asks first, says what stays. The Work panel does it
+   *  (shared "herdr-claude-bot.fresh"), since closing this dialog would end anything it started. */
+  clearDialog(t) {
+    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    const busy = b && B.view(id)?.status === "working";
+    const line = (text, color) => div().text_size(13).text_color(color ?? t.muted).child(text);
+    return v_flex().id("bot-clear").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(v_flex().px(18).py(16).gap(8)
+        .child(div().text_size(15).font_semibold().child(b ? `Clear ${b.name}'s conversation?` : this.ready ? "This bot is already gone." : "One moment…"))
+        .when(Boolean(b), (el) => el.child(line("It starts over with an empty conversation, like /clear. Its memory, CLAUDE.md and tasks stay, and its sub-agents keep running.")))
+        .when(Boolean(busy), (el) => el.child(line("It is working now: what it was doing will stop.", t.blocked))))
+      .child(h_flex().h(56).px(16).gap(8).items_center().justify_end().border_t(1).border_color(t.border)
+        .child(this.button(t, "cl-cancel", b ? "Cancel" : "Close", close))
+        .when(Boolean(b), (el) => el.child(div().id("cl-go").h(28).px(11).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(12.5).font_semibold()
+          .bg(t.blocked + "26").text_color(t.blocked).hover((s) => s.opacity(0.88))
+          .on_click(() => { setShared("herdr-claude-bot.fresh", { id, at: Date.now() }); close(); }).child("Clear"))));
+  }
+
+  /** Recently removed: each removed bot with when, and how many memories it would lose; Restore,
+   *  and a red trash icon that asks once more ("Delete forever?") before it deletes. Deleting moves
+   *  its folder and Claude's folder for it to the Recycle Bin. Closes when none are left. */
+  removedDialog(t) {
+    const close = () => closeOverlay(props().overlay), now = Date.now();
+    const act = (name, work) => (_e, cx) => {
+      if (this.busy) return;
+      this.busy = name; this.error = null; this.armed = null; cx.notify();
+      cx.spawn(async (cx) => {
+        try { await work(); this.gone = await B.removedList(); if (!this.gone.length) { close(); return; } }
+        catch (e) { this.error = String(e?.message ?? e); }
+        this.busy = null; cx.notify();
+      });
+    };
+    const arm = (name) => (_e, cx) => {
+      this.armed = name; cx.notify();
+      cx.timer.after(4000, (cx) => { if (this.armed === name) { this.armed = null; cx.notify(); } });
+    };
+    const row = (r) => h_flex().id(`rr-${r.name}`).flex_none().h(54).px(8).gap(10).items_center().rounded(8).hover((s) => s.bg(t.hover))
+      .child(face(r.look, 30))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(13).font_medium().child(r.title))
+        .child(div().truncate().text_size(12).text_color(t.dim).child(`Removed ${ago(r.at, now) || "just now"} · ${r.memories ? `${r.memories} memor${r.memories === 1 ? "y" : "ies"}` : "no memories"}`)))
+      .child(this.button(t, `rr-back-${r.name}`, this.busy === r.name ? "…" : "Restore", act(r.name, () => B.restore(r.name))))
+      .child(this.armed === r.name
+        ? div().id(`rr-del-${r.name}`).h(28).px(11).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(12.5).font_semibold()
+          .bg(t.blocked + "26").text_color(t.blocked).hover((s) => s.opacity(0.88)).on_click(act(r.name, () => B.purge(r.name))).child("Delete forever?")
+        : div().id(`rr-del-${r.name}`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer().text_color(t.blocked)
+          .hover((s) => s.bg(t.blocked + "1f")).tooltip("Delete it for good").on_click(arm(r.name)).child(icon("trash", 14)));
+    return v_flex().id("bot-removed").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape" && !this.busy) close(); })
+      .child(h_flex().h(48).px(16).gap(10).items_center().border_b(1).border_color(t.border).text_size(14).font_semibold()
+        .child(icon("trash", 15, t.muted)).child(div().flex_1().child("Recently removed"))
+        .child(this.small(t, "rr-close", "close", "Close", () => { if (!this.busy) close(); })))
+      // A fixed height (rows of 54 px, 2 between), up to six and a half rows so a cut one hints at more:
+      // only a set height scrolls; max_h alone doesn't.
+      .child(v_flex().id("rr-list").h(Math.min(Math.max(this.gone?.length ?? 1, 1) * 56 + 14, 6 * 56 + 42)).p(8).gap(2).overflow_y_scrollbar()
+        .children(this.gone === null ? [div().px(8).py(10).text_size(13).text_color(t.dim).child("One moment…")]
+          : this.gone.length ? this.gone.map(row) : [div().px(8).py(10).text_size(13).text_color(t.dim).child("Nothing removed.")]))
+      .child(h_flex().h(52).px(16).items_center().border_t(1).border_color(t.border).text_size(12.5)
+        .child(div().flex_1().min_w(0).text_color(this.error ? t.blocked : t.dim)
+          .child(this.error ?? "Deleting moves it, and what Claude remembers for it, to the Recycle Bin.")));
+  }
+
+  removeDialog(t) {
+    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    const running = b ? B.runningFor(id) : [];
+    const go = (_e, cx) => {
+      if (this.busy || !b) return;
+      this.busy = true; this.error = null; cx.notify();
+      cx.spawn(async (cx) => {
+        try { await B.remove(id); notify({ title: `${b.name} removed`, body: "Bring it back from Recently removed, under the bots.", level: "success" }); close(); }
+        catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
+      });
+    };
+    const line = (text) => div().text_size(13).text_color(t.muted).child(text);
+    return v_flex().id("bot-remove").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape" && !this.busy) close(); })
+      .child(v_flex().px(18).py(16).gap(8)
+        .child(div().text_size(15).font_semibold().child(b ? `Remove ${b.name}?` : this.ready ? "This bot is already gone." : "One moment…"))
+        .when(Boolean(b), (el) => el.child(line("Its conversation ends and it moves to Recently removed, under the bots, where you can bring it back. Your projects stay as they are.")))
+        .when(running.length > 0, (el) => el.child(div().text_size(13).text_color(t.blocked).child(`Still running, and will keep running: ${running.slice(0, 6).join(", ")}${running.length > 6 ? ` and ${running.length - 6} more` : ""}`))))
+      .child(h_flex().h(56).px(16).gap(8).items_center().border_t(1).border_color(t.border)
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
+        .child(this.button(t, "rm-cancel", b ? "Cancel" : "Close", () => { if (!this.busy) close(); }))
+        .when(Boolean(b), (el) => el.child(div().id("rm-go").h(28).px(11).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(12.5).font_semibold().bg(t.blocked + "26").text_color(t.blocked)
+          .hover((s) => s.opacity(0.88)).on_click(go).child(this.busy ? "Removing…" : "Remove"))));
+  }
+
+  render(cx) {
+    const t = theme();
+    if (this.part === "new") return this.dialog(t);
+    if (this.part === "menu") return this.menu(t);
+    if (this.part === "remove") return this.removeDialog(t);
+    if (this.part === "edit") return this.editDialog(t);
+    if (this.part === "more") return this.moreMenu(t);
+    if (this.part === "clear") return this.clearDialog(t);
+    if (this.part === "removed") return this.removedDialog(t);
+    // A bot another mod asked for: handled after this frame.
+    const want = checking() ? null : B.takeOpen();
+    if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
+    return this.part === "engine" ? div() : this.part === "list" ? this.listPart(t) : this.workPanel(t, cx);
+  }
+}

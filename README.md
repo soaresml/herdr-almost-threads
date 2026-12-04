@@ -26,6 +26,13 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   and tabs to reorder them; they slide into place. With more than one machine, the list shows
   one at a time: a switch at the bottom changes it in one click, it follows the tab you look
   at, and it shows when another machine has an agent waiting for approval.
+- **Bots.** Long-running Claude Code agents that use Claude's own memory: tell one what you want,
+  it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in its Bot tab what
+  needs you. Its Memory tab shows what Claude just learned about the bot and each project: click one to read it,
+  or hand it to the bot to change, remove or move. Each bot
+  has a folder in `~/.herdr-claude-bot` on your computer (`herdr-claude-bot`, for any layout). A removed
+  bot waits under Recently removed, below the bots, to be brought back or deleted for good (to the
+  Recycle Bin).
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
@@ -119,6 +126,26 @@ Install: copy `threads-new/mods/threads-new` into `~/.config/herdr-app/mods/` an
 this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/threads-new". Inside the Threads
 layout these two mods are already included.
 
+## herdr-claude-bot
+
+![Herdr Claude Bot](herdr-claude-bot/preview.png)
+
+Bots for whatever layout you use: each one is a Claude Code that keeps running in its own folder.
+Tell it what you want; it hands the work to sub-agents in your projects, checks it, and remembers.
+
+- **Tasks.** What needs you comes first, with its answers as buttons. Then the work in progress:
+  click one to see its sub-agents and their state, and click a sub-agent to look at it.
+- **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
+- **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
+  new since you last looked. Click a memory to read it, or hand it to the bot to change, remove
+  or move.
+- **Recently removed.** A removed bot can come back, or be deleted for good (to the Recycle Bin).
+
+Install: copy `herdr-claude-bot/mods/herdr-claude-bot` into `~/.config/herdr-app/mods/`, or ask
+your agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/herdr-claude-bot".
+"Bots: work and memory" in the palette opens it. Inside the Threads layout it is already included,
+with the bots in the sidebar and their Tasks and Memory in the side panel.
+
 ## Keys (while this layout shows)
 
 | Key | Does |
@@ -142,7 +169,7 @@ layout these two mods are already included.
   starts in the classic screen ("didn't finish starting last time"), and a second time turns
   fullscreen off for that Claude version. The same bug was found and fixed in Orca
   ([stablyai/orca#22039](https://github.com/stablyai/orca/issues/22039)). When your Claude
-  settings say `"tui": "fullscreen"`, Claude started from this layout gets
+  settings say `"tui": "fullscreen"`, Claude started from this layout (bots too) gets
   `CLAUDE_CODE_NO_FLICKER=1`, which keeps it fullscreen without the record. If fullscreen was
   already turned off, run `/tui fullscreen` in Claude once.
 - The theme is `threads` in dark mode and Herdr's `paper` in light mode.

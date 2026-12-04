@@ -40,9 +40,34 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   needing approval; a click shows it).
 - **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent
   names; Enter opens the first match), then three 28 px icon buttons: group by space
-  (`list-filter`, accent while on; on by default, as Herdr works by space: off lists the tabs
+  (`list-filter`; on by default, as Herdr works by space, and `accent` only while off, like a filter: off lists the tabs
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
+- **Bots** (`herdr-claude-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
+  14 px under the bots a 28 px "Tabs" (or "Spaces", grouped) line in the same `dim` 12 px names the list,
+  then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
+  (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
+  it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
+  listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents still running,
+  which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
+  While any are removed, a last 30 px row in `dim` (trash icon, "Recently removed", the count) opens
+  the Recently removed dialog (520 px, a 48 px title bar): each removed bot with its face, when, and
+  how many memories it has; Restore (refused when a bot with its code is in the list); a red trash
+  icon that turns into "Delete forever?" for 4 s, and deletes on a second click. Deleting sends its
+  folder, and Claude's folder for it (memory and conversations) unless another bot kept or removed
+  has its code, to the system's Recycle Bin, never deleting outright; every path is checked first
+  (core.js `deletable`). New bots never get a removed bot's code. The dialog closes when none are left.
+- **New bot** dialog (780 px, `popover`, 12 px corners, a 48 px title bar like the other dialogs).
+  On the left, at the top, its 56 px face (a picture picked at random) and its name as the title (a
+  19 px field with a line under it, `accent` while typing), with the bot's folder in mono under it.
+  A click on the face opens the picker over the form (it doesn't push it down): 16 pictures as 38 px
+  tiles, then 7 tile colours; picking a picture, a click outside or Escape closes it. Then "What it is
+  for" (3 to 6 lines), "Projects" (this computer's Herdr spaces as 30 px chips with the sidebar's
+  badge, ticked when chosen; "Other folder…" for any other; the bots' own space isn't offered), and
+  "Up to − n + sub-agents at once" (1 to 9). Labels are 12.5 px in `muted`, not capitals. On the
+  right, 320 px on `surface`: the CLAUDE.md the bot starts with, as it will be written, with the part
+  being filled in lit (2 px `accent` line, `accent` at 12%). Footer: "Ctrl+Enter makes it", Cancel,
+  Make and start (faint until it has a name).
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,
@@ -142,7 +167,8 @@ Right of that:
   (`bot` 11 px and the number), and its state is the most urgent of it and those (the tooltip
   says whose). Needing you first, then working; up to 5, then "n more in the Agents tab". A click
   peeks at it over the tab (`terminal.peek`), so a glance needs no side panel.
-- **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Agents n, Mentions,
+- **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Bot, only while a bot's
+  tab is shown: first, `bot-message-square` in `accent` and, while shown, "Bots"; then a divider; Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
   - **Agents**: the tab's agents as a tree (sub-agents can start their own, so it may run
@@ -364,6 +390,78 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   agents; any other once, and again when its status changes) only runs while the window is visible and that view is shown.
   Files and Changes likewise read, run git and watch their folder only while their panel tab
   shows and the window is awake; hidden, they note what they missed and read it on showing.
+
+## Bots
+
+`herdr-claude-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
+only draws its list and gives the bot a panel tab (Bot, with Tasks and Memory inside). A bot is a real Claude Code terminal (`hc run
+--keep`, named `bot-<id>`, resumed by its session id) working in its folder, with sub-agents in the
+projects. It leans on what Claude Code does itself instead of doing it again.
+
+- `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
+  bot's), `work/*.md`, and the mod's own `bot.json`, `.claude/rules/herdr-claude-bot.md` (how it
+  works) and `.claude/settings.json`, both rewritten at each start. Claude reads them all by itself.
+- Its memory is Claude's auto memory for that folder (`~/.claude/projects/<folder>/memory/`); the
+  person's habits are their own `~/.claude/CLAUDE.md`. A Claude sub-agent works in its project, so
+  it reads and writes that project's memory itself. The rules list each project's `MEMORY.md`, for
+  the bot to read before it hands out work there; the bot never writes a project's memory.
+- Claude only: a Codex sub-agent can be started and checked, but its report is never written into
+  any memory, and the Memory tab shows only Claude's memory. Codex keeps its own.
+- `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
+  lets it read its projects and their memory, asks before push, pull requests and the like (a text
+  match, not a sandbox). Hooks: `SessionStart` (startup, resume, compact) reminds it to read its open
+  work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
+  The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
+- The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
+  Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
+  names is Untracked. An answer is typed into the bot with `hc send`.
+- A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
+  replace the files and keep everyone's pick) and `color`. Without them, or with a number the set no
+  longer has, it gets one picked from its id, the same every time.
+- Its folder is a 6-character code made when the New bot dialog opens (letters and digits without
+  i, l, o, 0, 1), never its name: Claude keeps a bot's memory and conversations by its folder's path,
+  so the folder never changes. The name is only in `bot.json`.
+- **Edit** (600 px; the menu's Edit…, or a click on the face and name in the Bot tab's header): on the
+  left a 200 px preview on `surface` (its 96 px face, its name, and its row as the sidebar shows it);
+  on the right Name, then the picker (44 px tiles, then the tile colours). Nothing changes until Save;
+  Escape or Cancel leaves it as it was. The footer shows its folder (a click opens it). Renaming also
+  renames its tab.
+- The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot, its name, and under it its state in
+  `dim` ("Idle", "Working · 2 sub-agents", "Needs you" in `blocked`, "Not running"; on Memory also
+  "· 4 new memories"). Then Tasks and Memory, Start while it isn't running, and "…": Open CLAUDE.md,
+  Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
+  like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
+  work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
+  closing a dialog ends what it started.
+- Tasks are its work items, under 12 px `dim` labels like Memory's. Needs you: the only cards (red
+  edge): title, who asks, the question, its answers as buttons (the first, the bot's pick, solid),
+  Reply…. In progress: rows like memory lines (title; project and what is going on in `dim`; at the
+  right a 7 px dot or the spinner and the state's word in its colour; Stalled adds Ask the bot to
+  look), then the bot's own sub-agents no item names ("Running, but in no work item"; a click shows
+  it). Finished N folds the done and canceled. A click opens a row in place: its sub-agents as chips
+  (a dot of its state, "name · Working", "+2" for the agents under it; a click shows it: its pane,
+  else threads' peek through shared "threads.peek.soon", else Herdr's; ended: a note), its result
+  or what it waits for (12 lines), "Work 3" in mono `dim`, and the Ask the bot icon, which puts
+  `[Work 3] ` in the bot's input. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
+  from), then the bot's row (its 22 px face) and one row per project (the
+  sidebar's badge), newest first: "168 memories · 19h ago",
+  and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
+  lines of its text (cut with … past that), and a "new" badge at its end when it is new. Projects with none share one line. A row
+  opens its list (newest first, with a search, `MEMORY.md` at the top). A click opens a memory in
+  place (one at a time, `hover` behind, a chevron up): its text without the file's header, `**` and
+  `[[ ]]` dropped, up to 12 lines (then "… the rest is in the file"), its type after where it is from,
+  and a row with the file's name in mono `dim`, then two 28 px icons with tooltips: Ask the bot
+  (message-square-plus, `accent` on `accent` at 12%) and Open file (external, `muted`, `raised` only
+  under the pointer); a second click closes it. Ask the bot puts `@<file> ` in the bot's input without Enter (clipboard and
+  `terminal.paste`, the clipboard put back), starting the bot first when it isn't running; you say
+  what to do with it. The bot keeps what is only about one project in that project's memory (its
+  settings let it write its projects' memory folders), its own way of working in its own.
+- The Memory tab reads nothing while closed. When it opens, it lists each folder and reads only the
+  files it hasn't seen; each file's description and `modified` time stay in
+  `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. While it shows, a folder watch rereads only
+  the files that changed (a memory folder Claude hasn't made yet: the folder above it is watched until it appears).
+- No schedules and nothing that runs by itself but a sub-agent's note when it ends. Codex is a
+  sub-agent only: its Windows sandbox can't run `hc`.
 
 ## Built from
 

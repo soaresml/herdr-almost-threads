@@ -1,0 +1,108 @@
+// node tests/herdr-claude-bot.test.mjs
+import assert from "node:assert/strict";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId } from "../threads/mods/herdr-claude-bot/core.js";
+
+let n = 0;
+const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
+
+ok("slug", () => { assert.equal(slug("My Bot! 2"), "my-bot-2"); assert.equal(slug("小幫手"), ""); });
+
+const file = "---\r\nid: 12\r\ntitle: \"Fix: the flash\"\r\nstatus: needs_you\r\nproject: C:/code/x\r\nworkers: [w12-fix, \"t41\"]\r\n---\r\n## Question\r\nShip it?\r\n- Yes\r\n- Later\r\n\r\n## Result\r\nTests pass\r\n## Log\r\n- 20:31: started\r\n";
+ok("work item", () => {
+  const w = parseWork(file, "C:/a/012-x.md");
+  assert.equal(w.title, "Fix: the flash");
+  assert.deepEqual(w.workers, ["w12-fix", "t41"]);
+  assert.equal(w.question, "Ship it?");
+  assert.deepEqual(w.options, ["Yes", "Later"]);
+  assert.equal(w.result, "Tests pass");
+});
+ok("not a work item", () => { assert.equal(parseWork("hello", "a.md"), null); assert.equal(parseWork("---\nid: 1\n---\n", "a.md"), null); });
+
+const item = (o) => ({ id: "1", status: "working", workers: ["a"], waiting_for: "", result: "", ...o });
+ok("states follow what runs", () => {
+  const none = new Map();
+  assert.equal(stateOf(item({}), new Map([["a", "working"]]), false), "working");
+  assert.equal(stateOf(item({}), none, false), "stalled");
+  assert.equal(stateOf(item({}), none, true), "working");
+  assert.equal(stateOf(item({}), new Map([["a", "idle"]]), false), "stalled");
+  assert.equal(stateOf(item({}), new Map([["a", "blocked"]]), false), "needs_you");
+  assert.equal(stateOf(item({ status: "waiting" }), none, false), "stalled");
+  assert.equal(stateOf(item({ status: "waiting", waiting_for: "CI" }), none, false), "waiting");
+  assert.equal(stateOf(item({ status: "done" }), none, false), "unchecked");
+  assert.equal(stateOf(item({ status: "done", result: "x" }), none, false), "done");
+});
+ok("order", () => assert.deepEqual(sortWork([{ id: 1, state: "done" }, { id: 2, state: "working" }, { id: 3, state: "needs_you" }]).map((x) => x.id), [3, 2, 1]));
+ok("untracked", () => assert.deepEqual(untracked([{ name: "a", address: "t1" }, { name: "b", address: "t2" }, { name: null, address: "t3" }], [{ state: "working", workers: ["a", "t3"] }]).map((x) => x.address), ["t2"]));
+ok("projects", () => assert.deepEqual(projectsOf("# A\r\n## Projects\r\n\r\n- C:\\code\\x\r\n- (none yet)\r\n- /srv/y\r\n\r\n## Limits\r\n- z"), ["C:\\code\\x", "/srv/y"]));
+ok("starter CLAUDE.md lists its projects", () => assert.deepEqual(projectsOf(starterClaude({ name: "B", purpose: "", projects: ["C:/a", "/b"], limit: 3 })), ["C:/a", "/b"]));
+// As seen on disk: C:\Users\asd88\.zz-cbtest\bots\t1 -> C--Users-asd88--zz-cbtest-bots-t1
+ok("auto memory folder", () => {
+  assert.equal(memoryDir("C:\\Users\\me", "C:/Users/me/.herdr-claude-bot/bots/b1"), "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-b1/memory");
+  assert.equal(memoryDir("/home/me", "/home/me/.herdr-claude-bot/bots/b1"), "/home/me/.claude/projects/-home-me--herdr-claude-bot-bots-b1/memory");
+});
+ok("memory head", () => {
+  const h = memoryHead("---\r\nname: fruit\r\ndescription: \"likes kiwi\"\r\nmetadata:\r\n  type: user\r\n  modified: 2026-12-02T17:19:40.244Z\r\n---\r\nbody\r\n");
+  assert.deepEqual(h, { title: "likes kiwi", at: Date.parse("2026-12-02T17:19:40.244Z") });
+  assert.deepEqual(memoryHead("---\nname: fruit\n---\n"), { title: "fruit", at: 0 });
+  assert.deepEqual(memoryHead("no header"), { title: "", at: 0 });
+});
+ok("ago", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z"), h = 3600000;
+  assert.deepEqual([0, now - 60000, now - 5 * 60000, now - 3 * h, now - 30 * h, now - 4 * 24 * h, now - 20 * 24 * h].map((t) => ago(t, now)),
+    ["", "just now", "5m ago", "3h ago", "yesterday", "4d ago", "2w ago"]);
+});
+ok("newest across sources", () => {
+  const got = newest([{ label: "This bot", items: [{ title: "a", at: 5 }, { title: "x", at: 0 }] }, { label: "P", items: [{ title: "b", at: 9 }, { title: "c", at: 1 }] }], 2);
+  assert.deepEqual(got.map((i) => `${i.from}:${i.title}`), ["P:b", "This bot:a"]);
+});
+ok("rules stay short and name the work folder", () => {
+  const r = RULES("C:/h/.herdr-claude-bot/bots/b1", [{ project: "C:/code/x", index: "C:/h/.claude/projects/C--code-x/memory/MEMORY.md" }]);
+  assert.ok(r.includes("C:/h/.herdr-claude-bot/bots/b1/work/"));
+  assert.ok(r.includes("When you hand work to a sub-agent") && !r.includes("## Log") && !r.includes("done_means"));
+  assert.ok(r.includes("-- claude ") && r.includes("-- codex "));
+  assert.ok(r.includes("  C:/code/x: C:/h/.claude/projects/C--code-x/memory/MEMORY.md"));
+  assert.ok(r.includes("A sub-agent's report is only for checking its work, never for any memory"));
+  assert.ok(r.includes("goes in that project's memory") && !r.includes("Never write a project's memory"));
+  assert.ok(r.split("\n").length <= 50);
+});
+ok("memory body", () => {
+  assert.deepEqual(memoryBody("---\r\nname: a\r\nmetadata:\r\n  type: feedback\r\n---\r\n\r\nDo **this**.\r\n\r\n\r\n**Why:** see [[other-one]]\r\n"), { type: "feedback", text: "Do this.\n\nWhy: see other-one" });
+  assert.deepEqual(memoryBody("plain"), { type: "", text: "plain" });
+  assert.deepEqual(memoryBody(null), { type: "", text: "" });
+});
+ok("removed bots: names", () => {
+  assert.deepEqual(removedOf("rpu83h-1796387469018"), { id: "rpu83h", at: 1796387469018 });
+  for (const bad of ["", "README.txt", "rpu83h", "rpu83h-", "RPU83H-1796387469018", "rpu83h-12", "../x-1796387469018", "rpu83h-1796387469018/x", null]) assert.equal(removedOf(bad), null, String(bad));
+});
+ok("removed bots: what a delete may touch", () => {
+  const h = "C:\\Users\\me", rt = "C:/Users/me/.herdr-claude-bot";
+  assert.deepEqual(purgeTargets(h, rt, "ab12cd-1796387469018"), {
+    folder: "C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018",
+    claude: "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-ab12cd" });
+  // Another bot, kept or removed, with the same code: Claude's folder is theirs too.
+  assert.equal(purgeTargets(h, rt, "ab12cd-1796387469018", ["xx", "ab12cd"]).claude, null);
+  assert.equal(purgeTargets(h, rt, "README.txt"), null);
+  assert.equal(purgeTargets(h, "D:/elsewhere", "ab12cd-1796387469018"), null);
+  assert.equal(purgeTargets("", rt, "ab12cd-1796387469018"), null);
+  const ok2 = (p) => deletable(p, h, rt);
+  assert.ok(ok2("C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018"));
+  assert.ok(ok2("C:\\Users\\me\\.claude\\projects\\C--Users-me--herdr-claude-bot-bots-ab12cd"));
+  for (const bad of ["", "C:/Users/me", "C:/Users/me/.herdr-claude-bot", "C:/Users/me/.herdr-claude-bot/trash", "C:/Users/me/.herdr-claude-bot/trash/",
+    "C:/Users/me/.herdr-claude-bot/bots/ab12cd", "C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018/..", "C:/Users/me/.herdr-claude-bot/trash/../bots",
+    "C:/Users/me/.claude", "C:/Users/me/.claude/projects", "C:/Users/me/.claude/projects/C--Users-me-Desktop-Code-x",
+    "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-ab12cd/memory", "D:/x/.herdr-claude-bot/trash/ab12cd-1796387469018"]) assert.ok(!ok2(bad), bad);
+});
+ok("pictures are plain numbers", () => { assert.equal(AVATARS.length, 16); assert.equal(AVATARS[0], "01"); assert.equal(AVATARS[15], "16"); });
+ok("a bot's look", () => {
+  assert.deepEqual(lookOf({ avatar: "07", color: "#4fc6c0" }, "x"), { avatar: "07", color: "#4fc6c0" });
+  // Nothing set, or a picture the set no longer has: one picked from the id, the same every time.
+  const a = lookOf(null, "dev-agent"), b = lookOf({ avatar: "99", color: "red" }, "dev-agent");
+  assert.deepEqual(a, b);
+  assert.ok(AVATARS.includes(a.avatar) && TILES.includes(a.color));
+});
+ok("folder codes", () => {
+  for (let k = 0; k < 200; k++) assert.match(shortId(), /^[a-hjkmnp-z2-9]{6}$/);
+  let x = 0; const seq = () => (x = (x + 0.37) % 1);
+  assert.equal(shortId(seq).length, 6);
+});
+console.log(`\n${n} passed`);

@@ -2,7 +2,7 @@
 #   .\install.ps1          sync the shared model into each mod, then copy everything
 #   .\install.ps1 -Sync    only sync (for committing): threads/shared/*.js into the mods, the icons
 #                          into the mods also shared on their own, and those mods into their
-#                          folders at the repo's top (threads-files/, threads-new/)
+#                          folders at the repo's top (threads-files/, threads-new/, herdr-claude-bot/)
 param([switch]$Sync)
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot 'threads'
@@ -15,7 +15,7 @@ foreach ($m in $users) { foreach ($f in $shared) { Copy-Item -Force $f.FullName 
 
 # Mods also shared on their own, for any layout: each carries a copy of threads-sidebar's icons
 # (the source), and the repo's top folder of the same name holds a copy of the mod.
-$solo = 'threads-files', 'threads-new'
+$solo = 'threads-files', 'threads-new', 'herdr-claude-bot'
 foreach ($m in $solo) {
   $icons = Join-Path $repo "mods\$m\icons"
   if (Test-Path $icons) { Remove-Item -Recurse -Force $icons }
@@ -40,8 +40,9 @@ Copy-Item -Force (Join-Path $repo 'layouts\threads.svg') (Join-Path $home_ 'layo
 # The installed layout file also changes at run time (the panel's watch tab): never copy it back here.
 Copy-Item -Force (Join-Path $repo 'layouts\threads.json') (Join-Path $home_ 'layouts\threads.json')
 
-# Mods this layout no longer has (threads-preview became part of threads-files).
-foreach ($old in 'threads-preview') {
+# Mods this layout no longer has (threads-preview became part of threads-files; threads-herdr-bot
+# became herdr-claude-bot).
+foreach ($old in 'threads-preview', 'threads-herdr-bot') {
   $dir = Join-Path $home_ "mods\$old"
   if (Test-Path (Join-Path $dir 'mod.json')) { Remove-Item -Recurse -Force $dir }
 }

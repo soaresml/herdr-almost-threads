@@ -21,6 +21,7 @@
       "resizable": false,
       "children": [
         { "id": "sidebar-brand", "type": "block", "size": { "px": 52 }, "window_drag": true, "content": { "mod": "threads-sidebar", "props": { "part": "brand" } } },
+        { "id": "bots-engine", "type": "block", "size": { "px": 1 }, "content": { "mod": "herdr-claude-bot", "props": { "part": "engine" } } },
         { "id": "threads", "type": "block", "content": { "mod": "threads-sidebar" } }
       ]
     },
@@ -73,7 +74,8 @@
                     { "id": "agents", "type": "block", "content": { "mod": "threads-agents" } },
                     { "id": "mentions", "type": "block", "content": { "mod": "threads-mentions" } },
                     { "id": "files", "type": "block", "content": { "mod": "threads-files" } },
-                    { "id": "changes", "type": "block", "content": { "mod": "threads-changes" } }
+                    { "id": "changes", "type": "block", "content": { "mod": "threads-changes" } },
+                    { "id": "bot-work", "type": "block", "content": { "mod": "herdr-claude-bot", "props": { "part": "work" } } }
                   ]
                 }
               ]

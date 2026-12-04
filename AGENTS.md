@@ -32,10 +32,18 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
   (Apache 2.0; their first line says so).
 - A change in look or behavior also updates `threads/RECIPE.md`, and `README.md` if users see it.
 
+- `herdr-claude-bot` imports nothing from `threads/shared` (it must work alone): its rules are in
+  `core.js`, tested by `node tests/herdr-claude-bot.test.mjs`. It uses Claude Code's own files
+  (CLAUDE.md, `.claude/rules`, `.claude/settings.json`, auto memory) instead of its own. Keep what agents are told short: what the mod
+  can do itself isn't a rule.
+
 ## Gotchas
 
 - `writeTextFile(path, text, expected)` overwrites only when `expected` is the current content.
 - `window().visible` is false while the monitor sleeps; polling views pause then.
+- `hc run --bg` starts a terminal 200 columns wide until it gets a pane: a TUI it starts draws at
+  that width and comes out broken in a narrower pane. The API's `terminal.run` takes `size`
+  (herdr-claude-bot `bots.js` `api()` calls it through `hc connect`, as `hc run` has no option).
 - Closing an overlay from its own `init` timer cancels that copy's pending work.
 - Shell heredocs mangle JS escapes (backslash-n, backslash-t, regex backslashes): use the Edit
   tool for those lines.

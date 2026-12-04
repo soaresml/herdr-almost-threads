@@ -4,10 +4,12 @@
                                [--card <shot with the card.png> --card-box x0,y0,x1,y1]
     python preview/render.py files <shot.png> --crop x0,y0,x1,y1
     python preview/render.py new   <shot.png> --crop x0,y0,x1,y1
+    python preview/render.py bot   <tasks.png> --crop x0,y0,x1,y1 --shot2 <memory.png> --crop2 x0,y0,x1,y1
     python preview/render.py ... --out <file>   elsewhere than the preview it is for
 
 --paint fills a box with the sidebar's colour (your own spaces); --crop keeps only the box (a
-dialog). --card lifts the Details card (its box, border included, in a second shot taken with it
+dialog). 'bot' lays two crops (the Bots panel's Tasks and Memory) side by side in a Claude-like
+poster (poster/claude.html). --card lifts the Details card (its box, border included, in a second shot taken with it
 open) out of the window, onto the empty painted part of the sidebar. Boxes are in the shot's pixels. Needs Pillow, and Chrome or Edge to lay the poster out.
 """
 import argparse
@@ -30,6 +32,10 @@ PRESETS = {
     "files": {"out": REPO / "threads-files" / "preview.png", "query": {
         "w": 1300, "top": 236, "kind": "A mod for any Herdr layout", "t1": "Threads", "t2": "Files",
         "sub": "Your tab\u2019s folder and the file you pick, side by side."}},
+    "bot": {"out": REPO / "herdr-claude-bot" / "preview.png", "poster": "claude.html", "query": {
+        "theme": "light", "layout": "pair", "kind": "A mod for Herdr App, built on Claude Code",
+        "title": "Herdr *Claude Bot*", "sub": "A Claude Code that keeps going: it hands work to any agent, checks it, and remembers.",
+        "box1": "300,300,460", "cap1": "Tasks", "box2": "840,300,460", "cap2": "Memory"}},
     "new": {"out": REPO / "threads-new" / "preview.png", "split": True, "query": {
         "layout": "split", "r": 14, "fade": "0", "kind": "A mod for any layout", "t1": "Threads", "t2": "New Tab",
         "sub": "A terminal or any agent, in the space you pick.",
@@ -60,6 +66,8 @@ def main():
     ap.add_argument("shot")
     ap.add_argument("--paint", action="append", default=[], type=box)
     ap.add_argument("--crop", type=box)
+    ap.add_argument("--shot2")
+    ap.add_argument("--crop2", type=box)
     ap.add_argument("--card")
     ap.add_argument("--card-box", type=box)
     ap.add_argument("--out")
@@ -71,9 +79,14 @@ def main():
     if a.crop:
         im = im.crop(a.crop)
     work = Path(tempfile.mkdtemp(prefix="threads-preview-"))
-    shutil.copy(HERE / "poster" / "index.html", work / "index.html")
+    shutil.copy(HERE / "poster" / p.get("poster", "index.html"), work / "index.html")
     im.save(work / "shot.png")
     q = {"img": "shot.png", **p["query"]}
+    if a.preset == "bot":  # claude.html takes img1 and img2
+        q = {**p["query"], "img1": "shot.png"}
+        if a.shot2:
+            Image.open(a.shot2).convert("RGB").crop(a.crop2).save(work / "shot2.png")
+            q["img2"] = "shot2.png"
     if a.card:
         c = Image.open(a.card).convert("RGBA").crop(a.card_box)
         mask = Image.new("L", c.size, 0)

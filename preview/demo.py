@@ -1,5 +1,6 @@
 """The demo the previews show: three spaces on top of the sidebar, a real Claude Code (Haiku)
-working in acme-store with a Codex tab beside it, and a tree of fake sub-agents under Claude.
+working in acme-store with a Codex tab beside it, and a tree of fake sub-agents under Claude
+(Claude, Codex, Gemini and OpenCode ones).
 
     python preview/demo.py up     start it (needs demo_projects.py first; Claude and Codex logged in)
     python preview/demo.py down   end and remove everything it started
@@ -64,6 +65,9 @@ SUBS = [  # parent (None: Claude), name, state, title, app
     ("checkout-ui", "checkout-ui-review", "working", "Review: form errors read well on mobile", "codex"),
     ("checkout-ui", "checkout-ui-tests", "idle", "Playwright tests for the checkout form", "claude-code"),
     (None, "perf-check", "idle", "Bundle size before and after", "codex"),
+    # Not only Claude and Codex: any agent Herdr knows can be a sub-agent.
+    (None, "docs-check", "working", "Check the API docs match the new route", "gemini"),
+    ("checkout-ui", "a11y-pass", "working", "Accessibility pass on the checkout form", "opencode"),
 ]
 
 
