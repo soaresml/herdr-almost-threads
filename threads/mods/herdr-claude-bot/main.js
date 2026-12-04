@@ -4,7 +4,7 @@
 // sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog),
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popup } from "gpui-base";
 import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, readTextFile } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
@@ -252,76 +252,110 @@ export default class Bots extends View {
           .child(Input.new(this.reply).flex_1().h(32).text_size(13).text_color(t.foreground)))));
   }
 
-  /** The blue icon that puts `text` in the bot's input (Ask the bot about this). */
-  askIcon(t, key, text) {
-    const id = this.id;
-    return div().id(`${key}-ask`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
-      .bg(t.accent + "1f").text_color(t.accent).hover((s) => s.bg(t.accent + "33")).tooltip("Ask the bot about this")
-      .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child(icon("message-square-plus", 15));
+  /** A state as a pill: a dot and its word, in its colour, on a faint tint of it. */
+  stateMark(t, state) { const [word, color] = STATE[state]; return this.pill(t, word, t[color]); }
+  pill(t, word, c) {
+    return h_flex().flex_none().h(20).px(8).gap(5).items_center().rounded(10).bg(c + "24").text_size(11.5).font_medium().text_color(c)
+      .child(div().size(6).flex_none().rounded(3).bg(c)).child(word);
   }
 
-  /** A state at a row's right: a dot (a spinner while working) and its word, in its colour. */
-  stateMark(t, state) {
-    const [word, color] = STATE[state];
-    const mark = state === "working" ? svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)
-      : ["waiting", "canceled"].includes(state) ? null : div().size(7).flex_none().rounded(4).bg(t[color]);
-    return h_flex().flex_none().gap(6).items_center().mt(1).text_size(12).text_color(t[color]).when(Boolean(mark), (el) => el.child(mark)).child(word);
+  /** A card's section: its name small, in capitals and dim, over what is in it. */
+  section(t, name, ...kids) {
+    return v_flex().w_full().gap(6).child(div().text_size(10.5).font_semibold().text_color(t.dim).child(name.toUpperCase())).children(kids);
   }
 
-  /** One work item as a row, like a memory: a click opens it in place (its sub-agents, its result
-   *  or what it waits for, and Ask the bot), a second closes it. */
+  /** Opens the "…" menu of card `key` (also from a right-click on the card). */
+  openMenu(key, cx) { this.menuOf = key; this.menuAt = Date.now(); cx.notify(); }
+  /** A press outside the menu just closed it: the click that follows does nothing else. */
+  justShut() { return Date.now() - (this.shutAt ?? 0) < 600; }
+
+  /** The "…" at a card's top right, and the menu it opens right under itself, right-aligned. Shown
+   *  while the card is open, under the pointer or has its menu open; hidden, it keeps its room. */
+  moreButton(t, key, shown, items) {
+    const btn = div().id(`${key}-more`).size(24).mt(-2).flex().flex_none().items_center().justify_center().rounded(12).cursor_pointer()
+      .text_color(this.menuOf === key ? t.foreground : t.muted).when(this.menuOf === key, (el) => el.bg(t.hover)).when(!shown && this.menuOf !== key, (el) => el.opacity(0))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.bg(t.selected))
+      .on_click((_e, cx) => { cx.stop_propagation(); if (this.menuOf === key) { this.menuOf = null; cx.notify(); } else if (!this.justShut()) this.openMenu(key, cx); })
+      .child(icon("ellipsis", 14));
+    return Popup.new(`${key}-pop`, btn).flex_none().anchor("top_right").when(this.menuOf === key, (el) => el.content(this.cardMenu(t, key, items)));
+  }
+
+  /** The menu itself: [id, icon, label, act(cx)] rows; a press anywhere else closes it. */
+  cardMenu(t, key, items) {
+    return v_flex().id(`${key}-menu`).mt(2).w(190).p(4).rounded(9).border_1().border_color(t.border).bg(t.raised).shadow_lg().text_size(12.5).text_color(t.foreground)
+      .on_mouse_down_out((_e, cx) => { if (this.menuOf !== key || Date.now() - (this.menuAt ?? 0) < 80) return; this.menuOf = null; this.shutAt = Date.now(); cx.notify(); })
+      .children(items.map(([id, name, label, act]) => h_flex().id(`${key}-${id}`).h(28).px(8).gap(8).items_center().rounded(5).cursor_pointer()
+        .hover((s) => s.bg(t.accent).text_color(t.accent_foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.menuOf = null; act(cx); cx.notify(); })
+        .child(icon(name, 13)).child(label)));
+  }
+
+  /** One work item as a row, like a memory: a click opens it in place as a card (its result or what
+   *  it waits for, then its sub-agents), a second closes it. Its "…" (or a right-click) asks the bot
+   *  about it ("[Work 2] ") or opens its file. */
   taskRow(t, i) {
-    const open = this.taskOpen === i.file;
+    const key = `w-${i.file}`, open = this.taskOpen === i.file, hot = this.hov === key;
     const first = (s) => (s ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
     const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", done: first(i.result), working: i.workers.join(", ") }[i.state];
-    const sub = [base(i.project), open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
-    return v_flex().id(`w-${i.file}`).flex_none().px(8).py(6).rounded(7).cursor_pointer().when(open, (el) => el.bg(t.hover)).when(!open, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click((_e, cx) => { this.taskOpen = open ? null : i.file; cx.notify(); })
-      .child(h_flex().w_full().gap(10).items_start()
+    const sub = [base(i.project), `Work ${i.id}`, open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
+    const id = this.id;
+    const menu = [["ask", "message-square", "Ask the bot about this", (cx) => askBot(id, `[Work ${i.id}] `, cx)], ["open", "external", "Open work file", () => openFile(i.file)]];
+    return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
+      .when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover))).when(!open && this.menuOf === key, (el) => el.bg(t.hover))
+      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
+      .on_click((_e, cx) => { if (this.justShut()) return; this.taskOpen = open ? null : i.file; cx.notify(); })
+      .on_mouse_down("right", (_e, cx) => this.openMenu(key, cx))
+      .child(h_flex().w_full().gap(8).items_start()
         .child(v_flex().flex_1().min_w(0)
-          .child(div().text_size(13).line_height("19px").text_color(t.foreground).when(!open, (el) => el.truncate()).child(i.title))
-          .when(Boolean(sub), (el) => el.child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(sub)))
+          .child(div().text_size(13).line_height("18px").font_medium().text_color(t.foreground).when(!open, (el) => el.truncate()).child(i.title))
+          .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(sub))
           .when(i.state === "stalled", (el) => el.child(h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
             (_e, cx) => { cx.stop_propagation(); this.answer(i, "nothing is running for this; check it and continue or say what it waits for", cx); })))))
-        .child(this.stateMark(t, i.state)))
-      .when(open, (el) => el.child(this.taskDetail(t, i)));
+        .child(this.stateMark(t, i.state))
+        .child(this.moreButton(t, key, open || hot, menu)))
+      .when(open, (el) => el.children(this.taskDetail(t, i)));
   }
 
-  /** An open work item: its sub-agents (each with its state and how many run under it; a click
-   *  shows it), its result or what it waits for, its number, and Ask the bot ("[Work 2] "). */
+  /** An open work item's sections: its result (three lines fading out, Show more for the rest) or
+   *  what it waits for, then its sub-agents (each with its state and how many run under it; a click
+   *  shows it). */
   taskDetail(t, i) {
     const chips = i.workers.map((w) => {
       const k = workerOf(w), live = k?.state === "live";
       const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "dim"] : ["Ended", "dim"];
       const n = live ? agentsUnder(k.address) : 0;
-      return h_flex().id(`wk-${i.file}-${w}`).h(24).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.border).bg(t.raised).cursor_pointer()
-        .text_size(12).text_color(t.foreground).hover((s) => s.border_color(t.accent + "80")).tooltip(live ? `Look at ${w}` : `${w} has ended`)
+      return h_flex().id(`wk-${i.file}-${w}`).h(24).px(9).gap(6).items_center().rounded(12).bg(t.hover).cursor_pointer()
+        .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.selected)).tooltip(live ? `Look at ${w}` : `${w} has ended`)
         .on_click((_e, cx) => { cx.stop_propagation(); lookAt(k?.address ?? w, w); })
-        .child(div().size(7).flex_none().rounded(4).bg(t[color])).child(`${w} · ${word}`)
+        .child(div().size(6).flex_none().rounded(3).bg(t[color])).child(`${w} · ${word}`)
         .when(n > 0, (el) => el.child(div().text_color(t.muted).child(`+${n}`)));
     });
     const text = ["done", "unchecked", "canceled"].includes(i.state) ? i.result : i.state === "waiting" ? i.waiting_for : "";
-    const lines = (text ?? "").split("\n");
-    return v_flex().w_full().mt(8).pt(8).gap(8).border_t(1).border_color(t.border)
-      .when(chips.length > 0, (el) => el.child(div().text_size(12).text_color(t.dim).child("Sub-agents")).child(h_flex().gap(6).flex_wrap().children(chips)))
-      .when(Boolean(text), (el) => el.child(v_flex().text_size(12.5).line_height("19px").text_color(t.foreground)
-        .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
-        .when(lines.length > 12, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in its file"))))
-      .child(h_flex().gap(6).items_center()
-        .child(div().flex_1().text_size(11.5).font_family(mono()).text_color(t.dim).child(`Work ${i.id}`))
-        .child(this.askIcon(t, `w-${i.file}`, `[Work ${i.id}] `)));
+    const lines = (text ?? "").trim().split("\n");
+    const long = lines.length > 3 || (text ?? "").length > 160, all = long && this.moreOf === i.file;
+    const body = v_flex().relative().w_full().text_size(12.5).line_height("19px").text_color(t.foreground).when(long && !all, (el) => el.max_h(57).overflow_hidden())
+      .children(lines.slice(0, all ? 80 : 4).map((l) => (l.trim() ? div().child(l) : div().h(6))))
+      // The fade: the card's colour in steps, over the third line.
+      .when(long && !all, (el) => el.child(v_flex().absolute().left(0).bottom(0).w_full().children(["33", "66", "99", "cc", "f2"].map((a) => div().h(5).w_full().bg(t.raised + a)))));
+    const more = div().id(`more-${i.file}`).flex_none().text_size(12).font_medium().text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.8))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.moreOf = all ? null : i.file; cx.notify(); }).child(all ? "Show less" : "Show more");
+    return [
+      ...(text ? [this.section(t, i.state === "waiting" ? "Waiting for" : "Result", body,
+        ...(long ? [h_flex().child(more)] : []), ...(all && lines.length > 80 ? [div().text_size(12).text_color(t.dim).child("… the rest is in its file")] : []))] : []),
+      ...(chips.length ? [this.section(t, "Sub-agents", h_flex().gap(6).flex_wrap().children(chips))] : []),
+    ];
   }
 
   /** A sub-agent of the bot that no work item names: a click shows it. */
   looseRow(t, k) {
     const [word, color] = AGENT_WORD[k.status] ?? ["Idle", "dim"];
-    return h_flex().id(`lo-${k.address}`).flex_none().px(8).py(6).gap(10).items_start().rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
+    return h_flex().id(`lo-${k.address}`).flex_none().px(12).py(11).gap(8).items_start().rounded(10).cursor_pointer().hover((s) => s.bg(t.hover))
       .tooltip(`Look at ${k.name || k.address}`).on_click(() => lookAt(k.address, k.name))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_size(13).line_height("19px").text_color(t.foreground).child(k.name || k.address))
+        .child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(k.name || k.address))
         .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child("Running, but in no work item")))
-      .child(h_flex().flex_none().gap(6).items_center().mt(1).text_size(12).text_color(t[color])
-        .child(div().size(7).flex_none().rounded(4).bg(t[color])).child(word));
+      // The room the work items' "…" takes, so the pills line up.
+      .child(this.pill(t, word, t[color])).child(div().w(24).flex_none());
   }
 
   /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
@@ -391,47 +425,45 @@ export default class Bots extends View {
     return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
   }
 
-  /** One memory. A click opens it in place (its text, then Ask the bot… and Open file), a second
-   *  closes it. One open at a time. */
+  /** One memory. A click opens it in place as a card (its text, its file's name under it), a second
+   *  closes it. One open at a time. Its "…" (or a right-click) asks the bot about it or opens it. */
   memLine(t, key, i, sub, isNew) {
     const hot = this.hov === key, open = this.memOpen === key;
     const text = open || i.title.length <= 120 ? i.title : i.title.slice(0, 118).trimEnd() + "…";
     const b = open ? this.bodies.get(i.file) : null;
-    return v_flex().id(key).flex_none().px(8).py(6).rounded(7).cursor_pointer().when(hot || open, (el) => el.bg(t.hover))
+    const id = this.id;
+    const menu = [["ask", "message-square", "Ask the bot about this", (cx) => askBot(id, mention(i.file), cx)], ["open", "external", "Open the file", () => openFile(i.file)]];
+    return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
+      .when(open, (el) => el.bg(t.raised)).when(!open && (hot || this.menuOf === key), (el) => el.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .when(!open, (el) => el.tooltip(i.title))
       .on_click((_e, cx) => {
+        if (this.justShut()) return;
         this.memOpen = open ? null : key; this.memFile = open ? null : i.file;
         if (!open) cx.spawn(async (cx) => { this.bodies.set(i.file, memoryBody(await readTextFile(i.file).catch(() => null))); cx.notify(); });
         cx.notify();
       })
+      .on_mouse_down("right", (_e, cx) => this.openMenu(key, cx))
       .child(h_flex().w_full().gap(8).items_start()
         .child(v_flex().flex_1().min_w(0)
-          .child(div().when(!open, (el) => el.max_h(38).overflow_hidden()).text_size(13).line_height("19px").text_color(t.foreground).child(text))
+          .child(div().when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text))
           .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub)))
         .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
-        .when(open, (el) => el.child(div().pt(2).child(icon("chevron-up", 14, t.dim)))))
-      .when(open, (el) => el.child(this.memText(t, key, i, b)));
+        .child(this.moreButton(t, key, open || hot, menu)))
+      .when(open, (el) => el.children(this.memText(t, i, b)));
   }
 
-  /** An open memory: its text (up to 12 lines), its file's name, then two icons: Ask the bot (the main
-   *  one: `accent` on a faint `accent` tile) and Open file (`muted`, a tile only under the pointer). */
-  memText(t, key, i, b) {
+  /** An open memory: its text (up to 12 lines), then its file's name, small, in mono. */
+  memText(t, i, b) {
     const lines = b === undefined ? ["Reading…"] : b?.text ? b.text.split("\n") : ["This memory has no text."];
     const more = lines.length > 12 || (b?.text?.length ?? 0) > 900;
-    const id = this.id;
-    return v_flex().w_full().mt(8).pt(8).gap(8).border_t(1).border_color(t.border)
-      .child(v_flex().max_h(228).overflow_hidden().text_size(12.5).line_height("19px").text_color(t.foreground)
-        .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
-      .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file")))
-      .child(h_flex().gap(6).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()))
-        .child(div().id(`${key}-ask`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
-          .bg(t.accent + "1f").text_color(t.accent).hover((s) => s.bg(t.accent + "33")).tooltip("Ask the bot about this")
-          .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, mention(i.file), cx); }).child(icon("message-square-plus", 15)))
-        .child(div().id(`${key}-open`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
-          .text_color(t.muted).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Open the file")
-          .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); }).child(icon("external", 14))));
+    return [
+      v_flex().w_full().gap(6)
+        .child(v_flex().max_h(228).overflow_hidden().text_size(12.5).line_height("19px").text_color(t.foreground)
+          .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
+        .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file"))),
+      div().w_full().truncate().text_size(11).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()),
+    ];
   }
 
   /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */

@@ -435,24 +435,35 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   closing a dialog ends what it started.
 - Tasks are its work items, under 12 px `dim` labels like Memory's. Needs you: the only cards (red
   edge): title, who asks, the question, its answers as buttons (the first, the bot's pick, solid),
-  Reply…. In progress: rows like memory lines (title; project and what is going on in `dim`; at the
-  right a 7 px dot or the spinner and the state's word in its colour; Stalled adds Ask the bot to
-  look), then the bot's own sub-agents no item names ("Running, but in no work item"; a click shows
-  it). Finished N folds the done and canceled. A click opens a row in place: its sub-agents as chips
-  (a dot of its state, "name · Working", "+2" for the agents under it; a click shows it: its pane,
-  else threads' peek through shared "threads.peek.soon", else Herdr's; ended: a note), its result
-  or what it waits for (12 lines), "Work 3" in mono `dim`, and the Ask the bot icon, which puts
-  `[Work 3] ` in the bot's input. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
+  Reply…. In progress: rows like memory lines (12/11 px padding, radius 10; title 13 px medium;
+  "project · Work 3 · what is going on" in `dim`; at the right the state as a pill: 20 px high,
+  radius 10, a 6 px dot and the word in 11.5 px medium in its colour on that colour at 14%; Stalled
+  adds Ask the bot to look), then the bot's own sub-agents no item names ("Running, but in no work
+  item", the pill, and the 24 px the "…" takes elsewhere so the pills line up; a click shows it).
+  Finished N folds the done and canceled. A click opens a row in place as a `raised` card, no
+  divider, its parts 10 px apart under section names (10.5 px semibold capitals, `dim`): Result (or
+  Waiting for): three lines, the third fading out (steps of the card's colour), and Show more
+  (12 px medium `accent`) for the rest (Show less; past 80 lines "… the rest is in its file");
+  then Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state,
+  "name · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
+  through shared "threads.peek.soon", else Herdr's; ended: a note).
+  Work items and memories share a "…" at the title's right: a 24 px circle in `muted` (`hover`
+  behind and `foreground` under the pointer, `selected` while pressed), shown on an open card,
+  under the pointer and while its menu is open; otherwise transparent but keeping its room, so
+  nothing moves. It (or a right-click anywhere on the row) opens a menu right under it,
+  right-aligned (a `Popup` anchored `top_right`): 190 px, `raised`, a `border` edge, radius 9,
+  4 px inside, large shadow; 28 px rows of a 13 px icon and 12.5 px text, `accent` behind under the
+  pointer. A press anywhere else closes it and does nothing more; neither opens or closes the row.
+  Work items: Ask the bot about this (puts `[Work 3] ` in the bot's input), Open work file.
+  Memories: Ask the bot about this (`@<file> `), Open the file. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
   and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
   lines of its text (cut with … past that), and a "new" badge at its end when it is new. Projects with none share one line. A row
   opens its list (newest first, with a search, `MEMORY.md` at the top). A click opens a memory in
-  place (one at a time, `hover` behind, a chevron up): its text without the file's header, `**` and
+  place as a card like a work item's (one at a time): its text without the file's header, `**` and
   `[[ ]]` dropped, up to 12 lines (then "… the rest is in the file"), its type after where it is from,
-  and a row with the file's name in mono `dim`, then two 28 px icons with tooltips: Ask the bot
-  (message-square-plus, `accent` on `accent` at 12%) and Open file (external, `muted`, `raised` only
-  under the pointer); a second click closes it. Ask the bot puts `@<file> ` in the bot's input without Enter (clipboard and
+  and under it the file's name in 11 px mono `dim`; a second click closes it. Ask the bot puts `@<file> ` in the bot's input without Enter (clipboard and
   `terminal.paste`, the clipboard put back), starting the bot first when it isn't running; you say
   what to do with it. The bot keeps what is only about one project in that project's memory (its
   settings let it write its projects' memory folders), its own way of working in its own.
