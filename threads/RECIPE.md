@@ -443,9 +443,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   colour (`blocked` for needs you, stalled and no result; `done`; `dim` canceled), a ring of `muted`
   while waiting; title 13 px medium; under it the state's word in its colour, then " · project ·
   Work 3 · what is going on" in `dim`; Stalled adds Ask the bot to look), then the bot's own
-  sub-agents no item names (the same: their state's mark and word, then "Running, but in no work
+  sub-agents no item names, open or finished (one kept for later work stays its item's) (the same: their state's mark and word, then "Running, but in no work
   item"; a click shows it). Nothing else sits at the right but the @. Finished N folds the done
-  and canceled. A click opens a row in place as a `raised` card, no divider, its parts 10 px apart
+  and canceled. A click on a working item with one live agent shows that agent (tooltip "Look at
+  <name>"), as there is nothing to pick; on any other item it opens the row in place as a `raised` card, no divider, its parts 10 px apart
   under section names (10.5 px semibold capitals, `dim`): Result (or Waiting for): its text, up to
   12 lines (then "… the rest is in its file"); then Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state,
   "name · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek

@@ -33,6 +33,7 @@ ok("states follow what runs", () => {
 });
 ok("order", () => assert.deepEqual(sortWork([{ id: 1, state: "done" }, { id: 2, state: "working" }, { id: 3, state: "needs_you" }]).map((x) => x.id), [3, 2, 1]));
 ok("untracked", () => assert.deepEqual(untracked([{ name: "a", address: "t1" }, { name: "b", address: "t2" }, { name: null, address: "t3" }], [{ state: "working", workers: ["a", "t3"] }]).map((x) => x.address), ["t2"]));
+ok("a finished item's worker is not untracked", () => assert.deepEqual(untracked([{ name: "a", address: "t1" }, { name: "b", address: "t2" }], [{ state: "done", workers: ["a"] }, { state: "canceled", workers: ["t2"] }]), []));
 ok("projects", () => assert.deepEqual(projectsOf("# A\r\n## Projects\r\n\r\n- C:\\code\\x\r\n- (none yet)\r\n- /srv/y\r\n\r\n## Limits\r\n- z"), ["C:\\code\\x", "/srv/y"]));
 ok("starter CLAUDE.md lists its projects", () => assert.deepEqual(projectsOf(starterClaude({ name: "B", purpose: "", projects: ["C:/a", "/b"], limit: 3 })), ["C:/a", "/b"]));
 // As seen on disk: C:\Users\asd88\.zz-cbtest\bots\t1 -> C--Users-asd88--zz-cbtest-bots-t1

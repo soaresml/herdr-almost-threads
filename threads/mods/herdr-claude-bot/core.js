@@ -193,8 +193,8 @@ export function stateOf(item, live, botWorking) {
 const ORDER = { needs_you: 0, stalled: 1, unchecked: 2, working: 3, waiting: 4, done: 5, canceled: 6 };
 export const sortWork = (items) => [...items].sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.id) - Number(a.id));
 
-/** The bot's sub-agents no open item names. */
+/** The bot's sub-agents no item names, open or not (one kept for later work stays its item's). */
 export const untracked = (subs, items) => {
-  const named = new Set(items.filter((i) => i.state !== "done" && i.state !== "canceled").flatMap((i) => i.workers));
+  const named = new Set(items.flatMap((i) => i.workers));
   return subs.filter((s) => !named.has(s.name) && !named.has(s.address));
 };

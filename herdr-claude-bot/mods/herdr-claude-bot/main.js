@@ -304,9 +304,13 @@ export default class Bots extends View {
     const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", done: first(i.result), working: i.workers.join(", ") }[i.state];
     const sub = [base(i.project), `Work ${i.id}`, open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
     const [word, color] = STATE[i.state];
+    // Working with one agent: a click shows it, as there is nothing to pick from. Else it opens.
+    const live = i.workers.map((w) => [w, workerOf(w)]).filter(([, k]) => k?.state === "live");
+    const one = i.state === "working" && live.length === 1 ? live[0] : null;
     return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
       .when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click((_e, cx) => { this.taskOpen = open ? null : i.file; cx.notify(); })
+      .when(Boolean(one) && !open, (el) => el.tooltip(`Look at ${one[0]}`))
+      .on_click((_e, cx) => { if (one && !open) { lookAt(one[1].address, one[0]); return; } this.taskOpen = open ? null : i.file; cx.notify(); })
       .child(h_flex().w_full().gap(8).items_start()
         .child(this.stateIcon(t, i.state, color))
         .child(v_flex().flex_1().min_w(0)
