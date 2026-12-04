@@ -248,10 +248,12 @@ export default class Bots extends View {
     const sent = this.answered?.file === i.file && Date.now() - this.answered.at < 60000;
     const line = (text) => div().text_size(12.5).text_color(t.muted).child(text);
     const who = i.workers.join(", ") || base(i.project);
-    return v_flex().id(`w-${i.file}`).flex_none().p(12).gap(6).rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface)
+    // 11 px at the right: with the border, the @ lines up with the rows'.
+    return v_flex().id(`w-${i.file}`).flex_none().p(12).pr(11).gap(6).rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface)
       .child(h_flex().gap(8).items_center().text_size(13)
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).tooltip(i.title).child(i.title))
-        .when(Boolean(who), (el) => el.child(div().flex_none().max_w(160).truncate().text_size(12).text_color(t.dim).child(who))))
+        .when(Boolean(who), (el) => el.child(div().flex_none().max_w(160).truncate().text_size(12).text_color(t.dim).child(who)))
+        .child(this.atButton(t, `w-${i.file}`, `[Work ${i.id}] `, false)))
       .when(sent, (el) => el.child(line("Sent. The bot is taking it from here.")))
       .when(!sent, (el) => el
         .child(line(i.question || "A sub-agent is waiting for approval. Open it under Agents."))
@@ -283,12 +285,13 @@ export default class Bots extends View {
     return v_flex().w_full().gap(6).child(div().text_size(10.5).font_semibold().text_color(t.dim).child(name.toUpperCase())).children(kids);
   }
 
-  /** The @ at a row's right, in a 24 px column every row keeps (so nothing moves): puts `text` in
-   *  the bot's input. Seen while the row is open or under the pointer, else clear but there. */
-  atButton(t, key, shown, text) {
+  /** The @ at a row's right, in a 24 px column every kind of row and card has: puts `text` in the
+   *  bot's input. Always there, centred on the title's first line (`top` false: in a row that
+   *  centres its children itself). */
+  atButton(t, key, text, top = true) {
     const id = this.id;
-    return div().id(`${key}-at`).size(24).mt(-3).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
-      .bg(t.accent + "1f").text_color(t.accent).when(!shown, (el) => el.opacity(0))
+    return div().id(`${key}-at`).size(24).when(top, (el) => el.mt(-3)).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+      .bg(t.accent + "1f").text_color(t.accent)
       .hover((s) => s.bg(t.accent + "33")).active((s) => s.bg(t.accent + "4d")).tooltip("Mention in chat")
       .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child(icon("at-sign", 14));
   }
@@ -296,14 +299,13 @@ export default class Bots extends View {
   /** One work item as a row, like a memory: a click opens it in place as a card (its result or what
    *  it waits for, then its sub-agents), a second closes it. Its @ puts "[Work 2] " in the bot's input. */
   taskRow(t, i) {
-    const key = `w-${i.file}`, open = this.taskOpen === i.file, hot = this.hov === key;
+    const key = `w-${i.file}`, open = this.taskOpen === i.file;
     const first = (s) => (s ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
     const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", done: first(i.result), working: i.workers.join(", ") }[i.state];
     const sub = [base(i.project), `Work ${i.id}`, open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
     const [word, color] = STATE[i.state];
     return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
       .when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .on_click((_e, cx) => { this.taskOpen = open ? null : i.file; cx.notify(); })
       .child(h_flex().w_full().gap(8).items_start()
         .child(this.stateIcon(t, i.state, color))
@@ -312,7 +314,7 @@ export default class Bots extends View {
           .child(this.subLine(t, word, color, sub))
           .when(i.state === "stalled", (el) => el.child(h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
             (_e, cx) => { cx.stop_propagation(); this.answer(i, "nothing is running for this; check it and continue or say what it waits for", cx); })))))
-        .child(this.atButton(t, key, open || hot, `[Work ${i.id}] `)))
+        .child(this.atButton(t, key, `[Work ${i.id}] `)))
       .when(open, (el) => el.children(this.taskDetail(t, i)));
   }
 
@@ -350,7 +352,7 @@ export default class Bots extends View {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(k.name || k.address))
         .child(this.subLine(t, word, color, "Running, but in no work item")))
-      .child(div().w(24).flex_none()); // the @ column the other rows have
+      .child(this.atButton(t, `lo-${k.address}`, `[${k.name || k.address}] `));
   }
 
   /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
@@ -440,7 +442,7 @@ export default class Bots extends View {
           .child(div().when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text))
           .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub)))
         .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
-        .child(this.atButton(t, key, open || hot, mention(i.file))))
+        .child(this.atButton(t, key, mention(i.file))))
       .when(open, (el) => el.children(this.memText(t, key, i, b)));
   }
 

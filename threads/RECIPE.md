@@ -450,12 +450,14 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   12 lines (then "… the rest is in its file"); then Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state,
   "name · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
   through shared "threads.peek.soon", else Herdr's; ended: a note).
-  Every row (work items, those sub-agents, memories) keeps a 24 px column at its right for the @,
-  so nothing moves: a 24 px square, radius 7, `accent` at 12% behind (20% under the pointer, 30%
-  pressed), the 14 px at-sign icon in `accent`, centred, tooltip "Mention in chat", 3 px above the row's top so
-  it centres on the title's first line, open or not. It shows on an open card and under the
-  pointer, else is clear but there (the sub-agent rows have none). A click puts `[Work 3] ` (a work
-  item) or `@<file> ` (a memory) in the bot's input; nothing opens or closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
+  Every kind of row and card (Needs you cards, work items in any state, those sub-agents, memories
+  and Just learned) has an @ at its right, always shown, in a 24 px column at the same place:
+  a 24 px square, radius 7, `accent` at 12% behind (20% under the pointer, 30% pressed), the 14 px
+  at-sign icon in `accent`, centred, tooltip "Mention in chat"; 3 px above a row's top so it
+  centres on the title's first line, open or not (in a Needs you card, the last thing in its
+  title line, after who asks; the card's right padding is 11 px so its border keeps the @ in the
+  rows' column). A click puts `[Work 3] ` (a work item), `[<name>] ` (a sub-agent) or
+  `@<file> ` (a memory) in the bot's input; nothing opens or closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
   and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
