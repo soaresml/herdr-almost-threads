@@ -200,7 +200,7 @@ async function api(method, params) {
     if (!reply) throw new Error((r.stderr || r.stdout).trim().split("\n")[0] || "herdr-core didn't answer.");
     if (reply.error) throw new Error(reply.error.data?.message ?? reply.error.message);
     return reply.result;
-  } finally { await fs.rm(`${dir}/${file}`).catch(() => {}); }
+  } finally { await fs.unlink(`${dir}/${file}`).catch(() => {}); }
 }
 
 /** The size a bot's tab will give its terminal: that of a terminal alone in its tab, one in the
