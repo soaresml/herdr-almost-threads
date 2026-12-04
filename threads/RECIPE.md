@@ -452,7 +452,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   through shared "threads.peek.soon", else Herdr's; ended: a note).
   Every row (work items, those sub-agents, memories) keeps a 24 px column at its right for the @,
   so nothing moves: a 24 px square, radius 7, `accent` at 12% behind (20% under the pointer, 30%
-  pressed), "@" in 13 px semibold `accent`, tooltip "Mention in chat", 3 px above the row's top so
+  pressed), the 14 px at-sign icon in `accent`, centred, tooltip "Mention in chat", 3 px above the row's top so
   it centres on the title's first line, open or not. It shows on an open card and under the
   pointer, else is clear but there (the sub-agent rows have none). A click puts `[Work 3] ` (a work
   item) or `@<file> ` (a memory) in the bot's input; nothing opens or closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is

@@ -288,9 +288,9 @@ export default class Bots extends View {
   atButton(t, key, shown, text) {
     const id = this.id;
     return div().id(`${key}-at`).size(24).mt(-3).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
-      .bg(t.accent + "1f").text_size(13).font_semibold().text_color(t.accent).when(!shown, (el) => el.opacity(0))
+      .bg(t.accent + "1f").text_color(t.accent).when(!shown, (el) => el.opacity(0))
       .hover((s) => s.bg(t.accent + "33")).active((s) => s.bg(t.accent + "4d")).tooltip("Mention in chat")
-      .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child("@");
+      .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child(icon("at-sign", 14));
   }
 
   /** One work item as a row, like a memory: a click opens it in place as a card (its result or what
