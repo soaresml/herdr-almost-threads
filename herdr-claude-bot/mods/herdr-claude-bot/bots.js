@@ -219,15 +219,22 @@ export async function open(id, cx, fresh = false) {
     await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(home(), p)}/MEMORY.md` }))));
     await put(`${dir}/.claude/settings.json`, settingsFor(id, projects));
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
-    const argv = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])];
+    const claude = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])].join(" ");
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
+    // A terminal started in the background is 200 columns wide until it gets a pane. Claude drawn at
+    // that width comes out broken once the pane is narrower, so: start its shell, show it, and only
+    // once its pane has its size type the command that starts Claude.
     const args = ["run", "--bg", "--keep", "--json", "--no-parent", "--name", termName(id), "--cwd", win() ? dir.replace(/\//g, "\\") : dir,
-      "--label", `herdr.space=${SPACE}`, "--label", `herdr.tab=${SPACE}-${id}`, "--", ...argv];
+      "--label", `herdr.space=${SPACE}`, "--label", `herdr.tab=${SPACE}-${id}`];
     const r = await hc(args);
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0]);
     const address = JSON.parse(r.stdout).address ?? JSON.parse(r.stdout).terminal?.address ?? JSON.parse(r.stdout).terminal;
     changed();
     reveal(address, 40, cx);
+    for (let i = 0; i < 40 && !panes().some((x) => x.terminal === address); i++) await cx.sleep(150);
+    await cx.sleep(400);
+    const sent = await hc(["send", address, claude]);
+    if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim().split("\n")[0]);
   } catch (e) {
     notify({ title: "Couldn't start the bot", body: String(e?.message ?? e), level: "error" });
   } finally { starting.delete(id); }

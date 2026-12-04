@@ -41,6 +41,9 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 
 - `writeTextFile(path, text, expected)` overwrites only when `expected` is the current content.
 - `window().visible` is false while the monitor sleeps; polling views pause then.
+- `hc run --bg` starts a terminal 200 columns wide until it gets a pane: a TUI it starts draws at
+  that width and comes out broken in a narrower pane. Start the shell, show it, then `hc send` the
+  command (as herdr-claude-bot does for Claude).
 - Closing an overlay from its own `init` timer cancels that copy's pending work.
 - Shell heredocs mangle JS escapes (backslash-n, backslash-t, regex backslashes): use the Edit
   tool for those lines.
