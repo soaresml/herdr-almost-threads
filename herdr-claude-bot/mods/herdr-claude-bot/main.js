@@ -216,12 +216,16 @@ export default class Bots extends View {
   watchMemory(dir, want, cx) {
     cx.spawn(async (cx) => {
       while (this.memFor === want) {
-        const w = watchFolder(dir);
+        // Claude makes the memory folder when it first remembers something: until then, watch the
+        // folder above it (the conversations), and read the memory once it shows up.
+        const there = await M.exists(dir);
+        const w = watchFolder(there ? dir : dir.replace(/\/memory$/, ""));
         this.watches.set(dir, w);
         let paths;
-        try { paths = await w; } catch { return; } // no such folder yet: looked at again next time the tab opens
+        try { paths = await w; } catch { return; } // not even the folder above yet: read again when the tab opens
         if (this.memFor !== want) return;
-        await M.scan(dir, paths);
+        if (!there && !paths.some((p) => /[\\/]memory([\\/]|$)/i.test(p))) continue;
+        await M.scan(dir, there ? paths : null);
         cx.notify();
       }
     });

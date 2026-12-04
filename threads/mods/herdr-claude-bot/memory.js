@@ -54,6 +54,9 @@ export async function scan(dir, changed = null) {
 // A watch may spell a path with backslashes or in another case (Windows).
 const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
+/** Whether a folder is there (Herdr's fs has no stat: listing it says). */
+export const exists = (dir) => fs.readdir(dir).then(() => true, () => false);
+
 /** A folder's memories from the cache, newest first: [{ file, name, title, at }]. */
 export function entries(dir) {
   const known = cache?.dirs[dir] ?? {};
