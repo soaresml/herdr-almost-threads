@@ -233,6 +233,10 @@ export default class Bots extends View {
     });
   }
 
+  newBadge(t, n) {
+    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
+  }
+
   /** One memory: click opens its file; the line under the pointer ends with an arrow. */
   memLine(t, key, i, sub, isNew) {
     const hot = this.hov === key;
@@ -240,10 +244,10 @@ export default class Bots extends View {
     return h_flex().id(key).flex_none().px(8).py(6).gap(8).items_start().rounded(7).cursor_pointer().when(hot, (el) => el.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .tooltip(i.title).on_click(() => openFile(i.file))
-      .child(div().size(7).mt(6).flex_none().rounded(4).when(isNew, (el) => el.bg(t.accent)))
       .child(v_flex().flex_1().min_w(0)
         .child(div().max_h(38).overflow_hidden().text_size(13).line_height("19px").text_color(t.foreground).child(text))
         .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(sub)))
+      .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
       .when(hot, (el) => el.child(div().pt(2).child(icon("external", 13, t.done))));
   }
 
@@ -254,9 +258,8 @@ export default class Bots extends View {
       .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
       .child(s.bot ? face(s.look, 22) : badge(s.label))
       .child(div().min_w(0).truncate().font_medium().child(s.label))
+      .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh)))
       .child(div().flex_1())
-      .when(fresh > 0, (el) => el.child(h_flex().flex_none().gap(6).items_center().text_size(12).text_color(t.accent)
-        .child(div().size(7).rounded(4).bg(t.accent)).child(`${fresh} new ·`)))
       .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} memor${n === 1 ? "y" : "ies"} · ${ago(s.items[0].at, now) || "—"}` : "none yet"));
   }
 
@@ -291,7 +294,7 @@ export default class Bots extends View {
     const [bot, ...projects] = sources;
     const used = projects.filter((s) => s.items.length).sort((a, b) => b.items[0].at - a.items[0].at);
     const empty = projects.filter((s) => !s.items.length);
-    const recent = newest(sources, 3);
+    const recent = newest(sources, 5);
     const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
     const note = (text) => div().flex_none().px(8).py(6).text_size(12.5).text_color(t.dim).child(text);
     return [

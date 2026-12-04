@@ -423,11 +423,11 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   "· 4 new memories"). Then Tasks and Memory, Start while it isn't running, and "…": Edit…, Open
   CLAUDE.md, Open its folder, then New conversation (one click; the menu asks the panel through
   shared "herdr-claude-bot.fresh", since closing a popup ends what it started).
-- Tasks are its work items. Memory: "Just learned" (the newest 3 memories of the bot and its projects, each with where it is
+- Tasks are its work items. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
-  and "● 4 new ·" in `accent` for those since the tab was last opened. A memory line shows up to two
-  lines of its text (cut with … past that), with a 7 px `accent` dot before it when it is new. Projects with none share one line. A row
+  and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
+  lines of its text (cut with … past that), and a "new" badge at its end when it is new. Projects with none share one line. A row
   opens its list (newest first, with a search, `MEMORY.md` at the top); a line opens its file, and the
   line under the pointer ends with an arrow. Changes go through the bot: you tell it.
 - The Memory tab reads nothing while closed. When it opens, it lists each folder and reads only the
