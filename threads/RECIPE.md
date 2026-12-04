@@ -49,6 +49,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   it isn't running, and the panel's Work tab. Its tab is in a space of its own, "Bots", which isn't
   listed among the spaces. Right-click: Show, Remove… (a dialog names the sub-agents still running,
   which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
+- **New bot** dialog (780 px, `popover`, 12 px corners): on the left a 40 px initial in `accent` with
+  the name and the first line of what it is for, then Name, What it is for (3 to 6 lines), Projects
+  (40 px rows: the sidebar's badge, the folder's name over its path, `x`; a dashed "Add a folder…"
+  row) and Sub-agents at once (- n +, 1 to 9). On the right, 320 px on `surface`: the CLAUDE.md the
+  bot starts with, as it will be written, with the part being filled in lit (2 px `accent` line,
+  `accent` at 12%). Footer: the bot's folder in mono, Cancel, Make and start (Ctrl+Enter).
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,

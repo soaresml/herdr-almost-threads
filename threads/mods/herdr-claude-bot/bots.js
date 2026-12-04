@@ -130,13 +130,13 @@ export function shownBot() {
 
 // ---- Making and starting ------------------------------------------------------------------
 
-export async function create({ name, purpose, projects }) {
+export async function create({ name, purpose, projects, limit = 3 }) {
   const shown = name.trim();
   let id = slug(shown) || "bot";
   const taken = new Set(await names(`${root()}/bots`));
   for (let n = 2; taken.has(id); n++) id = `${(slug(shown) || "bot").slice(0, 20)}-${n}`;
   const dir = dirOf(id);
-  await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit: 3 }));
+  await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }));
   await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n");
   await put(`${dir}/bot.json`, JSON.stringify({ name: shown, session: crypto.randomUUID() }, null, 2) + "\n");
   changed();

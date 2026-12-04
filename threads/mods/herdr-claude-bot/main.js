@@ -4,11 +4,11 @@
 // sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog),
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder } from "herdr";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
-import { base, projectsOf, memoryDir, newest, ago } from "./core.js";
+import { base, slug, projectsOf, memoryDir, newest, ago, starterClaude } from "./core.js";
 
 const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
 const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
@@ -18,7 +18,25 @@ const STATE = {
 };
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
 const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 190, height: 78, props: { part: "menu", id } });
-const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "new" } });
+const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } });
+const mono = () => settings().font_family ?? "JetBrains Mono";
+
+// A project's badge as the threads sidebar draws it (same two letters, same color), without importing it.
+const MARK = { ansi6: "#4fc6c0", ansi3: "#f0a35a", ansi4: "#6ea0f5", ansi5: "#b391f2", ansi2: "#5fd08a", ansi1: "#ef7aa6" };
+function monogram(name) {
+  const parts = (name ?? "").replace(/^[~.]+/, "").trim().split(/[\s\-_.\/\\]+/).filter(Boolean);
+  if (!parts.length) return "~";
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  const w = [...parts[0]];
+  return (w.length > 1 ? w[0] + w[w.length - 1] : w[0]).toUpperCase();
+}
+function badge(name) {
+  const space = spaces().find((s) => s.name === name), stored = space && (shared("space.colors") ?? {})[space.id];
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  const c = stored ? (stored.startsWith("#") ? stored : MARK[stored] ?? MARK.ansi6) : Object.values(MARK)[h % 6];
+  return div().flex_none().h(20).min_w(24).px(3).rounded(4).bg(c + "24").flex().items_center().justify_center().text_size(11).font_bold().text_color(c).child(monogram(name));
+}
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program. */
 function openFile(path) {
@@ -38,8 +56,15 @@ export default class Bots extends View {
     this.part = p?.part ?? props()?.part ?? "work";
     if (this.part === "new") {
       this.name = InputState.new({ placeholder: "Name" });
-      this.purpose = InputState.new({ placeholder: "What it is for, in a sentence" });
-      this.projects = [];
+      this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
+      this.purpose.set_auto_grow(3, 6);
+      this.projects = []; this.limit = 3;
+      // The part of CLAUDE.md being filled in lights up on the right.
+      this.lit = "name";
+      for (const [state, key] of [[this.name, "name"], [this.purpose, "purpose"]]) {
+        state.on("focus", (_e, cx) => { this.lit = key; cx.notify(); });
+        state.on("change", (_e, cx) => cx.notify());
+      }
       this.name.focus();
       return;
     }
@@ -282,23 +307,64 @@ export default class Bots extends View {
       this.busy = true; this.error = null; cx.notify();
       cx.spawn(async (cx) => {
         try {
-          const id = await B.create({ name: this.name.value(), purpose: this.purpose.value(), projects: this.projects });
+          const id = await B.create({ name: this.name.value(), purpose: this.purpose.value(), projects: this.projects, limit: this.limit });
           setShared("herdr-claude-bot.open", { id, at: Date.now() });
           close();
         } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
       });
     };
-    const label = (text) => div().text_size(11.5).font_medium().text_color(t.dim).child(text);
+    const light = (key) => (_e, cx) => { this.lit = key; cx.notify(); };
+    const name = this.name.value().trim(), purpose = this.purpose.value().trim();
+    const label = (text) => div().mt(4).text_size(11.5).font_medium().text_color(t.dim).child(text);
     const field = (state) => h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface).child(Input.new(state).flex_1().h(32).text_size(13).text_color(t.foreground));
+    const project = (p, n) => h_flex().id(`p-${n}`).h(40).px(10).gap(9).items_center().rounded(7).bg(t.surface).text_size(13).on_click(light("projects"))
+      .child(badge(base(p))).child(v_flex().flex_1().min_w(0).child(div().truncate().font_medium().child(base(p))).child(div().truncate().text_size(11.5).text_color(t.dim).child(p)))
+      .child(this.small(t, `rm-${n}`, "x", "Remove", (_e, cx) => { this.projects.splice(n, 1); this.lit = "projects"; cx.notify(); }));
+    const step = (id, text, by) => div().id(id).w(22).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => { this.limit = Math.min(9, Math.max(1, this.limit + by)); this.lit = "limit"; cx.notify(); }).child(text);
+    const left = v_flex().flex_1().min_w(0)
+      .child(h_flex().px(16).pt(16).pb(4).gap(12).items_center()
+        .child(div().size(40).flex_none().rounded(11).bg(t.accent + "28").text_color(t.accent).flex().items_center().justify_center().text_size(15).font_bold()
+          .child(name ? [...name][0].toUpperCase() : icon("bot", 18, t.accent)))
+        .child(v_flex().min_w(0).child(div().truncate().text_size(15).font_semibold().child(name || "New bot"))
+          .child(div().truncate().text_size(12).text_color(t.dim).child(purpose.split("\n")[0] || "Plans work, hands it to sub-agents and checks it."))))
+      .child(v_flex().px(16).py(12).gap(8)
+        .child(label("NAME")).child(field(this.name))
+        .child(label("WHAT IT IS FOR")).child(div().px(10).py(6).rounded(7).border_1().border_color(t.border).bg(t.surface).child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
+        .child(label("PROJECTS"))
+        .children(this.projects.map(project))
+        .child(h_flex().id("add").h(34).px(10).gap(8).items_center().rounded(7).border_1().border_dashed().border_color(t.border).cursor_pointer().text_size(13).text_color(t.muted)
+          .hover((s) => s.text_color(t.foreground).bg(t.hover))
+          .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); if (p && !this.projects.includes(p)) this.projects.push(p); cx.notify(); }); })
+          .child(icon("plus", 14)).child("Add a folder…"))
+        .child(label("SUB-AGENTS AT ONCE"))
+        .child(h_flex().child(h_flex().h(24).px(2).gap(4).items_center().rounded(6).border_1().border_color(t.border).text_size(13)
+          .child(step("lim-", "−", -1)).child(div().w(14).flex().justify_center().child(String(this.limit))).child(step("lim+", "+", 1)))));
     return v_flex().id("bot-new").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden()
       .on_key_down((e, cx) => { if (e.key === "escape") close(); else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) make(e, cx); })
       .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium().child(icon("bot", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
-      .child(v_flex().px(16).py(12).gap(10).child(label("NAME")).child(field(this.name)).child(label("WHAT IT IS FOR")).child(field(this.purpose)).child(label("PROJECTS"))
-        .children(this.projects.map((p, n) => h_flex().h(30).px(10).gap(8).items_center().rounded(7).bg(t.surface).text_size(12.5).child(icon("folder", 14, t.muted)).child(div().flex_1().min_w(0).truncate().child(p))
-          .child(this.small(t, `rm-${n}`, "x", "Remove", (_e, cx) => { this.projects.splice(n, 1); cx.notify(); }))))
-        .child(h_flex().child(this.button(t, "add", "Add a folder…", (_e, cx) => cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); if (p && !this.projects.includes(p)) this.projects.push(p); cx.notify(); }))))
-        .child(div().text_size(12).text_color(t.dim).child("It is a Claude Code session in its own folder in ~/.herdr-claude-bot, and hands work to Claude or Codex sub-agents. Claude asks once to trust that folder.")))
-      .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.blocked).child(this.error ?? "")).child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true)));
+      .child(h_flex().items_start().child(left).child(this.preview(t, name, purpose)))
+      .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border)
+        .child(div().flex_1().min_w(0).truncate().text_size(this.error ? 12 : 11.5).text_color(this.error ? t.blocked : t.dim).when(!this.error, (el) => el.font_family(mono()))
+          .child(this.error ?? `~/.herdr-claude-bot/bots/${slug(name) || "bot"}`))
+        .child(this.button(t, "cancel", "Cancel", close))
+        .child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true)));
+  }
+
+  /** The CLAUDE.md the new bot starts with, as it will be written; the part being filled in is lit. */
+  preview(t, name, purpose) {
+    const text = starterClaude({ name: name || "Name", purpose, projects: this.projects, limit: this.limit }).replace(/\n+$/, "");
+    const [head, ...sections] = text.split(/\n(?=## )/);
+    const [title, ...rest] = head.split("\n");
+    const parts = [["name", title], ["purpose", rest.join("\n").trim()], ...sections.map((s) => [/^## Projects/.test(s) ? "projects" : "limit", s.trim()])];
+    return v_flex().w(320).flex_none().self_stretch().border_l(1).border_color(t.border).bg(t.surface)
+      .child(h_flex().h(36).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5).text_color(t.muted)
+        .child(icon("file-text", 14, t.muted)).child("CLAUDE.md").child(div().flex_1()).child(div().text_size(11.5).text_color(t.dim).child("what the bot reads first")))
+      .child(v_flex().px(14).py(12).gap(10).text_size(12)
+        .children(parts.map(([key, body]) => v_flex().px(12).mx(-14).py(2).border_l(2).font_family(mono()).border_color(this.lit === key ? t.accent : "#00000000").when(this.lit === key, (el) => el.bg(t.accent + "1f"))
+          // Blank lines are left out: the gaps between parts stand for them. What it is for wraps; paths are cut.
+          .children(body.split("\n").filter(Boolean).map((l) => div().min_h(18).when(key !== "purpose", (el) => el.truncate()).text_color(/^#/.test(l) ? t.foreground : t.muted).when(/^#/.test(l), (el) => el.font_semibold()).child(l)))))
+        .child(div().text_size(11.5).text_color(t.dim).child("Change it later by telling the bot.")));
   }
 
   menu(t) {
