@@ -188,6 +188,16 @@ async function hasSession(session) {
   return false;
 }
 
+// Keeping Claude Code fullscreen. Started fullscreen, Claude keeps a boot record until it has been up
+// 10 s; a bot's terminal ended sooner (its trust prompt left, Clear, a restart) leaves the record, the
+// next start falls back to the classic screen, and a second turns fullscreen off for that Claude
+// version. CLAUDE_CODE_NO_FLICKER=1 renders fullscreen without the record. Only for people whose
+// Claude setting already says "tui": "fullscreen" (as threads-new does).
+async function wantsFullscreen() {
+  const text = await readTextFile(`${home().replace(/\\/g, "/")}/.claude/settings.json`).catch(() => null);
+  return /"tui"\s*:\s*"fullscreen"/.test(text ?? "");
+}
+
 /** Calls herdr-core's API (`hc connect`). A mod can't write to a program's input, so the request
  *  goes through a file. Rejects with the core's message when it fails. */
 async function api(method, params) {
@@ -259,6 +269,7 @@ export async function open(id, cx, fresh = false) {
     const r = await api("terminal.run", {
       argv, name: termName(id), cwd: win() ? dir.replace(/\//g, "\\") : dir, keep: true, no_parent: true,
       labels: { "herdr.space": SPACE, "herdr.tab": `${SPACE}-${id}` }, ...(size ? { size } : {}),
+      ...((await wantsFullscreen()) ? { env: { CLAUDE_CODE_NO_FLICKER: "1" } } : {}),
     });
     const address = r.address;
     changed();

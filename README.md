@@ -146,7 +146,7 @@ layout these two mods are already included.
   starts in the classic screen ("didn't finish starting last time"), and a second time turns
   fullscreen off for that Claude version. The same bug was found and fixed in Orca
   ([stablyai/orca#22039](https://github.com/stablyai/orca/issues/22039)). When your Claude
-  settings say `"tui": "fullscreen"`, Claude started from this layout gets
+  settings say `"tui": "fullscreen"`, Claude started from this layout (bots too) gets
   `CLAUDE_CODE_NO_FLICKER=1`, which keeps it fullscreen without the record. If fullscreen was
   already turned off, run `/tui fullscreen` in Claude once.
 - The theme is `threads` in dark mode and Herdr's `paper` in light mode.
