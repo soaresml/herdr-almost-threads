@@ -2,7 +2,8 @@
 
 Long-running Claude Code bots for any Herdr layout. Each bot is a Claude Code session in its own
 folder in `~/.herdr-claude-bot`: its `CLAUDE.md` says who it is, Claude's own auto memory is its
-memory, and it hands code work to Claude or Codex sub-agents in your projects.
+memory, and it hands code work to Claude or Codex sub-agents in your projects. The Memory tab shows
+what Claude remembers about the bot and each project. Codex sub-agents keep their own memory.
 
 ## Use it
 

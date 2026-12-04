@@ -5,9 +5,10 @@
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand } from "herdr";
+import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder } from "herdr";
 import * as B from "./bots.js";
-import { base, memoryLines } from "./core.js";
+import * as M from "./memory.js";
+import { base, projectsOf, memoryDir, newest, ago } from "./core.js";
 
 const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
 const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
@@ -48,6 +49,9 @@ export default class Bots extends View {
       return;
     }
     this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null;
+    this.watches = new Map(); this.memFor = null; this.memBot = null; this.seenAt = null; this.drill = null;
+    this.find = InputState.new({ placeholder: "Search" });
+    this.find.on("change", (_e, cx) => cx.notify());
     this.reply = InputState.new({ placeholder: "Your answer" });
     this.reply.on("submit", (_e, cx) => { const i = this.replyTo, text = this.reply.value().trim(); if (i && text) this.answer(i, text, cx); });
     if (checking()) return;
@@ -57,7 +61,7 @@ export default class Bots extends View {
   }
 
   serve(cx) { cx.spawn(async (cx) => { await B.tick(this, cx); }); }
-  async close() { B.release(this); }
+  async close() { B.release(this); for (const w of this.watches?.values() ?? []) w.cancel(); }
 
   button(t, id, label, action, solid) {
     return div().id(id).h(28).px(11).flex().flex_none().items_center().rounded(7).border_1().cursor_pointer().text_size(12.5)
@@ -119,27 +123,126 @@ export default class Bots extends View {
     ];
   }
 
-  memory(t, v) {
-    const file = (id, name, about, path) => h_flex().id(id).flex_none().h(34).px(10).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).hover((s) => s.bg(t.hover)).on_click(() => openFile(path))
-      .child(icon("file-text", 14, t.muted)).child(div().flex_none().child(name)).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(about));
-    const lines = memoryLines(v.memory);
+  // ---- Memory tab: Claude's own memory of this bot and of each of its projects ----------------
+
+  /** Whose memory the tab shows: this bot, then its projects. */
+  memSources(v) {
+    return [{ key: v.memDir, label: "This bot", bot: true }, ...projectsOf(v.claude).map((p) => ({ key: memoryDir(home(), p), label: base(p) }))];
+  }
+
+  /** Reads when the tab opens on a bot, then watches its folders while the tab shows. Nothing while closed. */
+  syncMemory(v, cx) {
+    const dirs = v && this.tab === "memory" ? this.memSources(v).map((s) => s.key) : [];
+    const want = dirs.length ? `${v.id}|${dirs.join("|")}` : null;
+    if (want === this.memFor) return;
+    for (const w of this.watches.values()) w.cancel();
+    this.watches.clear();
+    // Each time the tab opens, "new" counts from the last time it was looked at.
+    if (want && (!this.memFor || v.id !== this.memBot)) this.seenAt = null;
+    if (v?.id !== this.memBot) this.drill = null;
+    this.memFor = want; this.memBot = want ? v.id : null;
+    if (!want) return;
+    cx.spawn(async (cx) => {
+      if (this.seenAt === null) { const before = await M.look(v.id); this.seenAt = before || Date.now(); }
+      this.reading = true; cx.notify();
+      for (const d of dirs) { if (this.memFor !== want) return; await M.scan(d); cx.notify(); }
+      this.reading = false; cx.notify();
+      for (const d of dirs) this.watchMemory(d, want, cx);
+    });
+  }
+  watchMemory(dir, want, cx) {
+    cx.spawn(async (cx) => {
+      while (this.memFor === want) {
+        const w = watchFolder(dir);
+        this.watches.set(dir, w);
+        let paths;
+        try { paths = await w; } catch { return; } // no such folder yet: looked at again next time the tab opens
+        if (this.memFor !== want) return;
+        await M.scan(dir, paths);
+        cx.notify();
+      }
+    });
+  }
+
+  newBadge(t, n) {
+    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
+  }
+
+  /** One memory: click opens its file; the line under the pointer ends with an arrow. */
+  memLine(t, key, i, sub, isNew) {
+    const hot = this.hov === key;
+    return h_flex().id(key).flex_none().px(8).py(6).gap(8).items_start().rounded(7).cursor_pointer().when(hot, (el) => el.bg(t.hover))
+      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
+      .tooltip(i.title).on_click(() => openFile(i.file))
+      .child(v_flex().flex_1().min_w(0)
+        .child(h_flex().gap(6).items_center().child(div().min_w(0).truncate().text_size(13).text_color(t.foreground).child(i.title)).when(isNew, (el) => el.child(this.newBadge(t, 1))))
+        .child(div().truncate().text_size(12).text_color(t.dim).child(sub)))
+      .when(hot, (el) => el.child(div().pt(2).child(icon("external", 13, t.done))));
+  }
+
+  /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */
+  sourceRow(t, s, seen, now, extra) {
+    const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length;
+    return h_flex().id(`ms-${s.key}`).flex_none().h(36).px(8).gap(9).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
+      .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
+      .child(icon(s.bot ? "bot" : "folder", 14, t.muted)).child(div().min_w(0).truncate().font_medium().child(s.label))
+      .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh))).child(div().flex_1())
+      .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} · ${ago(s.items[0].at, now) || "—"}` : "none yet"))
+      .when(Boolean(extra), (el) => el.child(extra));
+  }
+
+  /** Everything one source remembers, newest first, with a search. */
+  memoryList(t, s, seen, now) {
+    const q = this.find.value().trim().toLowerCase();
+    const shown = q ? s.items.filter((i) => i.title.toLowerCase().includes(q) || i.name.toLowerCase().includes(q)) : s.items;
     return [
-      file("m-claude", "CLAUDE.md", "who it is, its projects", `${B.dirOf(v.id)}/CLAUDE.md`),
-      ...(v.memory === null ? [] : [file("m-mem", "MEMORY.md", "its memory, kept by Claude", `${v.memDir}/MEMORY.md`)]),
-      ...v.topics.map((n) => file(`m-t-${n}`, n, "one memory", `${v.memDir}/${n}`)),
-      file("m-you", "Your CLAUDE.md", "yours, for every Claude session", `${home().replace(/\\/g, "/")}/.claude/CLAUDE.md`),
-      div().flex_none().h(1).my(6).bg(t.border),
-      ...lines.map((l) => div().flex_none().py(3).text_size(12.5).text_color(t.muted).child(l)),
-      ...(lines.length ? [] : [div().flex_none().text_size(12.5).text_color(t.dim).child("Nothing remembered yet. Claude saves what it learns here by itself.")]),
+      h_flex().id("m-back").flex_none().h(34).px(4).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
+        .on_click((_e, cx) => { this.drill = null; cx.notify(); })
+        .child(icon("chevron-left", 14, t.muted)).child(div().min_w(0).truncate().font_semibold().child(s.label)).child(div().flex_1())
+        .child(div().flex_none().text_size(12).text_color(t.dim).child(`${s.items.length} memor${s.items.length === 1 ? "y" : "ies"}`))
+        .when(s.items.length > 0, (el) => el.child(this.link(t, "m-index", "MEMORY.md", "Open Claude's index of these memories", `${s.key}/MEMORY.md`))),
+      h_flex().flex_none().h(30).px(10).gap(8).mb(4).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface)
+        .child(icon("search", 13, t.dim)).child(Input.new(this.find).flex_1().h(28).text_size(12.5).text_color(t.foreground)),
+      ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, ago(i.at, now) || i.name, i.at > seen)),
+      ...(shown.length ? [] : [div().flex_none().py(12).text_size(12.5).text_color(t.dim).child(q ? "Nothing matches." : "Nothing remembered yet.")]),
     ];
   }
 
-  workPanel(t) {
+  /** Small text that opens a file, inside a row that does something else on click. */
+  link(t, id, label, tip, path) {
+    return div().id(id).flex_none().text_size(12).text_color(t.muted).cursor_pointer().hover((el) => el.text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); openFile(path); }).child(label);
+  }
+
+  memory(t, v) {
+    const now = Date.now(), seen = this.seenAt ?? Infinity;
+    const sources = this.memSources(v).map((s) => ({ ...s, items: M.entries(s.key) }));
+    const open = this.drill && sources.find((s) => s.key === this.drill);
+    if (open) return this.memoryList(t, open, seen, now);
+    const [bot, ...projects] = sources;
+    const used = projects.filter((s) => s.items.length).sort((a, b) => b.items[0].at - a.items[0].at);
+    const empty = projects.filter((s) => !s.items.length);
+    const recent = newest(sources, 3);
+    const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
+    const note = (text) => div().flex_none().px(8).py(6).text_size(12.5).text_color(t.dim).child(text);
+    return [
+      label("Just learned"),
+      ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, `${i.from} · ${ago(i.at, now)}`, i.at > seen)),
+      ...(recent.length ? [] : [note(this.reading ? "Reading…" : "Nothing yet. Claude saves what it learns by itself.")]),
+      label(projects.length ? `This bot and ${projects.length} project${projects.length > 1 ? "s" : ""}` : "This bot"),
+      this.sourceRow(t, bot, seen, now, this.link(t, "m-claude", "CLAUDE.md", "Open who it is and its projects", `${B.dirOf(v.id)}/CLAUDE.md`)),
+      ...used.map((s) => this.sourceRow(t, s, seen, now)),
+      ...(empty.length ? [note(`No memories yet: ${empty.map((s) => s.label).join(", ")}`)] : []),
+    ];
+  }
+
+  workPanel(t, cx) {
     const all = B.list(), here = B.shownBot();
     if (here && here !== this.here) { this.id = here; this.replyTo = null; this.said = null; }
     this.here = here;
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
+    if (!checking()) this.syncMemory(v, cx);
     if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
     const seg = (id, label) => div().id(`seg-${id}`).h(26).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
@@ -241,6 +344,6 @@ export default class Bots extends View {
     // A bot another mod asked for: handled after this frame.
     const want = checking() ? null : B.takeOpen();
     if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
-    return this.part === "engine" ? div() : this.part === "list" ? this.listPart(t) : this.workPanel(t);
+    return this.part === "engine" ? div() : this.part === "list" ? this.listPart(t) : this.workPanel(t, cx);
   }
 }

@@ -382,17 +382,28 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   bot's), `work/*.md`, and the mod's own `bot.json`, `.claude/rules/herdr-claude-bot.md` (how it
   works) and `.claude/settings.json`, both rewritten at each start. Claude reads them all by itself.
 - Its memory is Claude's auto memory for that folder (`~/.claude/projects/<folder>/memory/`); the
-  person's habits are their own `~/.claude/CLAUDE.md`. A sub-agent works in its project, so it reads
-  that project's `CLAUDE.md` (Claude) or `AGENTS.md` (Codex) and keeps its own memory there.
+  person's habits are their own `~/.claude/CLAUDE.md`. A Claude sub-agent works in its project, so
+  it reads and writes that project's memory itself. The rules list each project's `MEMORY.md`, for
+  the bot to read before it hands out work there; the bot never writes a project's memory.
+- Claude only: a Codex sub-agent can be started and checked, but its report is never written into
+  any memory, and the Memory tab shows only Claude's memory. Codex keeps its own.
 - `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
-  lets it read its projects, asks before push, pull requests and the like (a text match, not a
-  sandbox), and after a compaction (a `SessionStart` hook) reminds it to read its open work again.
+  lets it read its projects and their memory, asks before push, pull requests and the like (a text
+  match, not a sandbox). Hooks: `SessionStart` (startup, resume, compact) reminds it to read its open
+  work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
   Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
   names is Untracked. An answer is typed into the bot with `hc send`.
-- Memory shows `CLAUDE.md`, the memory files and the person's `CLAUDE.md` to open; tidying is
-  Claude's own.
+- Memory: "Just learned" (the newest 3 memories of the bot and its projects, each with where it is
+  from), then the bot's row (with `CLAUDE.md`) and one row per project, newest first: how many, when,
+  and a "new" badge for those since the tab was last opened. Projects with none share one line. A row
+  opens its list (newest first, with a search, `MEMORY.md` at the top); a line opens its file, and the
+  line under the pointer ends with an arrow. Changes go through the bot: you tell it.
+- The Memory tab reads nothing while closed. When it opens, it lists each folder and reads only the
+  files it hasn't seen; each file's description and `modified` time stay in
+  `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. While it shows, a folder watch rereads only
+  the files that changed.
 - No schedules and nothing that runs by itself but a sub-agent's note when it ends. Codex is a
   sub-agent only: its Windows sandbox can't run `hc`.
 

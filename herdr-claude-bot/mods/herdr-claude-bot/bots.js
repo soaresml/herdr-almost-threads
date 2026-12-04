@@ -13,7 +13,7 @@ export const dirOf = (id) => `${root()}/bots/${id}`;
 const termName = (id) => `bot-${id}`;
 const win = () => window()?.platform === "windows";
 
-let bots = []; // [{ id, name, session, cfg, claude, items, memory, topics, memDir }]
+let bots = []; // [{ id, name, session, cfg, claude, items, memDir }]
 let loadedAt = 0, loading = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
@@ -43,9 +43,8 @@ async function load() {
       if (item) items.push(item);
     }
     const memDir = memDirOf(id);
-    out.push({ id, name: cfg.name, session: cfg.session, cfg, items, memDir,
-      claude: await read(`${dirOf(id)}/CLAUDE.md`), memory: await read(`${memDir}/MEMORY.md`),
-      topics: (await names(memDir)).filter((n) => n.endsWith(".md") && n !== "MEMORY.md").sort() });
+    // Its memory is read only while the Memory tab shows it (memory.js).
+    out.push({ id, name: cfg.name, session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
   }
   bots = out;
 }
@@ -145,18 +144,19 @@ export async function create({ name, purpose, projects }) {
 }
 
 // The bot's .claude/settings.json, written at each start (the person's own choices go to
-// settings.local.json, which Claude writes and this leaves alone): its projects readable, its folder
-// and the hc commands it works with allowed, what leaves the machine asked first, and after a
-// compaction a reminder to read its open work again.
+// settings.local.json, which Claude writes and this leaves alone): its projects and their memory
+// readable, its folder and the hc commands it works with allowed, what leaves the machine asked
+// first, and hooks that keep its open work in mind when a conversation starts, resumes or is compacted.
 const shells = (rule) => [`Bash(${rule})`, `PowerShell(${rule})`];
 const settingsFor = (id, projects) => JSON.stringify({
   permissions: {
     additionalDirectories: projects,
-    allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
+    allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.map((p) => `Read(${memoryDir("~", p)}/**)`), ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
     ask: ["*git*push*", "*gh pr *", "*gh issue *", "*gh release *", "*glab *"].flatMap(shells),
   },
   hooks: {
-    SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: "echo Your conversation was just compacted. Read your open work files in work/ again before you go on." }] }],
+    SessionStart: [{ matcher: "startup|resume|compact", hooks: [{ type: "command", command: "echo Read your open work files in work/ before you go on." }] }],
+    PreCompact: [{ hooks: [{ type: "command", command: "echo Keep in the summary: every open work item's id, title and status, and the names of its sub-agents." }] }],
   },
 }, null, 2) + "\n";
 
@@ -194,8 +194,9 @@ export async function open(id, cx, fresh = false) {
       b.session = crypto.randomUUID();
       if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n"))) throw new Error("bot.json changed meanwhile. Try again.");
     }
-    await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir));
-    await put(`${dir}/.claude/settings.json`, settingsFor(id, projectsOf(b.claude)));
+    const projects = projectsOf(b.claude);
+    await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(home(), p)}/MEMORY.md` }))));
+    await put(`${dir}/.claude/settings.json`, settingsFor(id, projects));
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
     const argv = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }

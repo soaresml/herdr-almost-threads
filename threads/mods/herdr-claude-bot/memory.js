@@ -1,0 +1,71 @@
+// The Memory tab's reading: what Claude remembers for a bot and for each of its projects, read as
+// little as possible. A cache file keeps each memory file's description and time, so a file is read
+// once, again only when the folder watch says it changed, and never while the tab is closed.
+// It also keeps when the person last looked at each bot's memory ("new" counts from there).
+import { appHome, readTextFile, writeTextFile } from "herdr";
+import * as fs from "fs/promises";
+import { memoryHead } from "./core.js";
+
+const FILE = () => `${appHome().replace(/\\/g, "/")}/data/herdr-claude-bot/memory.json`;
+let cache = null, saved = null; // { dirs: { [dir]: { [name]: { title, at } } }, seen: { [botId]: time } }
+
+async function loadCache() {
+  if (cache) return;
+  saved = await readTextFile(FILE()).catch(() => null);
+  try { cache = JSON.parse(saved ?? "null"); } catch {}
+  if (!cache?.dirs) cache = { dirs: {}, seen: {} };
+}
+async function save() {
+  for (let tries = 0; tries < 3; tries++) {
+    const text = JSON.stringify(cache);
+    if (text === saved) return;
+    try { await writeTextFile(FILE(), text, saved); saved = text; return; } catch {}
+    // Another copy wrote meanwhile: keep what it wrote and lay ours over it.
+    saved = await readTextFile(FILE()).catch(() => null);
+    let theirs = null;
+    try { theirs = JSON.parse(saved ?? "null"); } catch {}
+    if (theirs?.dirs) cache = { dirs: { ...theirs.dirs, ...cache.dirs }, seen: { ...theirs.seen, ...cache.seen } };
+  }
+}
+
+const isMemory = (n) => n.endsWith(".md") && n !== "MEMORY.md";
+async function head(dir, name) {
+  const text = await readTextFile(`${dir}/${name}`).catch(() => null);
+  return text === null ? null : memoryHead(text);
+}
+
+/** Brings one folder up to date. `changed`: paths a watch reported (null: only look for new and gone
+ *  files; containing the folder itself: read everything again). */
+export async function scan(dir, changed = null) {
+  await loadCache();
+  const known = (cache.dirs[dir] ??= {}), low = norm(dir), all = changed?.some((p) => norm(p) === low);
+  const names = await fs.readdir(dir).then((l) => l.filter(isMemory)).catch(() => []);
+  const here = new Set(names);
+  for (const n of Object.keys(known)) if (!here.has(n)) delete known[n];
+  const again = new Set((changed ?? []).map(norm).filter((p) => p.startsWith(low + "/")).map((p) => p.slice(low.length + 1)));
+  for (const n of names) {
+    if (known[n] && !all && !again.has(n.toLowerCase())) continue;
+    const h = await head(dir, n);
+    if (h) known[n] = h; else delete known[n];
+  }
+  if (!names.length) delete cache.dirs[dir];
+  await save();
+}
+// A watch may spell a path with backslashes or in another case (Windows).
+const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+/** A folder's memories from the cache, newest first: [{ file, name, title, at }]. */
+export function entries(dir) {
+  const known = cache?.dirs[dir] ?? {};
+  return Object.entries(known).map(([name, h]) => ({ file: `${dir}/${name}`, name, title: h.title || name.replace(/\.md$/, ""), at: h.at }))
+    .sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
+}
+
+/** When the person last looked at a bot's memory; looking now moves it to now. */
+export async function look(id) {
+  await loadCache();
+  const before = cache.seen?.[id] ?? 0;
+  (cache.seen ??= {})[id] = Date.now();
+  await save();
+  return before;
+}

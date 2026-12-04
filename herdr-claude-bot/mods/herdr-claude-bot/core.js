@@ -9,8 +9,38 @@ export const base = (p) => (p ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop()
 /** Where Claude keeps the auto memory of a session started in `dir` (every other character becomes "-"). */
 export const memoryDir = (home, dir) => `${home.replace(/\\/g, "/")}/.claude/projects/${dir.replace(/[^A-Za-z0-9]/g, "-")}/memory`;
 
+/** What the Memory tab shows of one memory file: its description (else its name) and when Claude last changed it. */
+export function memoryHead(text) {
+  const t = (text ?? "").replace(/^﻿/, "").replace(/\r\n/g, "\n");
+  const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(t);
+  const field = (k) => {
+    const v = m && new RegExp(`^\\s*${k}:[ \\t]*(.*)$`, "m").exec(m[1]);
+    return v ? v[1].trim().replace(/^(["'])(.*)\1$/, "$2") : "";
+  };
+  const at = Date.parse(field("modified"));
+  return { title: field("description") || field("name"), at: Number.isFinite(at) ? at : 0 };
+}
+
+/** "just now", "5m ago", "3h ago", "yesterday", "4d ago", "2w ago", then the date. */
+export function ago(at, now) {
+  if (!at) return "";
+  const m = Math.max(0, Math.floor((now - at) / 60000));
+  if (m < 2) return "just now";
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ago`;
+  const d = Math.floor(m / 1440);
+  if (d < 2) return "yesterday";
+  if (d < 14) return `${d}d ago`;
+  if (d < 60) return `${Math.floor(d / 7)}w ago`;
+  return new Date(at).toISOString().slice(0, 10);
+}
+
+/** The newest `n` memories across sources ([{ label, items: [{ at }] }]), each with its source's label. */
+export const newest = (sources, n) => sources.flatMap((s) => s.items.filter((i) => i.at).map((i) => ({ ...i, from: s.label }))).sort((a, b) => b.at - a.at).slice(0, n);
+
 // How every bot works, in .claude/rules/. Kept short on purpose: whatever the mod can do itself isn't a rule.
-export const RULES = (dir) => `# How you work (from the herdr-claude-bot mod, rewritten at each start)
+// `memories`: [{ project, index }], where each project's MEMORY.md is.
+export const RULES = (dir, memories = []) => `# How you work (from the herdr-claude-bot mod, rewritten at each start)
 
 You are a long-running bot in Herdr. This folder is yours: CLAUDE.md says who you are and your projects.
 
@@ -48,6 +78,9 @@ Status is working, needs_you, waiting (say what for), done or canceled. Update t
 
 ## Memory
 - Your auto memory is your memory: what you learn about the person, the projects and how work goes. Work states never go there; they live in work/.
+- Before you hand out work in a project, read that project's memory index, then the files in it that matter for the task.${memories.map((m) => `\n  ${m.project}: ${m.index}`).join("")}
+- Claude sub-agents keep their project's memory themselves. Never write a project's memory yourself.
+- A Codex sub-agent's report is only for checking its work. Never write it into any memory.
 - Change CLAUDE.md only when the person asks.
 `;
 
@@ -111,6 +144,3 @@ export const untracked = (subs, items) => {
   const named = new Set(items.filter((i) => i.state !== "done" && i.state !== "canceled").flatMap((i) => i.workers));
   return subs.filter((s) => !named.has(s.name) && !named.has(s.address));
 };
-
-/** The lines of MEMORY.md (Claude's index of its memory files), as shown. */
-export const memoryLines = (text) => (text ?? "").replace(/\r\n/g, "\n").split("\n").filter((l) => /^\s*[-*]\s/.test(l)).map((l) => l.replace(/^\s*[-*]\s+/, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1"));

@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryLines, starterClaude } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, ago, newest, starterClaude } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -40,11 +40,27 @@ ok("auto memory folder", () => {
   assert.equal(memoryDir("C:\\Users\\me", "C:/Users/me/.herdr-claude-bot/bots/b1"), "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-b1/memory");
   assert.equal(memoryDir("/home/me", "/home/me/.herdr-claude-bot/bots/b1"), "/home/me/.claude/projects/-home-me--herdr-claude-bot-bots-b1/memory");
 });
-ok("memory lines", () => assert.deepEqual(memoryLines("# Memory\r\n- [Fruit](fruit.md) — likes kiwi\r\n\r\ntext\r\n"), ["Fruit — likes kiwi"]));
+ok("memory head", () => {
+  const h = memoryHead("---\r\nname: fruit\r\ndescription: \"likes kiwi\"\r\nmetadata:\r\n  type: user\r\n  modified: 2026-12-02T17:19:40.244Z\r\n---\r\nbody\r\n");
+  assert.deepEqual(h, { title: "likes kiwi", at: Date.parse("2026-12-02T17:19:40.244Z") });
+  assert.deepEqual(memoryHead("---\nname: fruit\n---\n"), { title: "fruit", at: 0 });
+  assert.deepEqual(memoryHead("no header"), { title: "", at: 0 });
+});
+ok("ago", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z"), h = 3600000;
+  assert.deepEqual([0, now - 60000, now - 5 * 60000, now - 3 * h, now - 30 * h, now - 4 * 24 * h, now - 20 * 24 * h].map((t) => ago(t, now)),
+    ["", "just now", "5m ago", "3h ago", "yesterday", "4d ago", "2w ago"]);
+});
+ok("newest across sources", () => {
+  const got = newest([{ label: "This bot", items: [{ title: "a", at: 5 }, { title: "x", at: 0 }] }, { label: "P", items: [{ title: "b", at: 9 }, { title: "c", at: 1 }] }], 2);
+  assert.deepEqual(got.map((i) => `${i.from}:${i.title}`), ["P:b", "This bot:a"]);
+});
 ok("rules stay short and name the work folder", () => {
-  const r = RULES("C:/h/.herdr-claude-bot/bots/b1");
+  const r = RULES("C:/h/.herdr-claude-bot/bots/b1", [{ project: "C:/code/x", index: "C:/h/.claude/projects/C--code-x/memory/MEMORY.md" }]);
   assert.ok(r.includes("C:/h/.herdr-claude-bot/bots/b1/work/"));
   assert.ok(r.includes("-- claude ") && r.includes("-- codex "));
-  assert.ok(r.split("\n").length <= 45);
+  assert.ok(r.includes("  C:/code/x: C:/h/.claude/projects/C--code-x/memory/MEMORY.md"));
+  assert.ok(/Codex sub-agent's report .* Never write it into any memory/.test(r));
+  assert.ok(r.split("\n").length <= 50);
 });
 console.log(`\n${n} passed`);

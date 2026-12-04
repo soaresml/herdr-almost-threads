@@ -28,8 +28,8 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   at, and it shows when another machine has an agent waiting for approval.
 - **Bots.** Long-running Claude Code agents that use Claude's own memory: tell one what you want,
   it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in Work what
-  needs you. Each bot has a folder in `~/.herdr-claude-bot` on your computer (`herdr-claude-bot`,
-  for any layout).
+  needs you. Its Memory tab shows what Claude just learned about the bot and each project. Each bot
+  has a folder in `~/.herdr-claude-bot` on your computer (`herdr-claude-bot`, for any layout).
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
