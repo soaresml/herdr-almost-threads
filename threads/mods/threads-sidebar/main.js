@@ -209,7 +209,7 @@ export default class Sidebar extends View {
     return v_flex().flex_none().pb(8).gap(1)
       .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
-          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "new" } })).child(icon("plus", 13))))
+          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } })).child(icon("plus", 13))))
       .children(list.map((b) => {
         const color = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : t.dim;
         return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
