@@ -302,7 +302,8 @@ export default class Bots extends View {
       .when(open, (el) => el.child(this.memText(t, key, i, b)));
   }
 
-  /** An open memory: its text (up to 12 lines), its file's name, Ask the bot… and Open file. */
+  /** An open memory: its text (up to 12 lines), its file's name, then two icons: Ask the bot (the main
+   *  one: `accent` on a faint `accent` tile) and Open file (`muted`, a tile only under the pointer). */
   memText(t, key, i, b) {
     const lines = b === undefined ? ["Reading…"] : b?.text ? b.text.split("\n") : ["This memory has no text."];
     const more = lines.length > 12 || (b?.text?.length ?? 0) > 900;
@@ -313,14 +314,12 @@ export default class Bots extends View {
       .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file")))
       .child(h_flex().gap(6).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()))
-        .child(div().id(`${key}-ask`).h(28).px(11).flex().flex_none().items_center().gap(6).rounded(7).border_1().cursor_pointer().text_size(12.5).font_semibold()
-          .border_color(t.accent + "66").bg(t.accent + "26").text_color(t.accent).hover((s) => s.opacity(0.88))
-          .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, i.file, cx); })
-          .child(icon("message-square-plus", 13)).child("Ask the bot…"))
-        .child(div().id(`${key}-open`).h(28).px(11).flex().flex_none().items_center().gap(6).rounded(7).border_1().cursor_pointer().text_size(12.5)
-          .border_color(t.border).bg(t.raised).text_color(t.foreground).hover((s) => s.opacity(0.88))
-          .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); })
-          .child(icon("external", 13, t.muted)).child("Open file")));
+        .child(div().id(`${key}-ask`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+          .bg(t.accent + "1f").text_color(t.accent).hover((s) => s.bg(t.accent + "33")).tooltip("Ask the bot about this")
+          .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, i.file, cx); }).child(icon("message-square-plus", 15)))
+        .child(div().id(`${key}-open`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+          .text_color(t.muted).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Open the file")
+          .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); }).child(icon("external", 14))));
   }
 
   /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */
