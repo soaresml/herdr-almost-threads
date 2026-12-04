@@ -47,7 +47,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   then a 46 px row per bot: a 28 px `bot` square (`accent` at 16%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Work tab. Its tab is in a space of its own, "Bots", which isn't
-  listed among the spaces. Not among search results, nor on other machines.
+  listed among the spaces. Right-click: Show, Remove… (a dialog names the sub-agents still running,
+  which keep running; the bot ends and its folder moves to `~/.herdr-bot/trash`). Not among search results, nor on other machines.
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,

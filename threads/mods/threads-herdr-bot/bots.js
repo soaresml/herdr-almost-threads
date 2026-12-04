@@ -1,7 +1,8 @@
 // Bots: reading ~/.herdr-bot, starting a bot's agent, and what other mods may see of it.
 // Shared state: "herdr-bot.bots" = [{ id, name, status, needs, working, note }] for any layout's list;
 // "herdr-bot.open" = { id, at } asks to show (and start) a bot; "herdr-bot.rev" redraws the copies.
-// Module state is shared by this mod's copies: one of them reads, all of them draw.
+// A copy may not see another's module state: each reads for itself, and shared "herdr-bot.stale"
+// (a time) tells the others to read again.
 import { home, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
 import { slug, instructions, starterSoul, parseWork, stateOf, sortWork, untracked, applyTidy, tidyPrompt, projectsOf, TIDY_SCHEMA } from "./core.js";
@@ -47,6 +48,9 @@ async function load() {
   }
   bots = out;
 }
+
+/** Reads now, for this copy alone. */
+export async function reload() { await load(); loadedAt = Date.now(); }
 
 /** A bot's live terminal, and whether its agent runs in it (a shell: it came back after a loss). */
 export function terminalOf(id) {
@@ -94,7 +98,7 @@ export async function tick(owner, cx, force = false) {
   lastTick = Date.now();
   if (window()?.visible === false && !force) return;
   if (!watcher && bots.length) watch(owner, cx);
-  if ((dirty || force || Date.now() - loadedAt > 30000) && !loading) {
+  if ((dirty || force || (shared("herdr-bot.stale") ?? 0) > loadedAt || Date.now() - loadedAt > 30000) && !loading) {
     loading = true; dirty = false;
     try { await load(); loadedAt = Date.now(); setShared("herdr-bot.rev", Date.now()); } finally { loading = false; }
   }
@@ -108,7 +112,7 @@ function watch(owner, cx) {
   });
 }
 export const release = (owner) => { if (watcher === owner) watcher = null; };
-export const changed = () => { dirty = true; lastTick = 0; };
+export const changed = () => { dirty = true; lastTick = 0; setShared("herdr-bot.stale", Date.now()); };
 
 /** A bot another mod asked to show, once; null when there is none. */
 export function takeOpen() {
@@ -214,6 +218,48 @@ export async function tell(id, text) {
   const r = await hc(["send", term.address, text]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
   if (r.code !== 0) notify({ title: "The bot didn't get it", body: (r.stderr || r.stdout).trim().split("\n")[0], level: "error" });
   return r.code === 0;
+}
+
+/** What still runs for a bot: its sub-agents, and the ones its open work names (they outlive it). */
+export function runningFor(id) {
+  const v = view(id);
+  if (!v) return [];
+  const named = new Set(v.items.filter((i) => i.state !== "done" && i.state !== "canceled").flatMap((i) => i.workers));
+  const all = new Map(v.agents.map((k) => [k.address, k]));
+  for (const k of terminals()) if (k.state === "live" && (named.has(k.name) || named.has(k.address))) all.set(k.address, k);
+  return [...all.values()].map((k) => k.name || k.address);
+}
+
+/** Takes a bot away: ends its terminal and moves its folder to ~/.herdr-bot/trash (never deleted).
+ *  Its sub-agents keep running. Returns where the folder went. */
+export async function remove(id) {
+  if (!/^[a-z0-9-]+$/.test(id) || !get(id)) throw new Error("No such bot.");
+  if (starting.has(id)) throw new Error("It is starting. Try again in a moment.");
+  starting.add(id);
+  try {
+    const term = terminalOf(id);
+    if (term) {
+      // Without --keep's recovery, or it would come back as a shell.
+      await hc(["keep", term.address, "--off"]).catch(() => {});
+      const r = await hc(["kill", term.address]);
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0]);
+      await hc(["rm", term.address]).catch(() => {});
+    }
+    const to = `${root()}/trash/${id}-${Date.now()}`;
+    await writeTextFile(`${root()}/trash/README.txt`, "Removed bots. Move a folder back to bots/ (without the number at its end) to have it again.\n", null).catch(() => {});
+    // Windows lets go of the ended program's folder a moment later.
+    let r = null;
+    for (let i = 0; i < 10; i++) {
+      r = win() ? await exec("cmd", ["/c", "move", dirOf(id).replace(/\//g, "\\"), to.replace(/\//g, "\\")]) : await exec("mv", [dirOf(id), to]);
+      if (r.code === 0) break;
+      await exec(...(win() ? ["ping", ["-n", "2", "127.0.0.1"]] : ["sleep", ["1"]])).catch(() => {});
+    }
+    if (r.code !== 0) throw new Error("Its folder is in use. Close what has it open and try again.");
+    bots = bots.filter((b) => b.id !== id);
+    publish();
+    changed();
+    return to;
+  } finally { starting.delete(id); }
 }
 
 // ---- Memory ---------------------------------------------------------------------------------

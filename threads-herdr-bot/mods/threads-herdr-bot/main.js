@@ -1,6 +1,7 @@
 // Bots: long-running agents with their own memory, work items and sub-agents, kept in ~/.herdr-bot.
 // One mod, for any layout. props.part: "work" (default: the Work panel), "list" (the bots, for a
-// sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog).
+// sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog),
+// "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand } from "herdr";
@@ -14,6 +15,7 @@ const STATE = {
   working: ["Working", "working"], waiting: ["Waiting", "muted"], done: ["Done", "done"], canceled: ["Canceled", "dim"],
 };
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
+const botMenu = (id) => openOverlay({ mod: "threads-herdr-bot", kind: "popup", width: 190, height: 78, props: { part: "menu", id } });
 const newBot = () => openOverlay({ mod: "threads-herdr-bot", kind: "dialog", frame: "none", width: 520, props: { part: "new" } });
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program. */
@@ -37,6 +39,11 @@ export default class Bots extends View {
       this.purpose = InputState.new({ placeholder: "What it is for, in a sentence" });
       this.projects = [];
       this.name.focus();
+      return;
+    }
+    if (this.part === "menu" || this.part === "remove") {
+      this.handle = cx.focus_handle(); this.handle.focus();
+      if (this.part === "remove" && !checking()) cx.spawn(async (cx) => { await B.reload(); this.ready = true; cx.notify(); });
       return;
     }
     this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null;
@@ -167,6 +174,7 @@ export default class Bots extends View {
         const v = B.view(b.id);
         return h_flex().id(`l-${b.id}`).flex_none().h(34).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).when(here === b.id, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => cx.spawn(async (cx) => B.open(b.id, cx)))
+          .on_mouse_down("right", () => botMenu(b.id))
           .child(icon("bot", 14, v.needs ? t.blocked : v.working ? t.working : t.muted)).child(div().flex_1().min_w(0).truncate().child(b.name))
           .when(v.needs > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Needs you")));
       }));
@@ -199,9 +207,46 @@ export default class Bots extends View {
       .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.blocked).child(this.error ?? "")).child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true)));
   }
 
+  menu(t) {
+    const id = props().id, close = () => closeOverlay(props().overlay);
+    const row = (key, name, label, color, act) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().text_color(color ?? t.foreground).hover((s) => s.bg(t.hover))
+      .on_click(() => { act(); close(); }).child(icon(name, 14, color ?? t.muted)).child(label);
+    return v_flex().id("bot-menu").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(row("bm-show", "external", "Show", null, () => setShared("herdr-bot.open", { id, at: Date.now() })))
+      .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "threads-herdr-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
+  }
+
+  removeDialog(t) {
+    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    const running = b ? B.runningFor(id) : [];
+    const go = (_e, cx) => {
+      if (this.busy || !b) return;
+      this.busy = true; this.error = null; cx.notify();
+      cx.spawn(async (cx) => {
+        try { await B.remove(id); notify({ title: `${b.name} removed`, body: "Its folder is in ~/.herdr-bot/trash.", level: "success" }); close(); }
+        catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
+      });
+    };
+    const line = (text) => div().text_size(13).text_color(t.muted).child(text);
+    return v_flex().id("bot-remove").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape" && !this.busy) close(); })
+      .child(v_flex().px(18).py(16).gap(8)
+        .child(div().text_size(15).font_semibold().child(b ? `Remove ${b.name}?` : this.ready ? "This bot is already gone." : "One moment…"))
+        .when(Boolean(b), (el) => el.child(line("Its conversation ends and its folder (memory and work) moves to ~/.herdr-bot/trash. Project notes and your projects stay as they are.")))
+        .when(running.length > 0, (el) => el.child(div().text_size(13).text_color(t.blocked).child(`Still running, and will keep running: ${running.slice(0, 6).join(", ")}${running.length > 6 ? ` and ${running.length - 6} more` : ""}`))))
+      .child(h_flex().h(56).px(16).gap(8).items_center().border_t(1).border_color(t.border)
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
+        .child(this.button(t, "rm-cancel", b ? "Cancel" : "Close", () => { if (!this.busy) close(); }))
+        .when(Boolean(b), (el) => el.child(div().id("rm-go").h(28).px(11).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(12.5).font_semibold().bg(t.blocked + "26").text_color(t.blocked)
+          .hover((s) => s.opacity(0.88)).on_click(go).child(this.busy ? "Removing…" : "Remove"))));
+  }
+
   render(cx) {
     const t = theme();
     if (this.part === "new") return this.dialog(t);
+    if (this.part === "menu") return this.menu(t);
+    if (this.part === "remove") return this.removeDialog(t);
     // A bot another mod asked for: handled after this frame.
     const want = checking() ? null : B.takeOpen();
     if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
