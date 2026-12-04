@@ -19,8 +19,9 @@ const STATE = {
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
 // The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
 const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id } });
-/** What else there is to do with a bot: Edit, its CLAUDE.md and folder, a new conversation. */
-const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: 141, props: { part: "more", id } });
+/** What else there is to do with a bot: its CLAUDE.md and folder, and clearing its conversation. */
+const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: 107, props: { part: "more", id } });
+const clearOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "clear", id } });
 /** Its name, picture and colour, in one dialog. */
 const editOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 600, props: { part: "edit", id } });
 /** A bot's face: its picture on a tile of its colour. */
@@ -85,7 +86,7 @@ export default class Bots extends View {
       this.name.focus();
       return;
     }
-    if (["menu", "remove", "edit", "more"].includes(this.part)) {
+    if (["menu", "remove", "edit", "more", "clear"].includes(this.part)) {
       this.handle = cx.focus_handle();
       if (this.part === "edit") {
         this.newName = InputState.new({ placeholder: "Name" });
@@ -327,8 +328,8 @@ export default class Bots extends View {
     const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
     const unseen = this.tab === "memory" && this.seenAt ? this.memSources(v).reduce((n, s) => n + M.entries(s.key).filter((x) => x.at > this.seenAt).length, 0) : 0;
     return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
-      .child(h_flex().flex_none().h(52).px(12).gap(6).items_center().border_b(1).border_color(t.border)
-        .child(h_flex().id("hd-edit").min_w(0).gap(9).items_center().px(4).py(3).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Edit name and picture")
+      .child(h_flex().flex_none().h(56).pl(6).pr(12).gap(6).items_center().border_b(1).border_color(t.border)
+        .child(h_flex().id("hd-edit").min_w(0).gap(10).items_center().pl(8).pr(12).py(6).rounded(9).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Edit name and picture")
           .on_click(() => editOf(v.id))
           .child(div().relative().child(face(v.look, 30)).child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(color)))
           .child(v_flex().min_w(0)
@@ -467,11 +468,10 @@ export default class Bots extends View {
       .on_click(() => { act(); close(); }).child(icon(name, 14, t.muted)).child(label);
     return v_flex().id("bot-more").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground).track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
-      .child(row("mo-edit", "pencil", "Edit…", () => editOf(id)))
       .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`)))
       .child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id))))
       .child(div().h(1).mx(4).my(2).bg(t.border))
-      .child(row("mo-fresh", "plus", "New conversation", () => setShared("herdr-claude-bot.fresh", { id, at: Date.now() })));
+      .child(row("mo-clear", "eraser", "Clear conversation…", () => clearOf(id)));
   }
 
   menu(t) {
@@ -529,6 +529,23 @@ export default class Bots extends View {
         .child(this.button(t, "ed-save", this.busy ? "Saving…" : "Save", (_e, cx) => this.save(cx), true)));
   }
 
+  /** Clearing a bot's conversation (like /clear): asks first, says what stays. The Work panel does it
+   *  (shared "herdr-claude-bot.fresh"), since closing this dialog would end anything it started. */
+  clearDialog(t) {
+    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    const busy = b && B.view(id)?.status === "working";
+    const line = (text, color) => div().text_size(13).text_color(color ?? t.muted).child(text);
+    return v_flex().id("bot-clear").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(v_flex().px(18).py(16).gap(8)
+        .child(div().text_size(15).font_semibold().child(b ? `Clear ${b.name}'s conversation?` : this.ready ? "This bot is already gone." : "One moment…"))
+        .when(Boolean(b), (el) => el.child(line("It starts over with an empty conversation, like /clear. Its memory, CLAUDE.md and tasks stay, and its sub-agents keep running.")))
+        .when(Boolean(busy), (el) => el.child(line("It is working now: what it was doing will stop.", t.blocked))))
+      .child(h_flex().h(56).px(16).gap(8).items_center().justify_end().border_t(1).border_color(t.border)
+        .child(this.button(t, "cl-cancel", b ? "Cancel" : "Close", close))
+        .when(Boolean(b), (el) => el.child(this.button(t, "cl-go", "Clear", () => { setShared("herdr-claude-bot.fresh", { id, at: Date.now() }); close(); }, true))));
+  }
+
   removeDialog(t) {
     const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
     const running = b ? B.runningFor(id) : [];
@@ -561,6 +578,7 @@ export default class Bots extends View {
     if (this.part === "remove") return this.removeDialog(t);
     if (this.part === "edit") return this.editDialog(t);
     if (this.part === "more") return this.moreMenu(t);
+    if (this.part === "clear") return this.clearDialog(t);
     // A bot another mod asked for: handled after this frame.
     const want = checking() ? null : B.takeOpen();
     if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });

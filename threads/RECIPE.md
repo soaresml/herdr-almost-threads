@@ -418,11 +418,13 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   on the right Name, then the picker (44 px tiles, then the tile colours). Nothing changes until Save;
   Escape or Cancel leaves it as it was. The footer shows its folder (a click opens it). Renaming also
   renames its tab.
-- The Bot tab's header (52 px): its 30 px face with a status dot, its name, and under it its state in
+- The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot, its name, and under it its state in
   `dim` ("Idle", "Working · 2 sub-agents", "Needs you" in `blocked`, "Not running"; on Memory also
-  "· 4 new memories"). Then Tasks and Memory, Start while it isn't running, and "…": Edit…, Open
-  CLAUDE.md, Open its folder, then New conversation (one click; the menu asks the panel through
-  shared "herdr-claude-bot.fresh", since closing a popup ends what it started).
+  "· 4 new memories"). Then Tasks and Memory, Start while it isn't running, and "…": Open CLAUDE.md,
+  Open its folder, then Clear conversation… (`eraser`): a dialog like Remove's says it starts over
+  like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
+  work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
+  closing a dialog ends what it started.
 - Tasks are its work items. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
