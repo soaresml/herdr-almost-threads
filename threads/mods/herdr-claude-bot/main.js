@@ -279,15 +279,12 @@ export default class Bots extends View {
     return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
   }
 
-  /** One memory. A click opens it in place (its text, then Open file and Ask the bot…), a second
-   *  closes it; under the pointer, the same two as small buttons. One open at a time. */
+  /** One memory. A click opens it in place (its text, then Ask the bot… and Open file), a second
+   *  closes it. One open at a time. */
   memLine(t, key, i, sub, isNew) {
-    const hot = this.hov === key, open = this.memOpen === key, id = this.id;
+    const hot = this.hov === key, open = this.memOpen === key;
     const text = open || i.title.length <= 120 ? i.title : i.title.slice(0, 118).trimEnd() + "…";
     const b = open ? this.bodies.get(i.file) : null;
-    const act = (k, name, tip, go) => div().id(`${key}-${k}`).size(24).flex().flex_none().items_center().justify_center().rounded(6).cursor_pointer()
-      .text_color(t.muted).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
-      .on_click((_e, cx) => { cx.stop_propagation(); go(cx); }).child(icon(name, 14));
     return v_flex().id(key).flex_none().px(8).py(6).rounded(7).cursor_pointer().when(hot || open, (el) => el.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .when(!open, (el) => el.tooltip(i.title))
@@ -301,14 +298,11 @@ export default class Bots extends View {
           .child(div().when(!open, (el) => el.max_h(38).overflow_hidden()).text_size(13).line_height("19px").text_color(t.foreground).child(text))
           .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub)))
         .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
-        .when(hot && !open, (el) => el.child(h_flex().flex_none().gap(2).mt(-3)
-          .child(act("ask", "message-square-plus", "Ask the bot about this memory", (cx) => askBot(id, i.file, cx)))
-          .child(act("file", "external", "Open the file", () => openFile(i.file)))))
         .when(open, (el) => el.child(div().pt(2).child(icon("chevron-up", 14, t.dim)))))
       .when(open, (el) => el.child(this.memText(t, key, i, b)));
   }
 
-  /** An open memory: its text (up to 12 lines), its file's name, Open file and Ask the bot…. */
+  /** An open memory: its text (up to 12 lines), its file's name, Ask the bot… and Open file. */
   memText(t, key, i, b) {
     const lines = b === undefined ? ["Reading…"] : b?.text ? b.text.split("\n") : ["This memory has no text."];
     const more = lines.length > 12 || (b?.text?.length ?? 0) > 900;
@@ -319,11 +313,14 @@ export default class Bots extends View {
       .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file")))
       .child(h_flex().gap(6).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()))
-        .child(this.button(t, `${key}-open`, "Open file", (_e, cx) => { cx.stop_propagation(); openFile(i.file); }))
         .child(div().id(`${key}-ask`).h(28).px(11).flex().flex_none().items_center().gap(6).rounded(7).border_1().cursor_pointer().text_size(12.5).font_semibold()
           .border_color(t.accent + "66").bg(t.accent + "26").text_color(t.accent).hover((s) => s.opacity(0.88))
           .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, i.file, cx); })
-          .child(icon("message-square-plus", 13)).child("Ask the bot…")));
+          .child(icon("message-square-plus", 13)).child("Ask the bot…"))
+        .child(div().id(`${key}-open`).h(28).px(11).flex().flex_none().items_center().gap(6).rounded(7).border_1().cursor_pointer().text_size(12.5)
+          .border_color(t.border).bg(t.raised).text_color(t.foreground).hover((s) => s.opacity(0.88))
+          .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); })
+          .child(icon("external", 13, t.muted)).child("Open file")));
   }
 
   /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */
