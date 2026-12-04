@@ -41,6 +41,15 @@ export function memoryHead(text) {
   return { title: field("description") || field("name"), at: Number.isFinite(at) ? at : 0 };
 }
 
+/** A memory file's text without its header, as plain lines (no ** or [[ ]]), and its type. */
+export function memoryBody(text) {
+  const t = (text ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(t);
+  const type = (m && /^\s*type:[ \t]*(.*)$/m.exec(m[1])?.[1].trim().replace(/^(["'])(.*)\1$/, "$2")) || "";
+  const body = (m ? t.slice(m[0].length) : t).replace(/\*\*(.+?)\*\*/g, "$1").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+  return { type, text: body };
+}
+
 /** "just now", "5m ago", "3h ago", "yesterday", "4d ago", "2w ago", then the date. */
 export function ago(at, now) {
   if (!at) return "";
@@ -97,10 +106,9 @@ Needed for done: what changed and how you checked it.
 Status is working, needs_you, waiting (say what for), done or canceled. Update the file before ending your turn.
 
 ## Memory
-- Your auto memory is your memory: what you learn about the person, the projects and how work goes. Work states never go there; they live in work/.
+- Your auto memory is for how you work with the person and run the work. What is only about one project goes in that project's memory instead: the folder of its index below. Work states never go in memory; they live in work/.
 - Before you hand out work in a project, read that project's memory index, then the files in it that matter for the task.${memories.map((m) => `\n  ${m.project}: ${m.index}`).join("")}
-- Claude sub-agents keep their project's memory themselves. Never write a project's memory yourself.
-- A Codex sub-agent's report is only for checking its work. Never write it into any memory.
+- A sub-agent's report is only for checking its work, never for any memory: Claude sub-agents keep their project's memory themselves.
 - Change CLAUDE.md only when the person asks.
 `;
 

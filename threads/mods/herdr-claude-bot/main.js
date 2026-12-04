@@ -5,10 +5,10 @@
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared } from "herdr";
+import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, readTextFile } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
-import { base, shortId, projectsOf, memoryDir, newest, ago, starterClaude, lookOf, AVATARS, TILES } from "./core.js";
+import { base, shortId, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES } from "./core.js";
 
 const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
 const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
@@ -45,6 +45,45 @@ function badge(name) {
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
   const c = stored ? (stored.startsWith("#") ? stored : MARK[stored] ?? MARK.ansi6) : Object.values(MARK)[h % 6];
   return div().flex_none().h(20).min_w(24).px(3).rounded(4).bg(c + "24").flex().items_center().justify_center().text_size(11).font_bold().text_color(c).child(monogram(name));
+}
+
+/** Puts text where the agent in `terminal` types, without pressing Enter: through the clipboard and
+ *  terminal.paste (mods can't type into a terminal); the clipboard comes back after. Needs a cx that
+ *  reaches the clipboard (a click's or a timer's). */
+function paste(text, terminal, cx) {
+  const pane = panes().find((p) => p.terminal === terminal);
+  if (pane) {
+    const space = spaces().find((s) => s.tabs.some((x) => x.id === pane.tab));
+    if (space && !space.active) run("space.select", { id: space.id });
+    run("tab.select", { id: pane.tab });
+    run("pane.focus", { pane: pane.pane });
+  } else run("pane.focus", { terminal });
+  // Pasted at once, it would land wherever the keyboard still is (the panel that was clicked).
+  cx.timer.after(150, (cx) => {
+    const before = cx.read_from_clipboard();
+    cx.write_to_clipboard(text);
+    run("terminal.paste");
+    if (before !== undefined && before !== null) cx.timer.after(600, (cx) => { if (cx.read_from_clipboard() === text) cx.write_to_clipboard(before); });
+  });
+}
+
+/** Hands a memory to the bot: "@<its file> " in its input, for the person to say what to do with
+ *  it. A bot that isn't running starts first, and gets it once Claude is ready. */
+function askBot(id, file, cx) {
+  const win = window()?.platform === "windows";
+  const path = win ? file.replace(/\//g, "\\") : file;
+  const text = `@${/\s/.test(path) ? `"${path}"` : path} `;
+  const ready = (k) => k?.agentRuns && k.status && k.status !== "working" && k.status !== "blocked";
+  const term = B.terminalOf(id);
+  if (ready(term)) { paste(text, term.address, cx); return; }
+  if (!term?.agentRuns) cx.spawn(async (cx) => { await B.open(id, cx); });
+  const wait = (n, cx) => {
+    const k = B.terminalOf(id);
+    if (ready(k)) paste(text, k.address, cx);
+    else if (n > 0) cx.timer.after(250, (cx) => wait(n - 1, cx));
+    else notify({ title: "The bot isn't ready", body: "Try again once it has started.", level: "warning" });
+  };
+  cx.timer.after(400, (cx) => wait(120, cx));
 }
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program. */
@@ -105,6 +144,7 @@ export default class Bots extends View {
     this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null;
     this.watches = new Map(); this.memFor = null; this.memBot = null; this.seenAt = null; this.drill = null;
     this.find = InputState.new({ placeholder: "Search" });
+    this.memOpen = null; this.memFile = null; this.bodies = new Map(); // the memory shown open, and the texts read
     this.find.on("change", (_e, cx) => cx.notify());
     this.reply = InputState.new({ placeholder: "Your answer" });
     this.reply.on("submit", (_e, cx) => { const i = this.replyTo, text = this.reply.value().trim(); if (i && text) this.answer(i, text, cx); });
@@ -229,6 +269,7 @@ export default class Bots extends View {
         if (this.memFor !== want) return;
         if (!there && !paths.some((p) => /[\\/]memory([\\/]|$)/i.test(p))) continue;
         await M.scan(dir, there ? paths : null);
+        if (this.memFile) this.bodies.set(this.memFile, memoryBody(await readTextFile(this.memFile).catch(() => null)));
         cx.notify();
       }
     });
@@ -238,18 +279,51 @@ export default class Bots extends View {
     return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
   }
 
-  /** One memory: click opens its file; the line under the pointer ends with an arrow. */
+  /** One memory. A click opens it in place (its text, then Open file and Ask the bot…), a second
+   *  closes it; under the pointer, the same two as small buttons. One open at a time. */
   memLine(t, key, i, sub, isNew) {
-    const hot = this.hov === key;
-    const text = i.title.length > 120 ? i.title.slice(0, 118).trimEnd() + "…" : i.title;
-    return h_flex().id(key).flex_none().px(8).py(6).gap(8).items_start().rounded(7).cursor_pointer().when(hot, (el) => el.bg(t.hover))
+    const hot = this.hov === key, open = this.memOpen === key, id = this.id;
+    const text = open || i.title.length <= 120 ? i.title : i.title.slice(0, 118).trimEnd() + "…";
+    const b = open ? this.bodies.get(i.file) : null;
+    const act = (k, name, tip, go) => div().id(`${key}-${k}`).size(24).flex().flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+      .text_color(t.muted).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); go(cx); }).child(icon(name, 14));
+    return v_flex().id(key).flex_none().px(8).py(6).rounded(7).cursor_pointer().when(hot || open, (el) => el.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
-      .tooltip(i.title).on_click(() => openFile(i.file))
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().max_h(38).overflow_hidden().text_size(13).line_height("19px").text_color(t.foreground).child(text))
-        .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(sub)))
-      .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
-      .when(hot, (el) => el.child(div().pt(2).child(icon("external", 13, t.done))));
+      .when(!open, (el) => el.tooltip(i.title))
+      .on_click((_e, cx) => {
+        this.memOpen = open ? null : key; this.memFile = open ? null : i.file;
+        if (!open) cx.spawn(async (cx) => { this.bodies.set(i.file, memoryBody(await readTextFile(i.file).catch(() => null))); cx.notify(); });
+        cx.notify();
+      })
+      .child(h_flex().w_full().gap(8).items_start()
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().when(!open, (el) => el.max_h(38).overflow_hidden()).text_size(13).line_height("19px").text_color(t.foreground).child(text))
+          .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub)))
+        .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
+        .when(hot && !open, (el) => el.child(h_flex().flex_none().gap(2).mt(-3)
+          .child(act("ask", "message-square-plus", "Ask the bot about this memory", (cx) => askBot(id, i.file, cx)))
+          .child(act("file", "external", "Open the file", () => openFile(i.file)))))
+        .when(open, (el) => el.child(div().pt(2).child(icon("chevron-up", 14, t.dim)))))
+      .when(open, (el) => el.child(this.memText(t, key, i, b)));
+  }
+
+  /** An open memory: its text (up to 12 lines), its file's name, Open file and Ask the bot…. */
+  memText(t, key, i, b) {
+    const lines = b === undefined ? ["Reading…"] : b?.text ? b.text.split("\n") : ["This memory has no text."];
+    const more = lines.length > 12 || (b?.text?.length ?? 0) > 900;
+    const id = this.id;
+    return v_flex().w_full().mt(8).pt(8).gap(8).border_t(1).border_color(t.border)
+      .child(v_flex().max_h(228).overflow_hidden().text_size(12.5).line_height("19px").text_color(t.foreground)
+        .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
+      .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file")))
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()))
+        .child(this.button(t, `${key}-open`, "Open file", (_e, cx) => { cx.stop_propagation(); openFile(i.file); }))
+        .child(div().id(`${key}-ask`).h(28).px(11).flex().flex_none().items_center().gap(6).rounded(7).border_1().cursor_pointer().text_size(12.5).font_semibold()
+          .border_color(t.accent + "66").bg(t.accent + "26").text_color(t.accent).hover((s) => s.opacity(0.88))
+          .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, i.file, cx); })
+          .child(icon("message-square-plus", 13)).child("Ask the bot…")));
   }
 
   /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */

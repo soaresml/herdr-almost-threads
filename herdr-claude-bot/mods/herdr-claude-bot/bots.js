@@ -165,14 +165,14 @@ export async function update(id, { name, avatar, color }) {
 }
 
 // The bot's .claude/settings.json, written at each start (the person's own choices go to
-// settings.local.json, which Claude writes and this leaves alone): its projects and their memory
-// readable, its folder and the hc commands it works with allowed, what leaves the machine asked
+// settings.local.json, which Claude writes and this leaves alone): its projects readable and their
+// memory writable (what is only about one project goes there), its folder and the hc commands it works with allowed, what leaves the machine asked
 // first, and hooks that keep its open work in mind when a conversation starts, resumes or is compacted.
 const shells = (rule) => [`Bash(${rule})`, `PowerShell(${rule})`];
 const settingsFor = (id, projects) => JSON.stringify({
   permissions: {
     additionalDirectories: projects,
-    allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.map((p) => `Read(${memoryDir("~", p)}/**)`), ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
+    allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.flatMap((p) => [`Read(${memoryDir("~", p)}/**)`, `Edit(${memoryDir("~", p)}/**)`]), ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
     ask: ["*git*push*", "*gh pr *", "*gh issue *", "*gh release *", "*glab *"].flatMap(shells),
   },
   hooks: {

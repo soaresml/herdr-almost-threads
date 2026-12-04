@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -60,8 +60,14 @@ ok("rules stay short and name the work folder", () => {
   assert.ok(r.includes("C:/h/.herdr-claude-bot/bots/b1/work/"));
   assert.ok(r.includes("-- claude ") && r.includes("-- codex "));
   assert.ok(r.includes("  C:/code/x: C:/h/.claude/projects/C--code-x/memory/MEMORY.md"));
-  assert.ok(/Codex sub-agent's report .* Never write it into any memory/.test(r));
+  assert.ok(r.includes("A sub-agent's report is only for checking its work, never for any memory"));
+  assert.ok(r.includes("goes in that project's memory") && !r.includes("Never write a project's memory"));
   assert.ok(r.split("\n").length <= 50);
+});
+ok("memory body", () => {
+  assert.deepEqual(memoryBody("---\r\nname: a\r\nmetadata:\r\n  type: feedback\r\n---\r\n\r\nDo **this**.\r\n\r\n\r\n**Why:** see [[other-one]]\r\n"), { type: "feedback", text: "Do this.\n\nWhy: see other-one" });
+  assert.deepEqual(memoryBody("plain"), { type: "", text: "plain" });
+  assert.deepEqual(memoryBody(null), { type: "", text: "" });
 });
 ok("pictures are plain numbers", () => { assert.equal(AVATARS.length, 16); assert.equal(AVATARS[0], "01"); assert.equal(AVATARS[15], "16"); });
 ok("a bot's look", () => {

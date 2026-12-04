@@ -430,8 +430,15 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   sidebar's badge), newest first: "168 memories · 19h ago",
   and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
   lines of its text (cut with … past that), and a "new" badge at its end when it is new. Projects with none share one line. A row
-  opens its list (newest first, with a search, `MEMORY.md` at the top); a line opens its file, and the
-  line under the pointer ends with an arrow. Changes go through the bot: you tell it.
+  opens its list (newest first, with a search, `MEMORY.md` at the top). A click opens a memory in
+  place (one at a time, `hover` behind, a chevron up): its text without the file's header, `**` and
+  `[[ ]]` dropped, up to 12 lines (then "… the rest is in the file"), its type after where it is from,
+  and a row with the file's name in mono `dim`, Open file, and Ask the bot… (`accent` at 15%, the
+  message-square-plus icon); a second click closes it. Under the pointer a line shows the same two as
+  24 px icon buttons. Ask the bot… puts `@<file> ` in the bot's input without Enter (clipboard and
+  `terminal.paste`, the clipboard put back), starting the bot first when it isn't running; you say
+  what to do with it. The bot keeps what is only about one project in that project's memory (its
+  settings let it write its projects' memory folders), its own way of working in its own.
 - The Memory tab reads nothing while closed. When it opens, it lists each folder and reads only the
   files it hasn't seen; each file's description and `modified` time stay in
   `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. While it shows, a folder watch rereads only
