@@ -18,7 +18,7 @@ const STATE = {
 };
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
 // The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
-const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id } });
+const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: 147, props: { part: "menu", id } });
 /** What else there is to do with a bot: its CLAUDE.md and folder, and clearing its conversation. */
 const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: 107, props: { part: "more", id } });
 const clearOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "clear", id } });
@@ -657,6 +657,8 @@ export default class Bots extends View {
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
       .child(row("bm-edit", "pencil", "Edit…", null, () => editOf(id)))
+      .child(div().h(1).my(4).bg(t.border))
+      .child(row("bm-clear", "eraser", "Clear conversation…", t.ansi1, () => clearOf(id)))
       .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
   }
 

@@ -47,7 +47,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
-  listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents still running,
+  listed among the spaces. Right-click: Show, Edit…, then (both red) Clear conversation…, Remove… (a dialog names the sub-agents still running,
   which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
 - **New bot** dialog (780 px, `popover`, 12 px corners, a 48 px title bar like the other dialogs).
   On the left, at the top, its 56 px face (a picture picked at random) and its name as the title (a
