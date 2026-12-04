@@ -1,11 +1,11 @@
 // Bots: reading ~/.herdr-claude-bot, starting a bot's Claude, and what other mods may see of it.
-// Shared state: "herdr-claude-bot.bots" = [{ id, name, status, needs, working, note, tab }] for any
+// Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, note, tab }] for any
 // layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
 // "herdr-claude-bot.rev" redraws the copies. A copy may not see another's module state: each reads
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { slug, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir } from "./core.js";
+import { slug, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
 
 export const SPACE = "herdr-claude-bots";
 export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
@@ -13,7 +13,7 @@ export const dirOf = (id) => `${root()}/bots/${id}`;
 const termName = (id) => `bot-${id}`;
 const win = () => window()?.platform === "windows";
 
-let bots = []; // [{ id, name, session, cfg, claude, items, memDir }]
+let bots = []; // [{ id, name, look, session, cfg, claude, items, memDir }]
 let loadedAt = 0, loading = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
@@ -44,7 +44,7 @@ async function load() {
     }
     const memDir = memDirOf(id);
     // Its memory is read only while the Memory tab shows it (memory.js).
-    out.push({ id, name: cfg.name, session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
+    out.push({ id, name: cfg.name, look: lookOf(cfg, id), session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
   }
   bots = out;
 }
@@ -86,7 +86,7 @@ function publish() {
     const stalled = v.items.filter((i) => i.state === "stalled").length;
     const note = v.needs ? (v.needs === 1 ? "Needs you" : `Needs you · ${v.needs}`) : v.working ? `Working · ${v.working} sub-agent${v.working > 1 ? "s" : ""}`
       : v.status === "working" ? "Working" : v.status === "off" ? "Not running" : stalled ? `${stalled} stalled` : "Idle";
-    return { id: b.id, name: b.name, status: v.status, needs: v.needs, working: v.working, note, tab: tabOf(b.id) };
+    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working, note, tab: tabOf(b.id) };
   });
   if (JSON.stringify(sum) !== JSON.stringify(shared("herdr-claude-bot.bots") ?? [])) setShared("herdr-claude-bot.bots", sum);
 }
@@ -130,7 +130,7 @@ export function shownBot() {
 
 // ---- Making and starting ------------------------------------------------------------------
 
-export async function create({ name, purpose, projects, limit = 3 }) {
+export async function create({ name, purpose, projects, limit = 3, avatar, color }) {
   const shown = name.trim();
   let id = slug(shown) || "bot";
   const taken = new Set(await names(`${root()}/bots`));
@@ -138,9 +138,29 @@ export async function create({ name, purpose, projects, limit = 3 }) {
   const dir = dirOf(id);
   await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }));
   await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n");
-  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, session: crypto.randomUUID() }, null, 2) + "\n");
+  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, session: crypto.randomUUID(), ...lookOf({ avatar, color }, id) }, null, 2) + "\n");
   changed();
   return id;
+}
+
+/** Renames a bot or changes its picture or tile colour (bot.json). Its folder keeps its name. */
+export async function update(id, { name, avatar, color }) {
+  const path = `${dirOf(id)}/bot.json`;
+  const old = await readTextFile(path).catch(() => null);
+  let cfg = null;
+  try { cfg = JSON.parse(old ?? "null"); } catch {}
+  if (!cfg?.name) throw new Error("This bot's folder is gone.");
+  const next = { ...cfg };
+  if (name !== undefined && name.trim()) next.name = name.trim().slice(0, 60);
+  if (avatar !== undefined && AVATARS.includes(avatar)) next.avatar = avatar;
+  if (color !== undefined && /^#[0-9a-f]{6}$/i.test(color)) next.color = color;
+  await writeTextFile(path, JSON.stringify(next, null, 2) + "\n", old);
+  // Its tab is named after it.
+  const tab = tabOf(id);
+  if (tab && next.name !== cfg.name) run("tab.rename", { id: tab, name: next.name });
+  const b = get(id);
+  if (b) { b.name = next.name; b.cfg = next; b.look = lookOf(next, id); publish(); }
+  changed();
 }
 
 // The bot's .claude/settings.json, written at each start (the person's own choices go to

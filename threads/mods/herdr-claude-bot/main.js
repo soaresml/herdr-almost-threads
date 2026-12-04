@@ -3,12 +3,12 @@
 // One mod, for any layout. props.part: "work" (default: the Work panel), "list" (the bots, for a
 // sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog),
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
-import { base, slug, projectsOf, memoryDir, newest, ago, starterClaude } from "./core.js";
+import { base, slug, projectsOf, memoryDir, newest, ago, starterClaude, lookOf, AVATARS, TILES } from "./core.js";
 
 const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
 const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
@@ -17,7 +17,13 @@ const STATE = {
   working: ["Working", "working"], waiting: ["Waiting", "muted"], done: ["Done", "done"], canceled: ["Canceled", "dim"],
 };
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
-const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 190, height: 78, props: { part: "menu", id } });
+// The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
+const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 142, props: { part: "menu", id } });
+const pictureOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 340, props: { part: "picture", id } });
+const renameOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 360, props: { part: "rename", id } });
+/** A bot's face: its picture on a tile of its colour. */
+const face = (look, size) => div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg(look.color + "33").flex().items_center().justify_center()
+  .child(image(`mods/herdr-claude-bot/avatars/${look.avatar}.png`).size(Math.round(size * 0.9)));
 const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } });
 const mono = () => settings().font_family ?? "JetBrains Mono";
 
@@ -59,6 +65,8 @@ export default class Bots extends View {
       this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
       this.purpose.set_auto_grow(3, 6);
       this.projects = []; this.limit = 3;
+      // A picture picked at random, to change with a click on it.
+      this.look = { avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: TILES[Math.floor(Math.random() * TILES.length)] };
       // The part of CLAUDE.md being filled in lights up on the right.
       this.lit = "name";
       for (const [state, key] of [[this.name, "name"], [this.purpose, "purpose"]]) {
@@ -68,12 +76,25 @@ export default class Bots extends View {
       this.name.focus();
       return;
     }
-    if (this.part === "menu" || this.part === "remove") {
-      this.handle = cx.focus_handle(); this.handle.focus();
-      if (this.part === "remove" && !checking()) cx.spawn(async (cx) => { await B.reload(); this.ready = true; cx.notify(); });
+    if (["menu", "remove", "picture", "rename"].includes(this.part)) {
+      this.handle = cx.focus_handle();
+      if (this.part === "rename") {
+        this.newName = InputState.new({ placeholder: "Name" });
+        this.newName.on("submit", (_e, cx) => this.saveName(cx));
+        this.newName.focus();
+      } else this.handle.focus();
+      if (this.part !== "menu" && !checking()) cx.spawn(async (cx) => {
+        await B.reload(); this.ready = true;
+        if (this.part === "rename") this.newName.set_value(B.get(props().id)?.name ?? "");
+        cx.notify();
+      });
       return;
     }
     this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null;
+    // Its name, edited where it shows: a click turns it into a field; Enter or leaving saves, Escape cancels.
+    this.editName = InputState.new({ placeholder: "Name" });
+    this.editName.on("submit", (_e, cx) => this.renamed(cx, true));
+    this.editName.on("blur", (_e, cx) => this.renamed(cx, true));
     this.watches = new Map(); this.memFor = null; this.memBot = null; this.seenAt = null; this.drill = null;
     this.find = InputState.new({ placeholder: "Search" });
     this.find.on("change", (_e, cx) => cx.notify());
@@ -83,6 +104,27 @@ export default class Bots extends View {
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
     cx.timer.every(2000, (cx) => { this.serve(cx); });
     this.serve(cx);
+  }
+
+  renamed(cx, save) {
+    const id = this.naming;
+    if (!id) return;
+    this.naming = null;
+    const name = this.editName.value().trim();
+    if (save && name && name !== B.get(id)?.name) cx.spawn(async (cx) => { await B.update(id, { name }).catch((e) => notify({ title: "Couldn't rename it", body: String(e?.message ?? e), level: "error" })); cx.notify(); });
+    cx.notify();
+  }
+
+  /** Pictures to pick from, and tile colours under them. */
+  picker(t, look, pick) {
+    const tile = (a) => div().id(`pk-${a}`).size(56).flex().items_center().justify_center().rounded(12).cursor_pointer().bg(look.color + "33")
+      .when(a === look.avatar, (el) => el.border_2().border_color(t.accent)).when(a !== look.avatar, (el) => el.hover((s) => s.bg(look.color + "55")))
+      .on_click((_e, cx) => { pick({ avatar: a }, cx); }).child(image(`mods/herdr-claude-bot/avatars/${a}.png`).size(48));
+    const swatch = (c) => div().id(`pc-${c}`).size(22).rounded(11).cursor_pointer().bg(c).border_2().border_color(c === look.color ? t.foreground : "#00000000")
+      .on_click((_e, cx) => { pick({ color: c }, cx); });
+    return v_flex().gap(10)
+      .child(div().flex().flex_wrap().gap(8).children(AVATARS.map(tile)))
+      .child(h_flex().gap(8).items_center().children(TILES.map(swatch)));
   }
 
   serve(cx) { cx.spawn(async (cx) => { await B.tick(this, cx); }); }
@@ -152,7 +194,7 @@ export default class Bots extends View {
 
   /** Whose memory the tab shows: this bot, then its projects. */
   memSources(v) {
-    return [{ key: v.memDir, label: "This bot", bot: true }, ...projectsOf(v.claude).map((p) => ({ key: memoryDir(home(), p), label: base(p) }))];
+    return [{ key: v.memDir, label: "This bot", bot: true, look: v.look }, ...projectsOf(v.claude).map((p) => ({ key: memoryDir(home(), p), label: base(p) }))];
   }
 
   /** Reads when the tab opens on a bot, then watches its folders while the tab shows. Nothing while closed. */
@@ -210,7 +252,7 @@ export default class Bots extends View {
     const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length;
     return h_flex().id(`ms-${s.key}`).flex_none().h(36).px(8).gap(9).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
-      .child(s.bot ? div().size(22).flex_none().rounded(6).bg(t.accent + "28").flex().items_center().justify_center().child(icon("bot-message-square", 13, t.accent)) : badge(s.label))
+      .child(s.bot ? face(s.look, 22) : badge(s.label))
       .child(div().min_w(0).truncate().font_medium().child(s.label))
       .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh))).child(div().flex_1())
       .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} · ${ago(s.items[0].at, now) || "—"}` : "none yet"))
@@ -276,7 +318,13 @@ export default class Bots extends View {
     const go = (fresh) => (_e, cx) => { cx.spawn(async (cx) => { await B.open(v.id, cx, fresh); cx.notify(); }); cx.notify(); };
     return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
       .child(h_flex().flex_none().h(44).px(12).gap(6).items_center().border_b(1).border_color(t.border)
-        .child(div().size(7).flex_none().rounded(4).bg(color)).child(div().min_w(0).truncate().text_size(13).font_semibold().child(v.name))
+        .child(div().id("hd-face").relative().cursor_pointer().tooltip("Change its picture").on_click(() => pictureOf(v.id))
+          .child(face(v.look, 26)).child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(color)))
+        .when(this.naming === v.id, (el) => el.child(h_flex().w(200).h(28).px(8).items_center().rounded(6).border_1().border_color(t.accent).bg(t.surface)
+          .on_key_down((e, cx) => { if (e.key === "escape") { this.renamed(cx, false); cx.stop_propagation(); } })
+          .child(Input.new(this.editName).flex_1().h(26).text_size(13).text_color(t.foreground))))
+        .when(this.naming !== v.id, (el) => el.child(div().id("hd-name").min_w(0).truncate().px(4).py(2).rounded(5).cursor_text().text_size(13).font_semibold().hover((s) => s.bg(t.hover)).tooltip("Rename")
+          .on_click((_e, cx) => { this.naming = v.id; this.editName.set_value(v.name); this.editName.focus(); cx.notify(); }).child(v.name)))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks")).child(seg("memory", "Memory"))
         .when(off, (el) => el.child(this.button(t, "start", B.isStarting(v.id) ? "Starting…" : "Start", go(false), true)))
         .when(!off, (el) => el.child(this.small(t, "fresh", this.asking ? "check" : "refresh", this.asking ? "Click again: end this conversation and start a new one" : "New conversation (memory stays)", (e, cx) => {
@@ -295,7 +343,7 @@ export default class Bots extends View {
         return h_flex().id(`l-${b.id}`).flex_none().h(34).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).when(here === b.id, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => cx.spawn(async (cx) => B.open(b.id, cx)))
           .on_mouse_down("right", () => botMenu(b.id))
-          .child(icon("bot-message-square", 14, v.needs ? t.blocked : v.working ? t.working : t.muted)).child(div().flex_1().min_w(0).truncate().child(b.name))
+          .child(face(b.look, 22)).child(div().flex_1().min_w(0).truncate().child(b.name))
           .when(v.needs > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Needs you")));
       }));
   }
@@ -308,7 +356,7 @@ export default class Bots extends View {
       this.busy = true; this.error = null; cx.notify();
       cx.spawn(async (cx) => {
         try {
-          const id = await B.create({ name: this.name.value(), purpose: this.purpose.value(), projects: this.projects, limit: this.limit });
+          const id = await B.create({ name: this.name.value(), purpose: this.purpose.value(), projects: this.projects, limit: this.limit, ...this.look });
           setShared("herdr-claude-bot.open", { id, at: Date.now() });
           close();
         } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
@@ -325,10 +373,12 @@ export default class Bots extends View {
       .on_click((_e, cx) => { this.limit = Math.min(9, Math.max(1, this.limit + by)); this.lit = "limit"; cx.notify(); }).child(text);
     const left = v_flex().flex_1().min_w(0)
       .child(h_flex().px(16).pt(16).pb(4).gap(12).items_center()
-        .child(div().size(40).flex_none().rounded(11).bg(t.accent + "28").text_color(t.accent).flex().items_center().justify_center().text_size(15).font_bold()
-          .child(name ? [...name][0].toUpperCase() : icon("bot-message-square", 18, t.accent)))
+        .child(div().id("nb-face").relative().cursor_pointer().tooltip("Pick its picture").on_click((_e, cx) => { this.picking = !this.picking; cx.notify(); })
+          .child(face(this.look, 44)).child(div().absolute().right(-4).bottom(-4).size(18).rounded(9).bg(t.raised).border_1().border_color(t.border).flex().items_center().justify_center().child(icon("pencil", 10, t.foreground))))
         .child(v_flex().min_w(0).child(div().truncate().text_size(15).font_semibold().child(name || "New bot"))
           .child(div().truncate().text_size(12).text_color(t.dim).child(purpose.split("\n")[0] || "Plans work, hands it to sub-agents and checks it."))))
+      .when(Boolean(this.picking), (el) => el.child(div().mx(16).mt(8).p(12).rounded(10).border_1().border_color(t.border).bg(t.surface)
+        .child(this.picker(t, this.look, (change, cx) => { this.look = { ...this.look, ...change }; if (change.avatar) this.picking = false; cx.notify(); }))))
       .child(v_flex().px(16).py(12).gap(8)
         .child(label("NAME")).child(field(this.name))
         .child(label("WHAT IT IS FOR")).child(div().px(10).py(6).rounded(7).border_1().border_color(t.border).bg(t.surface).child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
@@ -375,7 +425,50 @@ export default class Bots extends View {
     return v_flex().id("bot-menu").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
+      .child(row("bm-rename", "pencil", "Rename…", null, () => renameOf(id)))
+      .child(row("bm-picture", "image", "Change picture…", null, () => pictureOf(id)))
       .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
+  }
+
+  pictureDialog(t) {
+    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    const pick = (change, cx) => cx.spawn(async (cx) => {
+      try { await B.update(id, change); } catch (e) { this.error = String(e?.message ?? e); }
+      cx.notify();
+    });
+    return v_flex().id("bot-picture").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape" || e.key === "enter") close(); })
+      .child(h_flex().h(48).px(16).gap(10).items_center().border_b(1).border_color(t.border).text_size(14).font_medium()
+        .when(Boolean(b), (el) => el.child(face(b.look, 26))).child(div().flex_1().min_w(0).truncate().child(b ? b.name : this.ready ? "This bot is gone." : "One moment…"))
+        .child(this.small(t, "px", "x", "Close", close)))
+      .when(Boolean(b), (el) => el.child(div().p(16).child(this.picker(t, b.look, pick))))
+      .child(h_flex().h(52).px(16).gap(10).items_center().border_t(1).border_color(t.border)
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(this.error ? t.blocked : t.dim).child(this.error ?? "It changes at once."))
+        .child(this.button(t, "pd", "Done", close, true)));
+  }
+
+  saveName(cx) {
+    const id = props().id, name = this.newName.value().trim();
+    if (!name || this.busy) return;
+    this.busy = true; cx.notify();
+    cx.spawn(async (cx) => {
+      try { await B.update(id, { name }); closeOverlay(props().overlay); }
+      catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
+    });
+  }
+
+  renameDialog(t) {
+    const b = B.get(props().id), close = () => closeOverlay(props().overlay);
+    return v_flex().id("bot-rename").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden()
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(h_flex().px(16).pt(16).pb(10).gap(10).items_center().text_size(14).font_medium()
+        .when(Boolean(b), (el) => el.child(face(b.look, 26))).child(b || !this.ready ? "Rename" : "This bot is gone."))
+      .child(div().px(16).child(h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.accent).bg(t.surface)
+        .child(Input.new(this.newName).flex_1().h(32).text_size(13).text_color(t.foreground))))
+      .child(div().px(16).pt(6).text_size(12).text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Its folder keeps its name."))
+      .child(h_flex().h(56).px(16).gap(8).items_center().justify_end()
+        .child(this.button(t, "rn-cancel", "Cancel", close))
+        .child(this.button(t, "rn-save", this.busy ? "Saving…" : "Save", (_e, cx) => this.saveName(cx), true)));
   }
 
   removeDialog(t) {
@@ -408,6 +501,8 @@ export default class Bots extends View {
     if (this.part === "new") return this.dialog(t);
     if (this.part === "menu") return this.menu(t);
     if (this.part === "remove") return this.removeDialog(t);
+    if (this.part === "picture") return this.pictureDialog(t);
+    if (this.part === "rename") return this.renameDialog(t);
     // A bot another mod asked for: handled after this frame.
     const want = checking() ? null : B.takeOpen();
     if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });

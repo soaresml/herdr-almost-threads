@@ -6,6 +6,21 @@
 export const slug = (s) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "");
 export const base = (p) => (p ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
 
+/** The pictures a bot can have: avatars/<id>.png. Ids are plain numbers, so a new set of art can replace
+ *  the files without anyone losing their pick. */
+export const AVATARS = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, "0"));
+/** The tile colours behind a picture. */
+export const TILES = ["#6ea0f5", "#4fc6c0", "#5fd08a", "#f0a35a", "#ef7aa6", "#b391f2", "#8b8b94"];
+const hash = (s) => { let h = 0; for (const ch of s ?? "") h = (h * 31 + ch.codePointAt(0)) >>> 0; return h; };
+/** A bot's picture and tile colour: what bot.json says, else one picked from its id (the same every time). */
+export function lookOf(cfg, id) {
+  const h = hash(id);
+  return {
+    avatar: AVATARS.includes(cfg?.avatar) ? cfg.avatar : AVATARS[h % AVATARS.length],
+    color: /^#[0-9a-f]{6}$/i.test(cfg?.color ?? "") ? cfg.color : TILES[(h >>> 4) % TILES.length],
+  };
+}
+
 /** Where Claude keeps the auto memory of a session started in `dir` (every other character becomes "-"). */
 export const memoryDir = (home, dir) => `${home.replace(/\\/g, "/")}/.claude/projects/${dir.replace(/[^A-Za-z0-9]/g, "-")}/memory`;
 

@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, ago, newest, starterClaude } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, ago, newest, starterClaude, lookOf, AVATARS, TILES } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -62,5 +62,13 @@ ok("rules stay short and name the work folder", () => {
   assert.ok(r.includes("  C:/code/x: C:/h/.claude/projects/C--code-x/memory/MEMORY.md"));
   assert.ok(/Codex sub-agent's report .* Never write it into any memory/.test(r));
   assert.ok(r.split("\n").length <= 50);
+});
+ok("pictures are plain numbers", () => { assert.equal(AVATARS.length, 16); assert.equal(AVATARS[0], "01"); assert.equal(AVATARS[15], "16"); });
+ok("a bot's look", () => {
+  assert.deepEqual(lookOf({ avatar: "07", color: "#4fc6c0" }, "x"), { avatar: "07", color: "#4fc6c0" });
+  // Nothing set, or a picture the set no longer has: one picked from the id, the same every time.
+  const a = lookOf(null, "dev-agent"), b = lookOf({ avatar: "99", color: "red" }, "dev-agent");
+  assert.deepEqual(a, b);
+  assert.ok(AVATARS.includes(a.avatar) && TILES.includes(a.color));
 });
 console.log(`\n${n} passed`);

@@ -8,12 +8,18 @@
 // (a click shows it; the list also follows the shown tab when that moves to another machine), each
 // other machine with its Approval count; everything listed is that machine's alone.
 // props.part === "brand": the top row (window drag, sidebar toggle).
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
 import { VERSION, checkIfDue, available } from "./version.js";
 import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
 import { showPanel, panelShows, togglePanel } from "./actions.js";
+
+// A bot's face as herdr-claude-bot draws it: its picture on a tile of its colour (an older engine sends neither).
+const botFace = (b, size, t) => b.avatar
+  ? div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg((b.color ?? t.accent) + "33").flex().items_center().justify_center()
+    .child(image(`mods/herdr-claude-bot/avatars/${b.avatar}.png`).size(Math.round(size * 0.9)))
+  : div().size(size).flex_none().flex().items_center().justify_center().rounded(Math.round(size * 0.3)).bg(t.accent + "28").child(icon("bot-message-square", Math.round(size * 0.55), t.accent));
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 function toggleSidebar() {
@@ -215,8 +221,8 @@ export default class Sidebar extends View {
         return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
           .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
           .on_click(() => { setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() }); showPanel("bot-work"); })
-          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 190, height: 78, props: { part: "menu", id: b.id } }))
-          .child(div().size(28).flex_none().flex().items_center().justify_center().rounded(9).bg(t.accent + "28").child(icon("bot-message-square", 15, t.accent)))
+          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 142, props: { part: "menu", id: b.id } }))
+          .child(botFace(b, 28, t))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
             .child(div().truncate().text_size(12).text_color(color).child(b.note)));

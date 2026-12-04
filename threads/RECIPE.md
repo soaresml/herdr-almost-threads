@@ -44,12 +44,13 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
 - **Bots** (`herdr-claude-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
-  then a 46 px row per bot: a 28 px `bot-message-square` square (`accent` at 16%), its name, and what matters most
+  then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
-  listed among the spaces. Right-click: Show, Remove… (a dialog names the sub-agents still running,
+  listed among the spaces. Right-click: Show, Rename…, Change picture…, Remove… (a dialog names the sub-agents still running,
   which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
-- **New bot** dialog (780 px, `popover`, 12 px corners): on the left a 40 px initial in `accent` with
+- **New bot** dialog (780 px, `popover`, 12 px corners): on the left its 44 px face (a picture picked at random;
+  a click opens the picker under it: 16 pictures as 56 px tiles, then 7 tile colours) with
   the name and the first line of what it is for, then Name, What it is for (3 to 6 lines), Projects
   (40 px rows: the sidebar's badge, the folder's name over its path, `x`; a dashed "Add a folder…"
   row) and Sub-agents at once (- n +, 1 to 9). On the right, 320 px on `surface`: the CLAUDE.md the
@@ -155,7 +156,7 @@ Right of that:
   says whose). Needing you first, then working; up to 5, then "n more in the Agents tab". A click
   peeks at it over the tab (`terminal.peek`), so a glance needs no side panel.
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Bot, only while a bot's
-  tab is shown: first, its `bot-message-square` in `accent`, then a divider; Agents n, Mentions,
+  tab is shown: first, its 18 px face and, while shown, its name; then a divider; Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
   - **Agents**: the tab's agents as a tree (sub-agents can start their own, so it may run
@@ -402,8 +403,13 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
   Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
   names is Untracked. An answer is typed into the bot with `hc send`.
+- A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
+  replace the files and keep everyone's pick) and `color`. Without them, or with a number the set no
+  longer has, it gets one picked from its id, the same every time. The Bot tab's header shows its face
+  (a click: Change picture) with a status dot, and its name (a click turns it into a field: Enter or
+  leaving saves, Escape cancels). Renaming changes the name and its tab's name, never its folder.
 - Tasks are its work items. Memory: "Just learned" (the newest 3 memories of the bot and its projects, each with where it is
-  from), then the bot's row (a 22 px `bot-message-square` on `accent` at 16%, with `CLAUDE.md`) and one row per project (the
+  from), then the bot's row (its 22 px face, with `CLAUDE.md`) and one row per project (the
   sidebar's badge), newest first: how many, when,
   and a "new" badge for those since the tab was last opened. Projects with none share one line. A row
   opens its list (newest first, with a search, `MEMORY.md` at the top); a line opens its file, and the
