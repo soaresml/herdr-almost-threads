@@ -749,7 +749,7 @@ export default class Bots extends View {
       this.armed = name; cx.notify();
       cx.timer.after(4000, (cx) => { if (this.armed === name) { this.armed = null; cx.notify(); } });
     };
-    const row = (r) => h_flex().id(`rr-${r.name}`).flex_none().px(8).py(7).gap(10).items_center().rounded(8).hover((s) => s.bg(t.hover))
+    const row = (r) => h_flex().id(`rr-${r.name}`).flex_none().h(54).px(8).gap(10).items_center().rounded(8).hover((s) => s.bg(t.hover))
       .child(face(r.look, 30))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).font_medium().child(r.title))
@@ -765,7 +765,9 @@ export default class Bots extends View {
       .child(h_flex().h(48).px(16).gap(10).items_center().border_b(1).border_color(t.border).text_size(14).font_semibold()
         .child(icon("trash", 15, t.muted)).child(div().flex_1().child("Recently removed"))
         .child(this.small(t, "rr-close", "close", "Close", () => { if (!this.busy) close(); })))
-      .child(v_flex().id("rr-list").max_h(340).p(8).gap(2).overflow_y_scrollbar()
+      // A fixed height (rows of 54 px, 2 between), up to six and a half rows so a cut one hints at more:
+      // only a set height scrolls; max_h alone doesn't.
+      .child(v_flex().id("rr-list").h(Math.min(Math.max(this.gone?.length ?? 1, 1) * 56 + 14, 6 * 56 + 42)).p(8).gap(2).overflow_y_scrollbar()
         .children(this.gone === null ? [div().px(8).py(10).text_size(13).text_color(t.dim).child("One moment…")]
           : this.gone.length ? this.gone.map(row) : [div().px(8).py(10).text_size(13).text_color(t.dim).child("Nothing removed.")]))
       .child(h_flex().h(52).px(16).items_center().border_t(1).border_color(t.border).text_size(12.5)
