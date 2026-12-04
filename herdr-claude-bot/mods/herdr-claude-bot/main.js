@@ -19,6 +19,8 @@ const STATE = {
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
 // The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
 const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id } });
+/** What else there is to do with a bot: Edit, its CLAUDE.md and folder, a new conversation. */
+const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: 141, props: { part: "more", id } });
 /** Its name, picture and colour, in one dialog. */
 const editOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 600, props: { part: "edit", id } });
 /** A bot's face: its picture on a tile of its colour. */
@@ -83,7 +85,7 @@ export default class Bots extends View {
       this.name.focus();
       return;
     }
-    if (["menu", "remove", "edit"].includes(this.part)) {
+    if (["menu", "remove", "edit", "more"].includes(this.part)) {
       this.handle = cx.focus_handle();
       if (this.part === "edit") {
         this.newName = InputState.new({ placeholder: "Name" });
@@ -231,32 +233,31 @@ export default class Bots extends View {
     });
   }
 
-  newBadge(t, n) {
-    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
-  }
-
   /** One memory: click opens its file; the line under the pointer ends with an arrow. */
   memLine(t, key, i, sub, isNew) {
     const hot = this.hov === key;
+    const text = i.title.length > 120 ? i.title.slice(0, 118).trimEnd() + "…" : i.title;
     return h_flex().id(key).flex_none().px(8).py(6).gap(8).items_start().rounded(7).cursor_pointer().when(hot, (el) => el.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .tooltip(i.title).on_click(() => openFile(i.file))
+      .child(div().size(7).mt(6).flex_none().rounded(4).when(isNew, (el) => el.bg(t.accent)))
       .child(v_flex().flex_1().min_w(0)
-        .child(h_flex().gap(6).items_center().child(div().min_w(0).truncate().text_size(13).text_color(t.foreground).child(i.title)).when(isNew, (el) => el.child(this.newBadge(t, 1))))
-        .child(div().truncate().text_size(12).text_color(t.dim).child(sub)))
+        .child(div().max_h(38).overflow_hidden().text_size(13).line_height("19px").text_color(t.foreground).child(text))
+        .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(sub)))
       .when(hot, (el) => el.child(div().pt(2).child(icon("external", 13, t.done))));
   }
 
   /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */
-  sourceRow(t, s, seen, now, extra) {
+  sourceRow(t, s, seen, now) {
     const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length;
     return h_flex().id(`ms-${s.key}`).flex_none().h(36).px(8).gap(9).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
       .child(s.bot ? face(s.look, 22) : badge(s.label))
       .child(div().min_w(0).truncate().font_medium().child(s.label))
-      .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh))).child(div().flex_1())
-      .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} · ${ago(s.items[0].at, now) || "—"}` : "none yet"))
-      .when(Boolean(extra), (el) => el.child(extra));
+      .child(div().flex_1())
+      .when(fresh > 0, (el) => el.child(h_flex().flex_none().gap(6).items_center().text_size(12).text_color(t.accent)
+        .child(div().size(7).rounded(4).bg(t.accent)).child(`${fresh} new ·`)))
+      .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} memor${n === 1 ? "y" : "ies"} · ${ago(s.items[0].at, now) || "—"}` : "none yet"));
   }
 
   /** Everything one source remembers, newest first, with a search. */
@@ -298,7 +299,7 @@ export default class Bots extends View {
       ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, `${i.from} · ${ago(i.at, now)}`, i.at > seen)),
       ...(recent.length ? [] : [note(this.reading ? "Reading…" : "Nothing yet. Claude saves what it learns by itself.")]),
       label(projects.length ? `This bot and ${projects.length} project${projects.length > 1 ? "s" : ""}` : "This bot"),
-      this.sourceRow(t, bot, seen, now, this.link(t, "m-claude", "CLAUDE.md", "Open who it is and its projects", `${B.dirOf(v.id)}/CLAUDE.md`)),
+      this.sourceRow(t, bot, seen, now),
       ...used.map((s) => this.sourceRow(t, s, seen, now)),
       ...(empty.length ? [note(`No memories yet: ${empty.map((s) => s.label).join(", ")}`)] : []),
     ];
@@ -316,18 +317,24 @@ export default class Bots extends View {
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
     const off = v.status === "off", color = v.status === "blocked" ? t.blocked : v.status === "working" ? t.working : t.dim;
     const go = (fresh) => (_e, cx) => { cx.spawn(async (cx) => { await B.open(v.id, cx, fresh); cx.notify(); }); cx.notify(); };
+    // A new conversation the "…" menu asked for, once.
+    const fresh = shared("herdr-claude-bot.fresh");
+    if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.open(v.id, cx, true); cx.notify(); }); }
+    const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
+    const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
+    const unseen = this.tab === "memory" && this.seenAt ? this.memSources(v).reduce((n, s) => n + M.entries(s.key).filter((x) => x.at > this.seenAt).length, 0) : 0;
     return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
-      .child(h_flex().flex_none().h(44).px(12).gap(6).items_center().border_b(1).border_color(t.border)
-        .child(h_flex().id("hd-edit").min_w(0).gap(8).items_center().px(4).py(2).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Edit name and picture")
+      .child(h_flex().flex_none().h(52).px(12).gap(6).items_center().border_b(1).border_color(t.border)
+        .child(h_flex().id("hd-edit").min_w(0).gap(9).items_center().px(4).py(3).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Edit name and picture")
           .on_click(() => editOf(v.id))
-          .child(div().relative().child(face(v.look, 26)).child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(color)))
-          .child(div().min_w(0).truncate().text_size(13).font_semibold().child(v.name)))
+          .child(div().relative().child(face(v.look, 30)).child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(color)))
+          .child(v_flex().min_w(0)
+            .child(div().truncate().text_size(13).font_semibold().child(v.name))
+            .child(div().truncate().text_size(12).text_color(v.status === "blocked" ? t.blocked : t.dim)
+              .child(unseen ? `${state} · ${unseen} new memor${unseen === 1 ? "y" : "ies"}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks")).child(seg("memory", "Memory"))
         .when(off, (el) => el.child(this.button(t, "start", B.isStarting(v.id) ? "Starting…" : "Start", go(false), true)))
-        .when(!off, (el) => el.child(this.small(t, "fresh", this.asking ? "check" : "refresh", this.asking ? "Click again: end this conversation and start a new one" : "New conversation (memory stays)", (e, cx) => {
-          if (this.asking) { this.asking = false; go(true)(e, cx); return; }
-          this.asking = true; cx.notify(); cx.timer.after(3000, (cx) => { this.asking = false; cx.notify(); });
-        }))))
+        .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
       .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)));
   }
 
@@ -451,6 +458,19 @@ export default class Bots extends View {
         .child(div().text_size(11.5).text_color(t.dim).child("Change it later by telling the bot.")));
   }
 
+  moreMenu(t) {
+    const id = props().id, close = () => closeOverlay(props().overlay);
+    const row = (key, name, label, act) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click(() => { act(); close(); }).child(icon(name, 14, t.muted)).child(label);
+    return v_flex().id("bot-more").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground).track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(row("mo-edit", "pencil", "Edit…", () => editOf(id)))
+      .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`)))
+      .child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id))))
+      .child(div().h(1).mx(4).my(2).bg(t.border))
+      .child(row("mo-fresh", "plus", "New conversation", () => setShared("herdr-claude-bot.fresh", { id, at: Date.now() })));
+  }
+
   menu(t) {
     const id = props().id, close = () => closeOverlay(props().overlay);
     const row = (key, name, label, color, act) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().text_color(color ?? t.foreground).hover((s) => s.bg(t.hover))
@@ -537,6 +557,7 @@ export default class Bots extends View {
     if (this.part === "menu") return this.menu(t);
     if (this.part === "remove") return this.removeDialog(t);
     if (this.part === "edit") return this.editDialog(t);
+    if (this.part === "more") return this.moreMenu(t);
     // A bot another mod asked for: handled after this frame.
     const want = checking() ? null : B.takeOpen();
     if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
