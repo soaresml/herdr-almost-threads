@@ -382,7 +382,8 @@ projects.
   repositories), `bots/<id>/`: `SOUL.md`, `MEMORY.md`, `memory/`, `work/*.md`, `history/`, and the
   mod's own `bot.json`, `AGENTS.md` and `claude.json`.
 - At each start the mod writes `AGENTS.md` (rules, SOUL, you, MEMORY) and hands it to Claude with
-  `--append-system-prompt-file`. `claude.json` turns Claude's auto memory off for the bot alone (its
+  `--append-system-prompt-file` (`--system-prompt-snapshot off`, so a resumed conversation gets the
+  new text too). `claude.json` turns Claude's auto memory off for the bot alone (its
   sub-agents keep theirs), lets it read its projects, and asks before push, pull requests and the like
   (a text match, not a sandbox).
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,

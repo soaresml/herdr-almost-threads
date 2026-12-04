@@ -196,7 +196,8 @@ export async function open(id, cx, fresh = false) {
     }
     await put(`${dir}/AGENTS.md`, instructions({ root: root(), id, name: b.name, soul: b.soul, you: b.you, memory: b.memory }));
     await put(`${dir}/claude.json`, settingsFor(projectsOf(b.soul)));
-    const argv = ["claude", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session]),
+    // Snapshot off: a resumed conversation would otherwise keep the instructions it was made with.
+    const argv = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session]),
       "--append-system-prompt-file", `${dir}/AGENTS.md`, "--settings", `${dir}/claude.json`];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
     const args = ["run", "--bg", "--keep", "--json", "--no-parent", "--name", termName(id), "--cwd", win() ? dir.replace(/\//g, "\\") : dir,
