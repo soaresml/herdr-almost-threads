@@ -421,7 +421,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot, its name, and under it its state in
   `dim` ("Idle", "Working · 2 sub-agents", "Needs you" in `blocked`, "Not running"; on Memory also
   "· 4 new memories"). Then Tasks and Memory, Start while it isn't running, and "…": Open CLAUDE.md,
-  Open its folder, then Clear conversation… (`eraser`): a dialog like Remove's says it starts over
+  Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
   like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
   work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
   closing a dialog ends what it started.

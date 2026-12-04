@@ -464,14 +464,14 @@ export default class Bots extends View {
 
   moreMenu(t) {
     const id = props().id, close = () => closeOverlay(props().overlay);
-    const row = (key, name, label, act) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_click(() => { act(); close(); }).child(icon(name, 14, t.muted)).child(label);
+    const row = (key, name, label, act, color) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
+      .text_color(color ?? t.foreground).on_click(() => { act(); close(); }).child(icon(name, 14, color ?? t.muted)).child(label);
     return v_flex().id("bot-more").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground).track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`)))
       .child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id))))
       .child(div().h(1).mx(4).my(2).bg(t.border))
-      .child(row("mo-clear", "eraser", "Clear conversation…", () => clearOf(id)));
+      .child(row("mo-clear", "eraser", "Clear conversation…", () => clearOf(id), t.ansi1));
   }
 
   menu(t) {
@@ -543,7 +543,9 @@ export default class Bots extends View {
         .when(Boolean(busy), (el) => el.child(line("It is working now: what it was doing will stop.", t.blocked))))
       .child(h_flex().h(56).px(16).gap(8).items_center().justify_end().border_t(1).border_color(t.border)
         .child(this.button(t, "cl-cancel", b ? "Cancel" : "Close", close))
-        .when(Boolean(b), (el) => el.child(this.button(t, "cl-go", "Clear", () => { setShared("herdr-claude-bot.fresh", { id, at: Date.now() }); close(); }, true))));
+        .when(Boolean(b), (el) => el.child(div().id("cl-go").h(28).px(11).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(12.5).font_semibold()
+          .bg(t.blocked + "26").text_color(t.blocked).hover((s) => s.opacity(0.88))
+          .on_click(() => { setShared("herdr-claude-bot.fresh", { id, at: Date.now() }); close(); }).child("Clear"))));
   }
 
   removeDialog(t) {
