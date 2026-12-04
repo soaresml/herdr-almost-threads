@@ -4,7 +4,7 @@
 // sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog),
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popup } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, readTextFile } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
@@ -35,7 +35,7 @@ const face = (look, size) => div().size(size).flex_none().rounded(Math.round(siz
 const removedDialog = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } });
 const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } });
 const mono = () => settings().font_family ?? "JetBrains Mono";
-/** Every Bots menu (the bot's "…" and right-click menus, a card's "…"): a `popover` box of 30 px
+/** The bot's menus (its "…" and its right-click menu): a `popover` box of 30 px
  *  rows, a 14 px icon in `muted` (or the row's colour) and its label, `hover` behind under the pointer. */
 const menuBox = (t, id) => v_flex().id(id).w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground);
 const menuRow = (t, id, name, label, act, color) => h_flex().id(id).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
@@ -283,47 +283,28 @@ export default class Bots extends View {
     return v_flex().w_full().gap(6).child(div().text_size(10.5).font_semibold().text_color(t.dim).child(name.toUpperCase())).children(kids);
   }
 
-  /** Opens the "…" menu of card `key` (also from a right-click on the card). */
-  openMenu(key, cx) { this.menuOf = key; this.menuAt = Date.now(); cx.notify(); }
-  /** A press outside the menu just closed it: the click that follows does nothing else. */
-  justShut() { return Date.now() - (this.shutAt ?? 0) < 600; }
-
-  /** The "…" at a card's top right, and the menu it opens right under itself, right-aligned. There
-   *  while the card is open, under the pointer or has its menu open; otherwise it takes no room. */
-  moreButton(t, key, shown, items) {
-    if (!shown && this.menuOf !== key) return null;
-    const btn = div().id(`${key}-more`).size(24).mt(-2).flex().flex_none().items_center().justify_center().rounded(12).cursor_pointer()
-      .text_color(this.menuOf === key ? t.foreground : t.muted).when(this.menuOf === key, (el) => el.bg(t.hover))
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).active((s) => s.bg(t.selected))
-      .on_click((_e, cx) => { cx.stop_propagation(); if (this.menuOf === key) { this.menuOf = null; cx.notify(); } else if (!this.justShut()) this.openMenu(key, cx); })
-      .child(icon("ellipsis", 14));
-    return Popup.new(`${key}-pop`, btn).flex_none().anchor("top_right").when(this.menuOf === key, (el) => el.content(this.cardMenu(t, key, items)));
-  }
-
-  /** The menu itself: [id, icon, label, act(cx)] rows; a press anywhere else closes it. */
-  cardMenu(t, key, items) {
-    // Herdr's frame around a popup overlay, drawn here: the width of the bot's own "…" menu.
-    return div().mt(2).w(230).rounded(10).border_1().border_color(t.border).bg(t.popover).shadow_lg()
-      .on_mouse_down_out((_e, cx) => { if (this.menuOf !== key || Date.now() - (this.menuAt ?? 0) < 80) return; this.menuOf = null; this.shutAt = Date.now(); cx.notify(); })
-      .child(menuBox(t, `${key}-menu`).children(items.map(([id, name, label, act]) => menuRow(t, `${key}-${id}`, name, label, (cx) => { this.menuOf = null; act(cx); cx.notify(); }))));
+  /** The @ at a row's right, in a 24 px column every row keeps (so nothing moves): puts `text` in
+   *  the bot's input. Seen while the row is open or under the pointer, else clear but there. */
+  atButton(t, key, shown, text) {
+    const id = this.id;
+    return div().id(`${key}-at`).size(24).mt(-3).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+      .bg(t.accent + "1f").text_size(13).font_semibold().text_color(t.accent).when(!shown, (el) => el.opacity(0))
+      .hover((s) => s.bg(t.accent + "33")).active((s) => s.bg(t.accent + "4d")).tooltip("Mention in chat")
+      .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child("@");
   }
 
   /** One work item as a row, like a memory: a click opens it in place as a card (its result or what
-   *  it waits for, then its sub-agents), a second closes it. Its "…" (or a right-click) asks the bot
-   *  about it ("[Work 2] ") or opens its file. */
+   *  it waits for, then its sub-agents), a second closes it. Its @ puts "[Work 2] " in the bot's input. */
   taskRow(t, i) {
     const key = `w-${i.file}`, open = this.taskOpen === i.file, hot = this.hov === key;
     const first = (s) => (s ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
     const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", done: first(i.result), working: i.workers.join(", ") }[i.state];
     const sub = [base(i.project), `Work ${i.id}`, open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
-    const id = this.id;
-    const menu = [["ask", "message-square", "Ask the bot about this", (cx) => askBot(id, `[Work ${i.id}] `, cx)], ["open", "external", "Open work file", () => openFile(i.file)]];
-    const [word, color] = STATE[i.state], more = this.moreButton(t, key, open || hot, menu);
+    const [word, color] = STATE[i.state];
     return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
-      .when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover))).when(!open && this.menuOf === key, (el) => el.bg(t.hover))
+      .when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover)))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
-      .on_click((_e, cx) => { if (this.justShut()) return; this.taskOpen = open ? null : i.file; cx.notify(); })
-      .on_mouse_down("right", (_e, cx) => this.openMenu(key, cx))
+      .on_click((_e, cx) => { this.taskOpen = open ? null : i.file; cx.notify(); })
       .child(h_flex().w_full().gap(8).items_start()
         .child(this.stateIcon(t, i.state, color))
         .child(v_flex().flex_1().min_w(0)
@@ -331,7 +312,7 @@ export default class Bots extends View {
           .child(this.subLine(t, word, color, sub))
           .when(i.state === "stalled", (el) => el.child(h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
             (_e, cx) => { cx.stop_propagation(); this.answer(i, "nothing is running for this; check it and continue or say what it waits for", cx); })))))
-        .when(Boolean(more), (el) => el.child(more)))
+        .child(this.atButton(t, key, open || hot, `[Work ${i.id}] `)))
       .when(open, (el) => el.children(this.taskDetail(t, i)));
   }
 
@@ -368,7 +349,8 @@ export default class Bots extends View {
       .child(this.stateIcon(t, k.status === "working" ? "working" : "", color))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(k.name || k.address))
-        .child(this.subLine(t, word, color, "Running, but in no work item")));
+        .child(this.subLine(t, word, color, "Running, but in no work item")))
+      .child(div().w(24).flex_none()); // the @ column the other rows have
   }
 
   /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
@@ -439,35 +421,33 @@ export default class Bots extends View {
   }
 
   /** One memory. A click opens it in place as a card (its text, its file's name under it), a second
-   *  closes it. One open at a time. Its "…" (or a right-click) asks the bot about it or opens it. */
+   *  closes it. One open at a time. Its @ puts "@<file> " in the bot's input. */
   memLine(t, key, i, sub, isNew) {
     const hot = this.hov === key, open = this.memOpen === key;
     const text = open || i.title.length <= 120 ? i.title : i.title.slice(0, 118).trimEnd() + "…";
     const b = open ? this.bodies.get(i.file) : null;
-    const id = this.id;
-    const menu = [["ask", "message-square", "Ask the bot about this", (cx) => askBot(id, mention(i.file), cx)], ["open", "external", "Open the file", () => openFile(i.file)]];
     return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
-      .when(open, (el) => el.bg(t.raised)).when(!open && (hot || this.menuOf === key), (el) => el.bg(t.hover))
+      .when(open, (el) => el.bg(t.raised)).when(!open && hot, (el) => el.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .when(!open, (el) => el.tooltip(i.title))
       .on_click((_e, cx) => {
-        if (this.justShut()) return;
         this.memOpen = open ? null : key; this.memFile = open ? null : i.file;
         if (!open) cx.spawn(async (cx) => { this.bodies.set(i.file, memoryBody(await readTextFile(i.file).catch(() => null))); cx.notify(); });
         cx.notify();
       })
-      .on_mouse_down("right", (_e, cx) => this.openMenu(key, cx))
       .child(h_flex().w_full().gap(8).items_start()
         .child(v_flex().flex_1().min_w(0)
           .child(div().when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text))
           .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub)))
         .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
-        .map((el) => { const more = this.moreButton(t, key, open || hot, menu); return more ? el.child(more) : el; }))
-      .when(open, (el) => el.children(this.memText(t, i, b)));
+        .child(this.atButton(t, key, open || hot, mention(i.file))))
+      .when(open, (el) => el.children(this.memText(t, key, i, b)));
   }
 
-  /** An open memory: its text (up to 12 lines), then its file's name, small, in mono. */
-  memText(t, i, b) {
+  /** An open memory: its text (up to 12 lines), then its file's name, small, in mono: a link that
+   *  opens it (underlined, brighter and with "↗" under the pointer). */
+  memText(t, key, i, b) {
+    const lit = this.linkHot === key;
     const lines = b === undefined ? ["Reading…"] : b?.text ? b.text.split("\n") : ["This memory has no text."];
     const more = lines.length > 12 || (b?.text?.length ?? 0) > 900;
     return [
@@ -475,7 +455,9 @@ export default class Bots extends View {
         .child(v_flex().max_h(228).overflow_hidden().text_size(12.5).line_height("19px").text_color(t.foreground)
           .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
         .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file"))),
-      div().w_full().truncate().text_size(11).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()),
+      h_flex().child(div().id(`${key}-file`).min_w(0).truncate().text_size(11).font_family(mono()).cursor_pointer().text_color(lit ? t.muted : t.dim).when(lit, (el) => el.underline())
+        .on_hover((h, cx) => { if (h) this.linkHot = key; else if (this.linkHot === key) this.linkHot = null; cx.notify(); })
+        .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); }).child(lit ? `${i.file.split("/").pop()} ↗` : i.file.split("/").pop())),
     ];
   }
 

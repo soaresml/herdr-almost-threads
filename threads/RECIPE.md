@@ -444,21 +444,18 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   while waiting; title 13 px medium; under it the state's word in its colour, then " · project ·
   Work 3 · what is going on" in `dim`; Stalled adds Ask the bot to look), then the bot's own
   sub-agents no item names (the same: their state's mark and word, then "Running, but in no work
-  item"; a click shows it). Nothing else sits at the right but the "…". Finished N folds the done
+  item"; a click shows it). Nothing else sits at the right but the @. Finished N folds the done
   and canceled. A click opens a row in place as a `raised` card, no divider, its parts 10 px apart
   under section names (10.5 px semibold capitals, `dim`): Result (or Waiting for): its text, up to
   12 lines (then "… the rest is in its file"); then Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state,
   "name · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
   through shared "threads.peek.soon", else Herdr's; ended: a note).
-  Work items and memories share a "…" at the title's right: a 24 px circle in `muted` (`hover`
-  behind and `foreground` under the pointer, `selected` while pressed), shown on an open card,
-  under the pointer and while its menu is open; otherwise it is not there and takes no room. It (or a right-click anywhere on the row) opens a menu right under it,
-  right-aligned (a `Popup` anchored `top_right`), drawn like the bot's own "…" menu, by the same
-  code (`menuBox`, `menuRow`), with Herdr's popup frame copied around it: 230 px, `popover`, a
-  `border` edge, radius 10, large shadow, 5 px inside; 30 px rows of a 14 px `muted` icon and 13 px
-  `foreground` text, `hover` behind under the pointer. A press anywhere else closes it and does nothing more; neither opens or closes the row.
-  Work items: Ask the bot about this (puts `[Work 3] ` in the bot's input), Open work file.
-  Memories: Ask the bot about this (`@<file> `), Open the file. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
+  Every row (work items, those sub-agents, memories) keeps a 24 px column at its right for the @,
+  so nothing moves: a 24 px square, radius 7, `accent` at 12% behind (20% under the pointer, 30%
+  pressed), "@" in 13 px semibold `accent`, tooltip "Mention in chat", 3 px above the row's top so
+  it centres on the title's first line, open or not. It shows on an open card and under the
+  pointer, else is clear but there (the sub-agent rows have none). A click puts `[Work 3] ` (a work
+  item) or `@<file> ` (a memory) in the bot's input; nothing opens or closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
   and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
@@ -466,7 +463,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   opens its list (newest first, with a search, `MEMORY.md` at the top). A click opens a memory in
   place as a card like a work item's (one at a time): its text without the file's header, `**` and
   `[[ ]]` dropped, up to 12 lines (then "… the rest is in the file"), its type after where it is from,
-  and under it the file's name in 11 px mono `dim`; a second click closes it. Ask the bot puts `@<file> ` in the bot's input without Enter (clipboard and
+  and under it the file's name in 11 px mono `dim`, a link: under the pointer `muted`, underlined
+  and with " ↗"; a click opens the file. A second click on the row closes it. The @ puts `@<file> ` in the bot's input without Enter (clipboard and
   `terminal.paste`, the clipboard put back), at once while Claude runs (working too: it queues
   typing); it waits, with a notice, only while the bot asks for approval or until a bot that isn't
   running has started. You say what to do with it. The bot keeps what is only about one project in that project's memory (its

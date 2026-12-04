@@ -96,8 +96,8 @@ Bots for whatever layout you use: each one is a Claude Code that keeps running i
 Tell it what you want; it hands the work to sub-agents in your projects, checks it, and remembers.
 
 - **Tasks.** What needs you comes first, with its answers as buttons. Then the work in progress:
-  click one to see its result and its sub-agents, and click a sub-agent to look at it. The "…"
-  on a task or a memory (or a right-click) hands it to the bot, or opens its file.
+  click one to see its result and its sub-agents, and click a sub-agent to look at it. The @
+  on a task or a memory puts it in the bot's input, to say what to do with it.
 - **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
 - **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
   new since you last looked. Click a memory to read it, or hand it to the bot to change, remove
