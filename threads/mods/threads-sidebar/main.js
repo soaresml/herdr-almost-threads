@@ -265,7 +265,8 @@ export default class Sidebar extends View {
         const now = l.kind === "space" ? spaceIds : (groups.find(([, mine]) => mine.some((th) => th.id === l.id))?.[1] ?? []).map((th) => th.id);
         if (now.join(",") === l.order || Date.now() > l.until) { this.landed = null; this.snap = true; }
       }
-      for (const [id, mine] of groups) out.push(this.group(t, id, mine, canDrag ? spaceIds : null));
+      // The first space right under the list's name needs no gap above it.
+      for (const [id, mine] of groups) out.push(this.group(t, id, mine, canDrag ? spaceIds : null, out.length === 0));
     } else {
       out.push(...active.map((th) => this.card(t, th, false)));
     }
@@ -348,7 +349,7 @@ export default class Sidebar extends View {
    *  tabs nested under it on a line in the space's own color, so the two levels read apart: the
    *  header larger (14.5 px, a 20 px badge), the tabs quieter (13 px), room between spaces. The header drags the
    *  whole space; a click folds it. */
-  group(t, id, mine, ids) {
+  group(t, id, mine, ids, first = false) {
     const sp = mine[0].space, closed = this.collapsedSpaces.has(id);
     const at = ids ? this.offset("space", id) : null;
     const lifted = this.dragging() && this.drag.id === id;
@@ -367,7 +368,7 @@ export default class Sidebar extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); newThread({ space: id }); })
         .child(icon("plus", 13)));
     const tabIds = mine.map((th) => th.id);
-    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(10).rounded(8)
+    return v_flex().id(`grpw-${id}`).flex_none().relative().pt(first ? 0 : 10).rounded(8)
       .when(Boolean(ids), (el) => el
         .on_size_change((size) => { this.heights[id] = size.height; })
         .top(at.px).when(at.slide && !this.snap, (el) => el.transition("top", SLIDE)))
