@@ -199,6 +199,29 @@ export default class Sidebar extends View {
     return list.filter((th) => [th.title, th.space.name, th.branch, th.program?.name, ...th.subs.map((k) => k.name)].some((s) => s && s.toLowerCase().includes(q)));
   }
 
+  isBot(th) { return (shared("herdr-bot.bots") ?? []).some((b) => b.tab && b.tab === th.id); }
+
+  /** Bots (threads-herdr-bot): each with what it needs; a click shows it and its Work panel. On this
+   *  computer only, and not among search results. */
+  bots(t) {
+    const list = shared("herdr-bot.bots") ?? [];
+    const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
+    return v_flex().flex_none().pb(8).gap(1)
+      .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
+        .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
+          .on_click(() => openOverlay({ mod: "threads-herdr-bot", kind: "dialog", frame: "none", width: 520, props: { part: "new" } })).child(icon("plus", 13))))
+      .children(list.map((b) => {
+        const color = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : t.dim;
+        return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
+          .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
+          .on_click(() => { setShared("herdr-bot.open", { id: b.id, at: Date.now() }); showPanel("bot-work"); })
+          .child(div().size(28).flex_none().flex().items_center().justify_center().rounded(9).bg(t.accent + "28").child(icon("bot", 15, t.accent)))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
+            .child(div().truncate().text_size(12).text_color(color).child(b.note)));
+      }));
+  }
+
   rows(t, all) {
     const list = this.filter(all);
     // Grouped by space unless turned off (Herdr itself works by space).
@@ -480,7 +503,8 @@ export default class Sidebar extends View {
   render() {
     const t = theme();
     if (props()?.part === "brand") return this.brand(t);
-    const every = threads();
+    // Bots have their own section, not a space among the others.
+    const every = threads().filter((th) => !this.isBot(th));
     // The machine listed: the shown tab's when that moves to another machine, else the one picked;
     // back to the shown tab's (else this computer) when the picked one is gone.
     const names = machineList();
@@ -514,6 +538,7 @@ export default class Sidebar extends View {
         .on_mouse_up("left", (_e, cx) => this.dragEnd(cx))
         // A drag that leaves the list is put back where it started.
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
+        .when(this.view === null && !this.query.trim(), (el) => el.child(this.bots(t)))
         .children(body))
       .child(this.footer(t, names, every));
   }

@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Bots",
+  "overlay": { "kind": "dialog", "width": 460, "height": 0.8 },
+  "palette": [
+    { "title": "Bots: work and memory", "command": "mod.open", "args": { "name": "threads-herdr-bot" }, "words": "bot memory work agent" }
+  ]
+}

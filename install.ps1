@@ -2,7 +2,7 @@
 #   .\install.ps1          sync the shared model into each mod, then copy everything
 #   .\install.ps1 -Sync    only sync (for committing): threads/shared/*.js into the mods, the icons
 #                          into the mods also shared on their own, and those mods into their
-#                          folders at the repo's top (threads-files/, threads-new/)
+#                          folders at the repo's top (threads-files/, threads-new/, threads-herdr-bot/)
 param([switch]$Sync)
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot 'threads'
@@ -15,7 +15,7 @@ foreach ($m in $users) { foreach ($f in $shared) { Copy-Item -Force $f.FullName 
 
 # Mods also shared on their own, for any layout: each carries a copy of threads-sidebar's icons
 # (the source), and the repo's top folder of the same name holds a copy of the mod.
-$solo = 'threads-files', 'threads-new'
+$solo = 'threads-files', 'threads-new', 'threads-herdr-bot'
 foreach ($m in $solo) {
   $icons = Join-Path $repo "mods\$m\icons"
   if (Test-Path $icons) { Remove-Item -Recurse -Force $icons }

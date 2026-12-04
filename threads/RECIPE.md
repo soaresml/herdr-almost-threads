@@ -43,6 +43,11 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   (`list-filter`, accent while on; on by default, as Herdr works by space: off lists the tabs
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
+- **Bots** (`threads-herdr-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
+  then a 46 px row per bot: a 28 px `bot` square (`accent` at 16%), its name, and what matters most
+  (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
+  it isn't running, and the panel's Work tab. Its tab is in a space of its own, "Bots", which isn't
+  listed among the spaces. Not among search results, nor on other machines.
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,
@@ -364,6 +369,28 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   agents; any other once, and again when its status changes) only runs while the window is visible and that view is shown.
   Files and Changes likewise read, run git and watch their folder only while their panel tab
   shows and the window is awake; hidden, they note what they missed and read it on showing.
+
+## Bots
+
+`threads-herdr-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
+only draws its list and gives Work a panel tab. A bot is a real Claude Code terminal (`hc run
+--keep`, named `bot-<id>`, resumed by its session id) working in its folder, with sub-agents in the
+projects.
+
+- `~/.herdr-bot/`: `you.md` (every bot), `projects/*.md` (notes on projects, outside the
+  repositories), `bots/<id>/`: `SOUL.md`, `MEMORY.md`, `memory/`, `work/*.md`, `history/`, and the
+  mod's own `bot.json`, `AGENTS.md` and `claude.json`.
+- At each start the mod writes `AGENTS.md` (rules, SOUL, you, MEMORY) and hands it to Claude with
+  `--append-system-prompt-file`. `claude.json` turns Claude's auto memory off for the bot alone (its
+  sub-agents keep theirs), lets it read its projects, and asks before push, pull requests and the like
+  (a text match, not a sandbox).
+- The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
+  Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
+  names is Untracked. An answer is typed into the bot with `hc send`.
+- Tidy memory runs only when clicked: Claude without tools drafts, `core.js` refuses too much, the
+  person's own rules or anything like a key, and the old file is kept for Undo.
+- No schedules and nothing that runs by itself but a sub-agent's note when it ends. Codex is a
+  sub-agent only: its Windows sandbox can't run `hc`.
 
 ## Built from
 

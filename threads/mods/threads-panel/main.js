@@ -1,4 +1,4 @@
-// The side panel's tab strip: Agents, Mentions, Files, Changes, then one tab per sub-agent you opened to
+// The side panel's tab strip: Agents, Mentions, Files, Changes, Work (bots), then one tab per sub-agent you opened to
 // watch. A watched sub-agent's live terminal fills the panel (a layout terminal block, swapped in
 // with layout.set): you can read it and type into it while the thread keeps the main view.
 // Shared state: "threads.watch" = [address...] (open tabs), the stack's active child says which shows.
@@ -13,6 +13,7 @@ const BASE = [
   { id: "mentions", label: "Mentions", icon: "at-sign" },
   { id: "files", label: "Files", icon: "files" },
   { id: "changes", label: "Changes", icon: "git-compare" },
+  { id: "bot-work", label: "Work", icon: "rows" },
 ];
 
 export default class PanelTabs extends View {
