@@ -10,6 +10,7 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | | What it is |
 | --- | --- |
 | [**threads**](threads) | The layout: a thread list on the left, a header with the tab's state and sub-agents, a side panel for sub-agents, Files and Mentions, and a New tab dialog. Includes all its mods. |
+| [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
 | [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
 | [**threads-new**](threads-new) | The layout's New tab dialog, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
 
@@ -87,6 +88,26 @@ Copying by hand works too: `threads/mods/*` into `mods/`, `threads/layouts/*` in
 the update dialog gives you, or `git pull` and install again. Each release is tagged (`v0.1.0`)
 and listed under [Releases](https://github.com/Hon-Lu/herdr-threads/releases).
 
+## herdr-claude-bot
+
+![Herdr Claude Bot](herdr-claude-bot/preview.png)
+
+Bots for whatever layout you use: each one is a Claude Code that keeps running in its own folder.
+Tell it what you want; it hands the work to sub-agents in your projects, checks it, and remembers.
+
+- **Tasks.** What needs you comes first, with its answers as buttons. Then the work in progress:
+  click one to see its sub-agents and their state, and click a sub-agent to look at it.
+- **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
+- **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
+  new since you last looked. Click a memory to read it, or hand it to the bot to change, remove
+  or move.
+- **Recently removed.** A removed bot can come back, or be deleted for good (to the Recycle Bin).
+
+Install: copy `herdr-claude-bot/mods/herdr-claude-bot` into `~/.config/herdr-app/mods/`, or ask
+your agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/herdr-claude-bot".
+"Bots: work and memory" in the palette opens it. Inside the Threads layout it is already included,
+with the bots in the sidebar and their Tasks and Memory in the side panel.
+
 ## threads-files
 
 ![Threads Files](threads-files/preview.png)
@@ -125,26 +146,6 @@ Install: copy `threads-new/mods/threads-new` into `~/.config/herdr-app/mods/` an
 `threads-new/keys.json` to your `keys.json` (`Ctrl+Shift+T` opens it), or ask your agent to "add
 this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/threads-new". Inside the Threads
 layout these two mods are already included.
-
-## herdr-claude-bot
-
-![Herdr Claude Bot](herdr-claude-bot/preview.png)
-
-Bots for whatever layout you use: each one is a Claude Code that keeps running in its own folder.
-Tell it what you want; it hands the work to sub-agents in your projects, checks it, and remembers.
-
-- **Tasks.** What needs you comes first, with its answers as buttons. Then the work in progress:
-  click one to see its sub-agents and their state, and click a sub-agent to look at it.
-- **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
-- **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
-  new since you last looked. Click a memory to read it, or hand it to the bot to change, remove
-  or move.
-- **Recently removed.** A removed bot can come back, or be deleted for good (to the Recycle Bin).
-
-Install: copy `herdr-claude-bot/mods/herdr-claude-bot` into `~/.config/herdr-app/mods/`, or ask
-your agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/herdr-claude-bot".
-"Bots: work and memory" in the palette opens it. Inside the Threads layout it is already included,
-with the bots in the sidebar and their Tasks and Memory in the side panel.
 
 ## Keys (while this layout shows)
 
