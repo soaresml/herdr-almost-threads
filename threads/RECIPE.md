@@ -425,7 +425,16 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
   work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
   closing a dialog ends what it started.
-- Tasks are its work items. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
+- Tasks are its work items, under 12 px `dim` labels like Memory's. Needs you: the only cards (red
+  edge): title, who asks, the question, its answers as buttons (the first, the bot's pick, solid),
+  Reply…. In progress: rows like memory lines (title; project and what is going on in `dim`; at the
+  right a 7 px dot or the spinner and the state's word in its colour; Stalled adds Ask the bot to
+  look), then the bot's own sub-agents no item names ("Running, but in no work item"; a click shows
+  it). Finished N folds the done and canceled. A click opens a row in place: its sub-agents as chips
+  (a dot of its state, "name · Working", "+2" for the agents under it; a click shows it: its pane,
+  else threads' peek through shared "threads.peek.soon", else Herdr's; ended: a note), its result
+  or what it waits for (12 lines), "Work 3" in mono `dim`, and the Ask the bot icon, which puts
+  `[Work 3] ` in the bot's input. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
   and a "4 new" badge for those since the tab was last opened. A memory line shows up to two

@@ -5,7 +5,7 @@
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, readTextFile } from "herdr";
+import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, readTextFile } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
 import { base, shortId, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES } from "./core.js";
@@ -67,12 +67,15 @@ function paste(text, terminal, cx) {
   });
 }
 
-/** Hands a memory to the bot: "@<its file> " in its input, for the person to say what to do with
- *  it. A bot that isn't running starts first, and gets it once Claude is ready. */
-function askBot(id, file, cx) {
-  const win = window()?.platform === "windows";
-  const path = win ? file.replace(/\//g, "\\") : file;
-  const text = `@${/\s/.test(path) ? `"${path}"` : path} `;
+/** A file as Claude's input names it: "@path ", quoted when it has spaces. */
+function mention(file) {
+  const path = window()?.platform === "windows" ? file.replace(/\//g, "\\") : file;
+  return `@${/\s/.test(path) ? `"${path}"` : path} `;
+}
+
+/** Puts `text` in the bot's input (a memory's "@file ", a work item's "[Work 2] "), for the person
+ *  to say the rest. A bot that isn't running starts first, and gets it once Claude is ready. */
+function askBot(id, text, cx) {
   const ready = (k) => k?.agentRuns && k.status && k.status !== "working" && k.status !== "blocked";
   const term = B.terminalOf(id);
   if (ready(term)) { paste(text, term.address, cx); return; }
@@ -85,6 +88,40 @@ function askBot(id, file, cx) {
   };
   cx.timer.after(400, (cx) => wait(120, cx));
 }
+
+/** A sub-agent named in a work item: its live terminal first, else the ended one, else null. */
+function workerOf(name) {
+  const ts = terminals(), is = (k) => k.name === name || k.address === name;
+  return ts.find((k) => is(k) && k.state === "live") ?? ts.find(is) ?? null;
+}
+
+/** How many agents run under a terminal, at any depth. */
+function agentsUnder(address) {
+  const ts = terminals().filter((k) => k.state === "live"), under = new Set([address]);
+  let n = 0;
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const k of ts) if (k.parent && under.has(k.parent) && !under.has(k.address)) { under.add(k.address); grew = true; if (k.program?.agent) n++; }
+  }
+  return n;
+}
+
+/** Shows an agent: its pane when it has one, else a peek (threads' own, through its shared
+ *  "threads.peek.soon", when the layout is threads; Herdr's otherwise). */
+function lookAt(address, name) {
+  const k = terminals().find((x) => x.address === address);
+  if (k?.state !== "live") { notify({ title: "Not running", body: `${name || address} has ended.`, level: "info", timeout: 2500 }); return; }
+  const pane = panes().find((p) => p.terminal === address);
+  if (pane) {
+    const space = spaces().find((s) => s.tabs.some((x) => x.id === pane.tab));
+    if (space && !space.active) run("space.select", { id: space.id });
+    run("tab.select", { id: pane.tab });
+    run("pane.focus", { pane: pane.pane });
+  } else if (has(layout(), "threads-panel")) setShared("threads.peek.soon", { address, at: Date.now() });
+  else run("terminal.peek", { terminal: address });
+}
+
+const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "dim"], done: ["Done", "done"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program. */
 function openFile(path) {
@@ -141,7 +178,7 @@ export default class Bots extends View {
       });
       return;
     }
-    this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null;
+    this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null; this.taskOpen = null;
     this.watches = new Map(); this.memFor = null; this.memBot = null; this.seenAt = null; this.drill = null;
     this.find = InputState.new({ placeholder: "Search" });
     this.memOpen = null; this.memFile = null; this.bodies = new Map(); // the memory shown open, and the texts read
@@ -189,22 +226,17 @@ export default class Bots extends View {
     });
   }
 
-  card(t, i) {
-    const [word, color] = STATE[i.state], asks = i.state === "needs_you";
+  /** Something the bot asks: the only card, red-edged, its question and answers right in it. */
+  askCard(t, i) {
     const sent = this.answered?.file === i.file && Date.now() - this.answered.at < 60000;
     const line = (text) => div().text_size(12.5).text_color(t.muted).child(text);
-    return v_flex().id(`w-${i.file}`).flex_none().p(12).gap(6).rounded(10).border_1().border_color(asks ? t.blocked + "80" : t.border).bg(t.surface)
+    const who = i.workers.join(", ") || base(i.project);
+    return v_flex().id(`w-${i.file}`).flex_none().p(12).gap(6).rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface)
       .child(h_flex().gap(8).items_center().text_size(13)
-        .child(div().id(`wt-${i.file}`).flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).cursor_pointer().tooltip(`${i.title} (open its file)`)
-          .on_click(() => openFile(i.file)).child(`${i.id}  ${i.title}`))
-        .when(i.state === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
-        .child(div().flex_none().text_size(12).text_color(t[color]).child(word)))
-      .when(Boolean(i.project || i.workers.length) && !asks, (el) => el.child(div().truncate().text_size(12).text_color(t.dim).child([base(i.project), ...i.workers].filter(Boolean).join(" · "))))
-      .when(i.state === "waiting", (el) => el.child(line(i.waiting_for)))
-      .when(i.state === "stalled", (el) => el.child(line("Nothing is running for this.")).child(h_flex().child(this.button(t, `s-${i.file}`, "Ask the bot to look", (_e, cx) => this.answer(i, "nothing is running for this; check it and continue or say what it waits for", cx)))))
-      .when(i.state === "unchecked", (el) => el.child(line("Marked done without a result.")))
-      .when(asks && sent, (el) => el.child(line("Sent. The bot is taking it from here.")))
-      .when(asks && !sent, (el) => el
+        .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).tooltip(i.title).child(i.title))
+        .when(Boolean(who), (el) => el.child(div().flex_none().max_w(160).truncate().text_size(12).text_color(t.dim).child(who))))
+      .when(sent, (el) => el.child(line("Sent. The bot is taking it from here.")))
+      .when(!sent, (el) => el
         .child(line(i.question || "A sub-agent is waiting for approval. Open it under Agents."))
         .when(Boolean(i.question), (el) => el.child(h_flex().gap(6).flex_wrap()
           .children(i.options.map((o, n) => this.button(t, `o-${n}-${i.file}`, o, (_e, cx) => this.answer(i, o, cx), n === 0).tooltip(o)))
@@ -213,19 +245,92 @@ export default class Bots extends View {
           .child(Input.new(this.reply).flex_1().h(32).text_size(13).text_color(t.foreground)))));
   }
 
+  /** The blue icon that puts `text` in the bot's input (Ask the bot about this). */
+  askIcon(t, key, text) {
+    const id = this.id;
+    return div().id(`${key}-ask`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+      .bg(t.accent + "1f").text_color(t.accent).hover((s) => s.bg(t.accent + "33")).tooltip("Ask the bot about this")
+      .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child(icon("message-square-plus", 15));
+  }
+
+  /** A state at a row's right: a dot (a spinner while working) and its word, in its colour. */
+  stateMark(t, state) {
+    const [word, color] = STATE[state];
+    const mark = state === "working" ? svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)
+      : ["waiting", "canceled"].includes(state) ? null : div().size(7).flex_none().rounded(4).bg(t[color]);
+    return h_flex().flex_none().gap(6).items_center().mt(1).text_size(12).text_color(t[color]).when(Boolean(mark), (el) => el.child(mark)).child(word);
+  }
+
+  /** One work item as a row, like a memory: a click opens it in place (its sub-agents, its result
+   *  or what it waits for, and Ask the bot), a second closes it. */
+  taskRow(t, i) {
+    const open = this.taskOpen === i.file;
+    const first = (s) => (s ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
+    const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", done: first(i.result), working: i.workers.join(", ") }[i.state];
+    const sub = [base(i.project), open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
+    return v_flex().id(`w-${i.file}`).flex_none().px(8).py(6).rounded(7).cursor_pointer().when(open, (el) => el.bg(t.hover)).when(!open, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => { this.taskOpen = open ? null : i.file; cx.notify(); })
+      .child(h_flex().w_full().gap(10).items_start()
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(13).line_height("19px").text_color(t.foreground).when(!open, (el) => el.truncate()).child(i.title))
+          .when(Boolean(sub), (el) => el.child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(sub)))
+          .when(i.state === "stalled", (el) => el.child(h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
+            (_e, cx) => { cx.stop_propagation(); this.answer(i, "nothing is running for this; check it and continue or say what it waits for", cx); })))))
+        .child(this.stateMark(t, i.state)))
+      .when(open, (el) => el.child(this.taskDetail(t, i)));
+  }
+
+  /** An open work item: its sub-agents (each with its state and how many run under it; a click
+   *  shows it), its result or what it waits for, its number, and Ask the bot ("[Work 2] "). */
+  taskDetail(t, i) {
+    const chips = i.workers.map((w) => {
+      const k = workerOf(w), live = k?.state === "live";
+      const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "dim"] : ["Ended", "dim"];
+      const n = live ? agentsUnder(k.address) : 0;
+      return h_flex().id(`wk-${i.file}-${w}`).h(24).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.border).bg(t.raised).cursor_pointer()
+        .text_size(12).text_color(t.foreground).hover((s) => s.border_color(t.accent + "80")).tooltip(live ? `Look at ${w}` : `${w} has ended`)
+        .on_click((_e, cx) => { cx.stop_propagation(); lookAt(k?.address ?? w, w); })
+        .child(div().size(7).flex_none().rounded(4).bg(t[color])).child(`${w} · ${word}`)
+        .when(n > 0, (el) => el.child(div().text_color(t.muted).child(`+${n}`)));
+    });
+    const text = ["done", "unchecked", "canceled"].includes(i.state) ? i.result : i.state === "waiting" ? i.waiting_for : "";
+    const lines = (text ?? "").split("\n");
+    return v_flex().w_full().mt(8).pt(8).gap(8).border_t(1).border_color(t.border)
+      .when(chips.length > 0, (el) => el.child(div().text_size(12).text_color(t.dim).child("Sub-agents")).child(h_flex().gap(6).flex_wrap().children(chips)))
+      .when(Boolean(text), (el) => el.child(v_flex().text_size(12.5).line_height("19px").text_color(t.foreground)
+        .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
+        .when(lines.length > 12, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in its file"))))
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().text_size(11.5).font_family(mono()).text_color(t.dim).child(`Work ${i.id}`))
+        .child(this.askIcon(t, `w-${i.file}`, `[Work ${i.id}] `)));
+  }
+
+  /** A sub-agent of the bot that no work item names: a click shows it. */
+  looseRow(t, k) {
+    const [word, color] = AGENT_WORD[k.status] ?? ["Idle", "dim"];
+    return h_flex().id(`lo-${k.address}`).flex_none().px(8).py(6).gap(10).items_start().rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
+      .tooltip(`Look at ${k.name || k.address}`).on_click(() => lookAt(k.address, k.name))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(13).line_height("19px").text_color(t.foreground).child(k.name || k.address))
+        .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child("Running, but in no work item")))
+      .child(h_flex().flex_none().gap(6).items_center().mt(1).text_size(12).text_color(t[color])
+        .child(div().size(7).flex_none().rounded(4).bg(t[color])).child(word));
+  }
+
+  /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
   work(t, v) {
-    const open = v.items.filter((i) => i.state !== "done" && i.state !== "canceled"), ended = v.items.filter((i) => !open.includes(i));
+    const asks = v.items.filter((i) => i.state === "needs_you"), ended = v.items.filter((i) => i.state === "done" || i.state === "canceled");
+    const going = v.items.filter((i) => !asks.includes(i) && !ended.includes(i));
+    const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
     return [
       ...(v.status === "blocked" ? [h_flex().flex_none().p(12).gap(8).items_center().rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface).text_size(13)
         .child(icon("shield-alert", 14, t.blocked)).child(div().flex_1().child("The bot is waiting for your approval.")).child(this.button(t, "appr", "Show", (_e, cx) => cx.spawn(async (cx) => B.open(v.id, cx))))] : []),
-      ...open.map((i) => this.card(t, i)),
-      ...v.loose.map((k) => h_flex().flex_none().p(12).gap(8).items_center().rounded(10).border_1().border_color(t.border).bg(t.surface).text_size(13)
-        .child(div().flex_1().min_w(0).truncate().child(k.name || k.address))
-        .child(div().flex_none().text_size(12).text_color(t.muted).child("Untracked"))),
-      ...(!open.length && !v.loose.length ? [v_flex().flex_none().py(28).gap(6).items_center().text_color(t.dim).child(icon("circle-check", 20, t.dim)).child(div().text_size(13).child(v.status === "off" ? "Start the bot and tell it what to do." : "No open work."))] : []),
-      ...(ended.length ? [h_flex().id("ended").flex_none().h(28).gap(6).items_center().cursor_pointer().text_size(12.5).text_color(t.dim).hover((s) => s.text_color(t.foreground))
+      ...(asks.length ? [label("Needs you"), ...asks.map((i) => this.askCard(t, i))] : []),
+      ...(going.length || v.loose.length ? [label("In progress"), ...going.map((i) => this.taskRow(t, i)), ...v.loose.map((k) => this.looseRow(t, k))] : []),
+      ...(!asks.length && !going.length && !v.loose.length ? [v_flex().flex_none().py(28).gap(6).items_center().text_color(t.dim).child(icon("circle-check", 20, t.dim)).child(div().text_size(13).child(v.status === "off" ? "Start the bot and tell it what to do." : "No open work."))] : []),
+      ...(ended.length ? [h_flex().id("ended").flex_none().mt(6).h(24).px(2).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.closed = !this.closed; cx.notify(); }).child(icon(this.closed ? "chevron-down" : "chevron-right", 13)).child(`Finished ${ended.length}`)] : []),
-      ...(this.closed ? ended.slice(0, 30).map((i) => this.card(t, i)) : []),
+      ...(this.closed ? ended.slice(0, 30).map((i) => this.taskRow(t, i)) : []),
     ];
   }
 
@@ -316,7 +421,7 @@ export default class Bots extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(i.file.split("/").pop()))
         .child(div().id(`${key}-ask`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
           .bg(t.accent + "1f").text_color(t.accent).hover((s) => s.bg(t.accent + "33")).tooltip("Ask the bot about this")
-          .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, i.file, cx); }).child(icon("message-square-plus", 15)))
+          .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, mention(i.file), cx); }).child(icon("message-square-plus", 15)))
         .child(div().id(`${key}-open`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("Open the file")
           .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); }).child(icon("external", 14))));

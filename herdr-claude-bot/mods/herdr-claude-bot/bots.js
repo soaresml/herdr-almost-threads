@@ -74,7 +74,8 @@ export function view(id) {
     for (const k of ts) if (k.parent && under.has(k.parent) && !under.has(k.address)) { under.add(k.address); subs.push(k); grew = true; }
   }
   const agents = subs.filter((k) => k.program?.agent);
-  const loose = untracked(agents, items);
+  // Only its own sub-agents can be in no work item: theirs belong to the item their parent is in.
+  const loose = untracked(agents.filter((k) => k.parent === term?.address), items);
   const status = !term?.agentRuns ? "off" : term.status === "error" ? "blocked" : term.status ?? "idle";
   const needs = items.filter((i) => i.state === "needs_you").length + (status === "blocked" ? 1 : 0);
   return { ...b, term, items, agents, loose, status, needs, working: agents.filter((k) => k.status === "working").length };
