@@ -1,15 +1,17 @@
 # Previews
 
-How the three preview images are made: `threads/preview.png` (the layout),
-`threads-files/preview.png` and `threads-new/preview.png` (the mods shared on their own). Each is
-a real Herdr screenshot of demo data, laid into a 1600 x 1000 poster (`poster/index.html`).
+How the four preview images are made: `threads/preview.png` (the layout),
+`threads-files/preview.png`, `threads-new/preview.png` and `herdr-claude-bot/preview.png` (the mods
+shared on their own). Each is a real Herdr screenshot of demo data, laid into a 1600 x 1000 poster
+(`poster/index.html`; the bot's is `poster/claude.html`, warm and Claude-like, with no logos).
 
 Reshoot one when what it shows has changed on screen, and only when the repository's owner asks.
 
 ## Rules
 
-- Demo data only. Your own spaces, tabs, files and terminals never appear: the sidebar's other
-  spaces are painted over, dialogs are cropped, Files' recent list is swapped for the demo's.
+- Demo data only. Your own spaces, tabs, bots, files and terminals never appear: the sidebar's
+  other spaces are painted over or cut out (`clean.py`), dialogs are cropped, Files' recent list is
+  swapped for the demo's.
 - Never move or click the real mouse. Everything here goes through `herdr-app do`, `hc` and a
   temporary mod (`herdr_do.py`).
 - Put back what you change: the sidebar grouping, Files' recent list, the window's size, an
@@ -36,12 +38,13 @@ Afterwards, in this order:
 
 ```powershell
 python preview/herdr_do.py close
-python preview/herdr_do.py restore           # reinstalls the layout (undoes 'new')
+python preview/herdr_do.py restore           # reinstalls the layout (undoes 'new' and a patch)
+python preview/demo_bot.py down              # after ending both bots (their terminals) first
 python preview/demo.py down
 python preview/herdr_do.py grouped <noted>
 python preview/herdr_do.py set threads.details <noted>
 python preview/herdr_do.py set threads.file.recent (Get-Content $env:TEMP\recent.json -Raw)
-herdr-app do layout.hide '{"id":"panel"}'
+herdr-app do layout.hide '{"id":"panel"}'      # or show it at the width you had: layout.resize {"id":"panel","px":...}
 powershell -File preview/window.ps1 set <noted x y w h>   # or: window.ps1 max
 # negative numbers need their names: -cmd set -x -9 -y -9 -w 2578 -h 1458
 ```
@@ -51,29 +54,47 @@ in `~/threads-demo/acme-store` first (Claude edits it).
 
 ## threads/preview.png
 
-The layout with the sidebar grouped, Claude's finished answer in the middle and the Agents panel
-on the right with its sub-agent tree. The Details card is shot too, but lifted out of the window
-onto the painted part of the sidebar, named under it: both open in one window crowd it.
+The layout with the sidebar listing tabs (not grouped), two bots on top, Claude's finished answer
+in the middle and the Agents panel (420 px) on the right with its sub-agent tree: Claude, Codex,
+Gemini and OpenCode ones. No Details card.
 
 ```powershell
 python preview/demo.py up                    # a few minutes: waits for Claude to finish
-python preview/herdr_do.py grouped true
+python preview/demo_bot.py up                # then start both bots once (answer the folder trust)
+python preview/herdr_do.py grouped false
 herdr-app do layout.show '{"id":"panel"}'
-python preview/herdr_do.py set threads.details true
-herdr-app shot $env:TEMP\card.png              # the card's shot
-python preview/herdr_do.py set threads.details false
-herdr-app shot $env:TEMP\main.png              # the window's
-python preview/render.py main $env:TEMP\main.png --paint 0,478,364,1068 `
-  --card $env:TEMP\card.png --card-box 882,80,1259,508
+herdr-app do layout.resize '{"id":"panel","px":420}'
+herdr-app shot $env:TEMP\main.png
+python preview/clean.py $env:TEMP\main.png $env:TEMP\main-clean.png `
+  --digit 306,745,323,770 316,1085,322,1110 --cut 778,849 --cut 592,663 --cut 206,265
+python preview/render.py main $env:TEMP\main-clean.png
 ```
 
-`--card-box` is the card's box in its shot, its 1 px border included (where it opens depends on
-the panel's width: find it again in the shot).
+Listed by tab, your own tabs and bots sit among the demo's: `clean.py` cuts each of your rows out
+(bottom first) and, when a section's count counted one of them, swaps the digit for one taken
+from the same shot (the footer's version has a 1). The numbers above fit that shoot only: read
+your rows from the shot each time (a bot row is 59 px, a tab row 71 px in a 1800 x 1125 shot).
+Keep the mouse off the window (place it with `window.ps1`): a hover shows in the shot.
+Check the result: the main agent's card should show what Claude said last.
 
-`--paint` covers your own spaces: from the top of the first space after design-system down to the
-footer's border, across the sidebar (364 px wide at this size). Read both from the shot; the
-numbers above fit a 1800 x 1125 shot with no space of yours above the demo's (`demo.py` moves
-them to the top). Check the result: the main agent's card should show what Claude said last.
+## herdr-claude-bot/preview.png
+
+Store Lead's Bots panel twice, side by side: Tasks with "Checkout form" open (its sub-agents, one
+of them OpenCode), and Memory with none open, its "new" badges showing and the bot's and the
+projects' rows under them.
+
+```powershell
+# demo.py up and demo_bot.py up as above; show Store Lead and its panel (Bot tab)
+herdr-app shot $env:TEMP	asks.png               # Tasks, work item 3 open
+herdr-app shot $env:TEMP\memory.png              # Memory, nothing open
+python preview/render.py bot $env:TEMP	asks.png --crop 1278,62,1798,900 `
+  --shot2 $env:TEMP\memory.png --crop2 1278,62,1798,900
+```
+
+Opening an item and the "new" badges need clicks: shoot with a temporary patch of the installed
+mod (in `workPanel`, after `syncMemory`) that reads a shared value and sets `this.taskOpen`,
+`this.tab`, and `this.seenAt` (a time before the demo memories, so they count as new), then
+reinstall. The crops are the panel's box; only the panel is shown, so nothing else is cleaned.
 
 ## threads-files/preview.png
 
@@ -109,8 +130,11 @@ The dialog's height follows its content: find its box in the shot again when it 
 | --- | --- |
 | `demo_projects.py` | Creates the demo projects (`--reset` starts over). |
 | `demo.py` | `up` starts the demo spaces, Claude, Codex and the fake sub-agent tree; `down` ends them and their records. |
+| `demo_bot.py` | `up` makes the demo bots (Store Lead's work and memories); `down` removes them and only what it wrote. |
+| `clean.py` | Cuts your own rows (and a tab) out of a shot, and swaps a count's digit. |
 | `fake-agent.ps1` | A fake agent: reports a state and a title, as agents do. |
 | `herdr_do.py` | What only a mod can do (shared values, overlays), through a temporary `zz-preview` mod. |
 | `render.py` | Paints or crops a shot and lays it into the poster, saved over the preview it is for. |
 | `window.ps1` | Gets or sets Herdr's window position and size. |
 | `poster/index.html` | The poster template; `render.py` fills it through its URL. |
+| `poster/claude.html` | The bot's poster: cream, terracotta, a serif headline; two crops side by side. |

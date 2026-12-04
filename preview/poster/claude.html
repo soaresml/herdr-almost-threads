@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- The herdr-claude-bot preview (render.py bot): warm, Claude-like, no logos. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500;600&display=block" rel="stylesheet">
+<style>
+  /* 1600 x 1000, in a warm, Claude-like palette: cream or warm black, a terracotta accent,
+     a serif for the headline. No logos: it is a mod, not Anthropic's. */
+  * { margin: 0; box-sizing: border-box; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; }
+  body { font-family: Inter, "Segoe UI", sans-serif; position: relative; }
+  body.light { background: #f0eee6; color: #1f1e1d; }
+  body.dark { background: radial-gradient(900px 520px at 50% 760px, rgba(217,119,87,.16), transparent 70%), #1f1e1d; color: #f0eee6; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border-radius: 999px;
+    font-size: 14.5px; font-weight: 500; letter-spacing: .01em; }
+  .light .pill { background: #e6e2d6; color: #5e5d59; }
+  .dark .pill { background: rgba(240,238,230,.08); color: #c2c0b6; }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: #d97757; display: block; }
+  h1 { font-family: Newsreader, Georgia, serif; font-weight: 400; letter-spacing: -0.02em; line-height: 1.02; }
+  h1 em { font-style: italic; color: #c96442; }
+  .dark h1 em { color: #e08a6a; }
+  .sub { font-size: 20px; line-height: 1.45; }
+  .light .sub { color: #5e5d59; } .dark .sub { color: #b8b5ab; }
+  ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 14px; margin-top: 30px; }
+  li { display: flex; gap: 12px; font-size: 18px; line-height: 1.45; }
+  li::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 9px; border-radius: 2px; background: #d97757; transform: rotate(45deg); }
+  li b { font-weight: 600; }
+  .shot { position: absolute; border-radius: 16px; overflow: hidden; }
+  .light .shot { box-shadow: 0 0 0 1px rgba(31,30,29,.14), 0 30px 70px -20px rgba(60,40,20,.35), 0 12px 30px -12px rgba(60,40,20,.25); }
+  .dark .shot { box-shadow: 0 0 0 1px rgba(255,255,255,.10), 0 40px 80px -20px rgba(0,0,0,.7); }
+  .shot img { display: block; width: 100%; }
+  .cap { position: absolute; font-family: Newsreader, Georgia, serif; font-style: italic; font-size: 22px; color: #8a7f72; }
+  /* layouts */
+  .split .copy { position: absolute; left: 96px; top: 0; bottom: 0; width: 640px; display: flex; flex-direction: column; justify-content: center; }
+  .split h1 { font-size: 92px; margin-top: 26px; }
+  .split .sub { margin-top: 22px; max-width: 560px; }
+  .top .copy, .pair .copy { position: absolute; top: 46px; left: 0; right: 0; text-align: center; }
+  .top h1, .pair h1 { font-size: 72px; margin-top: 18px; }
+  .top .sub, .pair .sub { margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="copy">
+  <div><span class="pill"><i></i><span id="kind"></span></span></div>
+  <h1 id="title"></h1>
+  <p class="sub" id="sub"></p>
+  <ul id="points"></ul>
+</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.body.classList.add(q.get("theme") || "light", q.get("layout") || "split");
+  document.getElementById("kind").textContent = q.get("kind") || "";
+  document.getElementById("title").innerHTML = (q.get("title") || "").replace(/\*(.+?)\*/g, "<em>$1</em>");
+  document.getElementById("sub").textContent = q.get("sub") || "";
+  if (q.get("layout") === "split") for (const p of (q.get("points") || "").split("|").filter(Boolean)) {
+    const li = document.createElement("li"), m = /^\*\*(.+?)\*\*\s*(.*)$/.exec(p), s = document.createElement("span");
+    if (m) { const b = document.createElement("b"); b.textContent = m[1]; s.append(b, " " + m[2]); } else s.textContent = p;
+    li.append(s); document.getElementById("points").append(li);
+  }
+  // shots: img1 (and img2), each "left,top,width"; captions cap1/cap2 under them.
+  for (const n of ["1", "2"]) {
+    if (!q.get("img" + n)) continue;
+    const [l, t, w] = q.get("box" + n).split(",").map(Number);
+    const d = document.createElement("div"); d.className = "shot"; d.style.left = l + "px"; d.style.top = t + "px"; d.style.width = w + "px";
+    const im = document.createElement("img"); im.src = q.get("img" + n); d.append(im); document.body.append(d);
+    if (q.get("cap" + n)) { const c = document.createElement("div"); c.className = "cap"; c.textContent = q.get("cap" + n); c.style.left = l + "px"; c.style.top = (t - 36) + "px"; document.body.append(c); }
+  }
+</script>
+</body>
+</html>

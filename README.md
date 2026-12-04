@@ -126,6 +126,26 @@ Install: copy `threads-new/mods/threads-new` into `~/.config/herdr-app/mods/` an
 this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/threads-new". Inside the Threads
 layout these two mods are already included.
 
+## herdr-claude-bot
+
+![Herdr Claude Bot](herdr-claude-bot/preview.png)
+
+Bots for whatever layout you use: each one is a Claude Code that keeps running in its own folder.
+Tell it what you want; it hands the work to sub-agents in your projects, checks it, and remembers.
+
+- **Tasks.** What needs you comes first, with its answers as buttons. Then the work in progress:
+  click one to see its sub-agents and their state, and click a sub-agent to look at it.
+- **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
+- **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
+  new since you last looked. Click a memory to read it, or hand it to the bot to change, remove
+  or move.
+- **Recently removed.** A removed bot can come back, or be deleted for good (to the Recycle Bin).
+
+Install: copy `herdr-claude-bot/mods/herdr-claude-bot` into `~/.config/herdr-app/mods/`, or ask
+your agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/herdr-claude-bot".
+"Bots: work and memory" in the palette opens it. Inside the Threads layout it is already included,
+with the bots in the sidebar and their Tasks and Memory in the side panel.
+
 ## Keys (while this layout shows)
 
 | Key | Does |
