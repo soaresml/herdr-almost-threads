@@ -221,7 +221,7 @@ export default class Sidebar extends View {
         return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
           .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
           .on_click(() => { setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() }); showPanel("bot-work"); })
-          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: 147, props: { part: "menu", id: b.id } }))
+          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id: b.id } }))
           .child(botFace(b, 28, t))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
