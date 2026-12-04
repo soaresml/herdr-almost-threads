@@ -542,7 +542,8 @@ export default class Sidebar extends View {
           .when(Boolean(this.query), (el) => el.child(div().id("search-clear").size(18).flex().items_center().justify_center().rounded(4)
             .hover((s) => s.bg(t.raised)).on_click((_e, cx) => { this.search.set_value(""); this.query = ""; cx.notify(); }).child(icon("x", 12)))))
         .child(this.iconButton(t, "group", "list-filter", grouped ? "Show tabs by recency" : "Group tabs by space", () => setShared("threads.grouped", !grouped))
-          .when(grouped, (el) => el.text_color(t.accent)))
+          // Lit only off the default (by space): like a filter, it shows that the list isn't as it starts.
+          .when(!grouped, (el) => el.text_color(t.accent)))
         .child(this.iconButton(t, "new-space", "folder-plus", "New space: pick its folder and start its first tab", () => newThread({ add: true, ...this.machineProps() })))
         .child(this.iconButton(t, "new-thread", "square-pen", "New tab (Ctrl+Shift+T)", () => newThread(this.machineProps()))))
       .child(v_flex().id("thread-list").flex_1().min_h(0).px(8).pb(10).gap(2).overflow_y_scrollbar()

@@ -40,7 +40,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   needing approval; a click shows it).
 - **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent
   names; Enter opens the first match), then three 28 px icon buttons: group by space
-  (`list-filter`, accent while on; on by default, as Herdr works by space: off lists the tabs
+  (`list-filter`; on by default, as Herdr works by space, and `accent` only while off, like a filter: off lists the tabs
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
 - **Bots** (`herdr-claude-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
