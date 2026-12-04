@@ -32,8 +32,9 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
   (Apache 2.0; their first line says so).
 - A change in look or behavior also updates `threads/RECIPE.md`, and `README.md` if users see it.
 
-- `threads-herdr-bot` imports nothing from `threads/shared` (it must work alone): its rules are in
-  `core.js`, tested by `node tests/herdr-bot.test.mjs`. Keep what agents are told short: what the mod
+- `herdr-claude-bot` imports nothing from `threads/shared` (it must work alone): its rules are in
+  `core.js`, tested by `node tests/herdr-claude-bot.test.mjs`. It uses Claude Code's own files
+  (CLAUDE.md, `.claude/rules`, `.claude/settings.json`, auto memory) instead of its own. Keep what agents are told short: what the mod
   can do itself isn't a rule.
 
 ## Gotchas

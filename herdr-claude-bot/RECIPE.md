@@ -1,0 +1,17 @@
+# Herdr Claude Bot
+
+Long-running Claude Code bots for any Herdr layout. Each bot is a Claude Code session in its own
+folder in `~/.herdr-claude-bot`: its `CLAUDE.md` says who it is, Claude's own auto memory is its
+memory, and it hands code work to Claude or Codex sub-agents in your projects.
+
+## Use it
+
+- Copy `mods/herdr-claude-bot` into `~/.config/herdr-app/mods/`.
+- Put a block `{ "mod": "herdr-claude-bot", "props": { "part": "list" } }` in a sidebar and
+  `{ "mod": "herdr-claude-bot", "props": { "part": "work" } }` in a side panel. A layout that draws its
+  own list keeps `{ "part": "engine" }` in a 1 px block that is always shown, reads
+  `shared("herdr-claude-bot.bots")` and sets `shared("herdr-claude-bot.open")` to `{ id, at }` to show a bot.
+- Remove a bot: right-click it. Its folder moves to `~/.herdr-claude-bot/trash`; nothing is deleted.
+- New bot: the + in the list. Claude asks once whether to trust the bot's folder.
+
+Needs Claude Code; Codex is optional, as a sub-agent.

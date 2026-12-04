@@ -1,22 +1,23 @@
-// Bots: long-running agents with their own memory, work items and sub-agents, kept in ~/.herdr-bot.
+// Bots: long-running Claude Code sessions with their own folder, work items and sub-agents, kept in
+// ~/.herdr-claude-bot; their memory is Claude's own auto memory.
 // One mod, for any layout. props.part: "work" (default: the Work panel), "list" (the bots, for a
 // sidebar), "engine" (draws nothing: keeps the state other mods read fresh), "new" (the dialog),
 // "menu" and "remove" (a bot's right-click menu, and what asks before taking it away; props.id).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand } from "herdr";
+import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand } from "herdr";
 import * as B from "./bots.js";
-import { base } from "./core.js";
+import { base, memoryLines } from "./core.js";
 
-const ICON = (name) => `mods/threads-herdr-bot/icons/${name}.svg`;
+const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
 const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
 const STATE = {
   needs_you: ["Needs you", "blocked"], stalled: ["Stalled", "blocked"], unchecked: ["No result", "blocked"],
   working: ["Working", "working"], waiting: ["Waiting", "muted"], done: ["Done", "done"], canceled: ["Canceled", "dim"],
 };
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
-const botMenu = (id) => openOverlay({ mod: "threads-herdr-bot", kind: "popup", width: 190, height: 78, props: { part: "menu", id } });
-const newBot = () => openOverlay({ mod: "threads-herdr-bot", kind: "dialog", frame: "none", width: 520, props: { part: "new" } });
+const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 190, height: 78, props: { part: "menu", id } });
+const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "new" } });
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program. */
 function openFile(path) {
@@ -121,25 +122,15 @@ export default class Bots extends View {
   memory(t, v) {
     const file = (id, name, about, path) => h_flex().id(id).flex_none().h(34).px(10).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).hover((s) => s.bg(t.hover)).on_click(() => openFile(path))
       .child(icon("file-text", 14, t.muted)).child(div().flex_none().child(name)).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(about));
-    const facts = (v.memory ?? "").split(/\r?\n/).filter((l) => l.startsWith("- "));
-    const act = (fn, word) => (_e, cx) => {
-      if (this.busy) return;
-      this.busy = word; this.said = null; cx.notify();
-      cx.spawn(async (cx) => { try { this.said = await fn(); } catch (e) { this.said = String(e?.message ?? e); } this.busy = null; await B.tick(this, cx, true); cx.notify(); });
-    };
+    const lines = memoryLines(v.memory);
     return [
-      file("m-soul", "SOUL.md", "who it is, its projects", `${B.dirOf(v.id)}/SOUL.md`),
-      file("m-mem", "MEMORY.md", `${facts.length} of 200 lines`, `${B.dirOf(v.id)}/MEMORY.md`),
-      ...v.topics.map((n) => file(`m-t-${n}`, n, "its longer notes", `${B.dirOf(v.id)}/memory/${n}`)),
-      file("m-you", "you.md", "what you want from every bot", `${B.root()}/you.md`),
-      ...v.notes.map((n) => file(`m-p-${n}`, n, "project notes, all bots", `${B.root()}/projects/${n}`)),
-      h_flex().flex_none().pt(6).gap(6).items_center()
-        .child(this.button(t, "tidy", this.busy === "tidy" ? "Tidying…" : "Tidy memory", act(async () => { const r = await B.tidy(v.id); return r.error ? `Not changed. ${r.error}` : r.same ? "Nothing to tidy." : `Removed ${r.removed}, added ${r.added}.`; }, "tidy")).tooltip("Claude suggests a cleanup; it is checked before anything changes"))
-        .when(v.history.length > 0, (el) => el.child(this.button(t, "undo", "Undo last tidy", act(async () => ((await B.undoTidy(v.id)) ? "Put back." : "Couldn't put it back."), "undo")))),
-      ...(this.said ? [div().flex_none().text_size(12.5).text_color(t.muted).child(this.said)] : []),
+      file("m-claude", "CLAUDE.md", "who it is, its projects", `${B.dirOf(v.id)}/CLAUDE.md`),
+      ...(v.memory === null ? [] : [file("m-mem", "MEMORY.md", "its memory, kept by Claude", `${v.memDir}/MEMORY.md`)]),
+      ...v.topics.map((n) => file(`m-t-${n}`, n, "one memory", `${v.memDir}/${n}`)),
+      file("m-you", "Your CLAUDE.md", "yours, for every Claude session", `${home().replace(/\\/g, "/")}/.claude/CLAUDE.md`),
       div().flex_none().h(1).my(6).bg(t.border),
-      ...facts.map((l) => div().flex_none().py(3).text_size(12.5).text_color(t.muted).child(l.slice(2))),
-      ...(facts.length ? [] : [div().flex_none().text_size(12.5).text_color(t.dim).child("Nothing remembered yet.")]),
+      ...lines.map((l) => div().flex_none().py(3).text_size(12.5).text_color(t.muted).child(l)),
+      ...(lines.length ? [] : [div().flex_none().text_size(12.5).text_color(t.dim).child("Nothing remembered yet. Claude saves what it learns here by itself.")]),
     ];
   }
 
@@ -189,7 +180,7 @@ export default class Bots extends View {
       cx.spawn(async (cx) => {
         try {
           const id = await B.create({ name: this.name.value(), purpose: this.purpose.value(), projects: this.projects });
-          setShared("herdr-bot.open", { id, at: Date.now() });
+          setShared("herdr-claude-bot.open", { id, at: Date.now() });
           close();
         } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
       });
@@ -203,7 +194,7 @@ export default class Bots extends View {
         .children(this.projects.map((p, n) => h_flex().h(30).px(10).gap(8).items_center().rounded(7).bg(t.surface).text_size(12.5).child(icon("folder", 14, t.muted)).child(div().flex_1().min_w(0).truncate().child(p))
           .child(this.small(t, `rm-${n}`, "x", "Remove", (_e, cx) => { this.projects.splice(n, 1); cx.notify(); }))))
         .child(h_flex().child(this.button(t, "add", "Add a folder…", (_e, cx) => cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); if (p && !this.projects.includes(p)) this.projects.push(p); cx.notify(); }))))
-        .child(div().text_size(12).text_color(t.dim).child("It runs on Claude Code and hands work to Claude or Codex sub-agents. Everything is kept in ~/.herdr-bot.")))
+        .child(div().text_size(12).text_color(t.dim).child("It is a Claude Code session in its own folder in ~/.herdr-claude-bot, and hands work to Claude or Codex sub-agents. Claude asks once to trust that folder.")))
       .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.blocked).child(this.error ?? "")).child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true)));
   }
 
@@ -213,8 +204,8 @@ export default class Bots extends View {
       .on_click(() => { act(); close(); }).child(icon(name, 14, color ?? t.muted)).child(label);
     return v_flex().id("bot-menu").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
-      .child(row("bm-show", "external", "Show", null, () => setShared("herdr-bot.open", { id, at: Date.now() })))
-      .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "threads-herdr-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
+      .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
+      .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
   }
 
   removeDialog(t) {
@@ -224,7 +215,7 @@ export default class Bots extends View {
       if (this.busy || !b) return;
       this.busy = true; this.error = null; cx.notify();
       cx.spawn(async (cx) => {
-        try { await B.remove(id); notify({ title: `${b.name} removed`, body: "Its folder is in ~/.herdr-bot/trash.", level: "success" }); close(); }
+        try { await B.remove(id); notify({ title: `${b.name} removed`, body: "Its folder is in ~/.herdr-claude-bot/trash.", level: "success" }); close(); }
         catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
       });
     };
@@ -233,7 +224,7 @@ export default class Bots extends View {
       .on_key_down((e) => { if (e.key === "escape" && !this.busy) close(); })
       .child(v_flex().px(18).py(16).gap(8)
         .child(div().text_size(15).font_semibold().child(b ? `Remove ${b.name}?` : this.ready ? "This bot is already gone." : "One moment…"))
-        .when(Boolean(b), (el) => el.child(line("Its conversation ends and its folder (memory and work) moves to ~/.herdr-bot/trash. Project notes and your projects stay as they are.")))
+        .when(Boolean(b), (el) => el.child(line("Its conversation ends and its folder (CLAUDE.md and work) moves to ~/.herdr-claude-bot/trash. Your projects stay as they are.")))
         .when(running.length > 0, (el) => el.child(div().text_size(13).text_color(t.blocked).child(`Still running, and will keep running: ${running.slice(0, 6).join(", ")}${running.length > 6 ? ` and ${running.length - 6} more` : ""}`))))
       .child(h_flex().h(56).px(16).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))

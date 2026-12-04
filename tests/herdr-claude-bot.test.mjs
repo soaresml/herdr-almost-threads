@@ -1,6 +1,6 @@
-// node tests/herdr-bot.test.mjs
+// node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, applyTidy, instructions, RULES, looksSecret, projectsOf } from "../threads/mods/threads-herdr-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryLines, starterClaude } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -33,28 +33,18 @@ ok("states follow what runs", () => {
 });
 ok("order", () => assert.deepEqual(sortWork([{ id: 1, state: "done" }, { id: 2, state: "working" }, { id: 3, state: "needs_you" }]).map((x) => x.id), [3, 2, 1]));
 ok("untracked", () => assert.deepEqual(untracked([{ name: "a", address: "t1" }, { name: "b", address: "t2" }, { name: null, address: "t3" }], [{ state: "working", workers: ["a", "t3"] }]).map((x) => x.address), ["t2"]));
-
-const mem = "# Memory\n- 2026-12-01 Rule: use Chinese\n- 2026-12-01 Fact: one\n- 2026-12-01 Fact: one again\n- 2026-12-02 Lesson: two\n";
-ok("tidy applies", () => {
-  const r = applyTidy(mem, { remove: ["- 2026-12-01 Fact: one again"], add: [] });
-  assert.equal(r.text, "# Memory\n- 2026-12-01 Rule: use Chinese\n- 2026-12-01 Fact: one\n- 2026-12-02 Lesson: two\n");
-});
-ok("tidy keeps CRLF", () => assert.ok(applyTidy(mem.replace(/\n/g, "\r\n"), { remove: ["- 2026-12-01 Fact: one"], add: [] }).text.includes("Chinese\r\n- ")));
-ok("tidy refuses", () => {
-  assert.ok(applyTidy(mem, { remove: ["- 2026-12-01 Rule: use Chinese"], add: [] }).error);
-  assert.ok(applyTidy(mem, { remove: ["- nope"], add: [] }).error);
-  assert.ok(applyTidy(mem, { remove: ["# Memory"], add: [] }).error);
-  assert.ok(applyTidy(mem, { remove: ["- 2026-12-01 Fact: one", "- 2026-12-01 Fact: one again", "- 2026-12-02 Lesson: two"], add: [] }).error);
-  assert.ok(applyTidy(mem, { remove: [], add: ["- 2026-12-02 Rule: new rule"] }).error);
-  assert.ok(applyTidy(mem, { remove: [], add: ["- 2026-12-02 Fact: password: hunter22"] }).error);
-  assert.ok(applyTidy(mem, { remove: [], add: [] }).same);
-});
 ok("projects", () => assert.deepEqual(projectsOf("# A\r\n## Projects\r\n\r\n- C:\\code\\x\r\n- (none yet)\r\n- /srv/y\r\n\r\n## Limits\r\n- z"), ["C:\\code\\x", "/srv/y"]));
-ok("secrets", () => { assert.ok(looksSecret("token = abcdef123")); assert.ok(!looksSecret("The token page is slow")); });
-ok("instructions carry everything once", () => {
-  const t = instructions({ root: "C:/h/.herdr-bot", id: "b1", name: "B1", soul: "SOULTEXT", you: "YOUTEXT", memory: "- MEMTEXT" });
-  for (const w of ["SOULTEXT", "YOUTEXT", "MEMTEXT"]) assert.equal(t.split(w).length, 2);
-  assert.ok(t.includes("C:/h/.herdr-bot/bots/b1/work/"));
-  assert.ok(RULES("r", "i").split("\n").length <= 42);
+ok("starter CLAUDE.md lists its projects", () => assert.deepEqual(projectsOf(starterClaude({ name: "B", purpose: "", projects: ["C:/a", "/b"], limit: 3 })), ["C:/a", "/b"]));
+// As seen on disk: C:\Users\asd88\.zz-cbtest\bots\t1 -> C--Users-asd88--zz-cbtest-bots-t1
+ok("auto memory folder", () => {
+  assert.equal(memoryDir("C:\\Users\\me", "C:/Users/me/.herdr-claude-bot/bots/b1"), "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-b1/memory");
+  assert.equal(memoryDir("/home/me", "/home/me/.herdr-claude-bot/bots/b1"), "/home/me/.claude/projects/-home-me--herdr-claude-bot-bots-b1/memory");
+});
+ok("memory lines", () => assert.deepEqual(memoryLines("# Memory\r\n- [Fruit](fruit.md) — likes kiwi\r\n\r\ntext\r\n"), ["Fruit — likes kiwi"]));
+ok("rules stay short and name the work folder", () => {
+  const r = RULES("C:/h/.herdr-claude-bot/bots/b1");
+  assert.ok(r.includes("C:/h/.herdr-claude-bot/bots/b1/work/"));
+  assert.ok(r.includes("-- claude ") && r.includes("-- codex "));
+  assert.ok(r.split("\n").length <= 45);
 });
 console.log(`\n${n} passed`);

@@ -26,9 +26,10 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   and tabs to reorder them; they slide into place. With more than one machine, the list shows
   one at a time: a switch at the bottom changes it in one click, it follows the tab you look
   at, and it shows when another machine has an agent waiting for approval.
-- **Bots.** Long-running Claude agents with their own memory: tell one what you want, it hands the
-  work to Claude or Codex sub-agents in your projects, checks it, and lists in Work what needs you.
-  Everything stays in `~/.herdr-bot` on your computer (`threads-herdr-bot`, for any layout).
+- **Bots.** Long-running Claude Code agents that use Claude's own memory: tell one what you want,
+  it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in Work what
+  needs you. Each bot has a folder in `~/.herdr-claude-bot` on your computer (`herdr-claude-bot`,
+  for any layout).
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and

@@ -1,19 +1,19 @@
-// Bots: reading ~/.herdr-bot, starting a bot's agent, and what other mods may see of it.
-// Shared state: "herdr-bot.bots" = [{ id, name, status, needs, working, note }] for any layout's list;
-// "herdr-bot.open" = { id, at } asks to show (and start) a bot; "herdr-bot.rev" redraws the copies.
-// A copy may not see another's module state: each reads for itself, and shared "herdr-bot.stale"
-// (a time) tells the others to read again.
+// Bots: reading ~/.herdr-claude-bot, starting a bot's Claude, and what other mods may see of it.
+// Shared state: "herdr-claude-bot.bots" = [{ id, name, status, needs, working, note, tab }] for any
+// layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
+// "herdr-claude-bot.rev" redraws the copies. A copy may not see another's module state: each reads
+// for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { slug, instructions, starterSoul, parseWork, stateOf, sortWork, untracked, applyTidy, tidyPrompt, projectsOf, TIDY_SCHEMA } from "./core.js";
+import { slug, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir } from "./core.js";
 
-export const SPACE = "herdr-bots";
-export const root = () => home().replace(/\\/g, "/") + "/.herdr-bot";
+export const SPACE = "herdr-claude-bots";
+export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
 export const dirOf = (id) => `${root()}/bots/${id}`;
 const termName = (id) => `bot-${id}`;
 const win = () => window()?.platform === "windows";
 
-let bots = []; // [{ id, name, session, soul, memory, you, notes, files, items }]
+let bots = []; // [{ id, name, session, cfg, claude, items, memory, topics, memDir }]
 let loadedAt = 0, loading = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
@@ -28,10 +28,11 @@ async function put(path, text) {
 }
 async function names(dir) { try { return await fs.readdir(dir); } catch { return []; } }
 
+/** Where a bot's Claude keeps its auto memory. */
+export const memDirOf = (id) => memoryDir(home(), dirOf(id));
+
 async function load() {
   const out = [];
-  const you = await read(`${root()}/you.md`);
-  const notes = (await names(`${root()}/projects`)).filter((n) => n.endsWith(".md"));
   for (const id of (await names(`${root()}/bots`)).sort()) {
     let cfg = null;
     try { cfg = JSON.parse((await read(`${dirOf(id)}/bot.json`)) ?? "null"); } catch {}
@@ -41,10 +42,10 @@ async function load() {
       const item = parseWork(await read(`${dirOf(id)}/work/${n}`), `${dirOf(id)}/work/${n}`);
       if (item) items.push(item);
     }
-    const history = (await names(`${dirOf(id)}/history`)).filter((n) => /^MEMORY-\d+\.md$/.test(n)).sort();
-    out.push({ id, name: cfg.name, session: cfg.session, cfg, you, notes, items, history,
-      soul: await read(`${dirOf(id)}/SOUL.md`), memory: await read(`${dirOf(id)}/MEMORY.md`),
-      topics: (await names(`${dirOf(id)}/memory`)).filter((n) => n.endsWith(".md")) });
+    const memDir = memDirOf(id);
+    out.push({ id, name: cfg.name, session: cfg.session, cfg, items, memDir,
+      claude: await read(`${dirOf(id)}/CLAUDE.md`), memory: await read(`${memDir}/MEMORY.md`),
+      topics: (await names(memDir)).filter((n) => n.endsWith(".md") && n !== "MEMORY.md").sort() });
   }
   bots = out;
 }
@@ -88,7 +89,7 @@ function publish() {
       : v.status === "working" ? "Working" : v.status === "off" ? "Not running" : stalled ? `${stalled} stalled` : "Idle";
     return { id: b.id, name: b.name, status: v.status, needs: v.needs, working: v.working, note, tab: tabOf(b.id) };
   });
-  if (JSON.stringify(sum) !== JSON.stringify(shared("herdr-bot.bots") ?? [])) setShared("herdr-bot.bots", sum);
+  if (JSON.stringify(sum) !== JSON.stringify(shared("herdr-claude-bot.bots") ?? [])) setShared("herdr-claude-bot.bots", sum);
 }
 const tabOf = (id) => { const a = terminalOf(id)?.address; return a ? panes().find((p) => p.terminal === a)?.tab ?? null : null; };
 
@@ -98,9 +99,9 @@ export async function tick(owner, cx, force = false) {
   lastTick = Date.now();
   if (window()?.visible === false && !force) return;
   if (!watcher && bots.length) watch(owner, cx);
-  if ((dirty || force || (shared("herdr-bot.stale") ?? 0) > loadedAt || Date.now() - loadedAt > 30000) && !loading) {
+  if ((dirty || force || (shared("herdr-claude-bot.stale") ?? 0) > loadedAt || Date.now() - loadedAt > 30000) && !loading) {
     loading = true; dirty = false;
-    try { await load(); loadedAt = Date.now(); setShared("herdr-bot.rev", Date.now()); } finally { loading = false; }
+    try { await load(); loadedAt = Date.now(); setShared("herdr-claude-bot.rev", Date.now()); } finally { loading = false; }
   }
   if (loadedAt) publish();
 }
@@ -112,11 +113,11 @@ function watch(owner, cx) {
   });
 }
 export const release = (owner) => { if (watcher === owner) watcher = null; };
-export const changed = () => { dirty = true; lastTick = 0; setShared("herdr-bot.stale", Date.now()); };
+export const changed = () => { dirty = true; lastTick = 0; setShared("herdr-claude-bot.stale", Date.now()); };
 
 /** A bot another mod asked to show, once; null when there is none. */
 export function takeOpen() {
-  const want = shared("herdr-bot.open");
+  const want = shared("herdr-claude-bot.open");
   if (!want?.id || want.at <= seenOpen || Date.now() - want.at > 5000) return null;
   seenOpen = want.at;
   return want.id;
@@ -136,27 +137,26 @@ export async function create({ name, purpose, projects }) {
   const taken = new Set(await names(`${root()}/bots`));
   for (let n = 2; taken.has(id); n++) id = `${(slug(shown) || "bot").slice(0, 20)}-${n}`;
   const dir = dirOf(id);
-  if ((await read(`${root()}/you.md`)) === null) await put(`${root()}/you.md`, "# What I want from every bot\n\n");
-  await put(`${dir}/SOUL.md`, starterSoul({ name: shown, purpose, projects, limit: 3 }));
-  await put(`${dir}/MEMORY.md`, "# Memory\n\nOne line per fact. Longer notes go in memory/<topic>.md.\n\n");
+  await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit: 3 }));
   await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n");
-  await put(`${root()}/projects/README.txt`, "One .md file per project: what bots learned about it. Outside the repositories on purpose.\n");
-  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, agent: "claude", session: crypto.randomUUID() }, null, 2) + "\n");
+  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, session: crypto.randomUUID() }, null, 2) + "\n");
   changed();
   return id;
 }
 
-// Claude's settings for a bot alone: its own auto memory off (MEMORY.md is its memory), its files
-// and the hc commands it works with allowed, and what leaves the machine asked first. A file, not
-// an environment variable: sub-agents must keep their own memory.
+// The bot's .claude/settings.json, written at each start (the person's own choices go to
+// settings.local.json, which Claude writes and this leaves alone): its projects readable, its folder
+// and the hc commands it works with allowed, what leaves the machine asked first, and after a
+// compaction a reminder to read its open work again.
 const shells = (rule) => [`Bash(${rule})`, `PowerShell(${rule})`];
-const settingsFor = (projects) => JSON.stringify({
-  autoMemoryEnabled: false,
+const settingsFor = (id, projects) => JSON.stringify({
   permissions: {
-    // Its projects, to check what its sub-agents did.
     additionalDirectories: projects,
-    allow: ["Read(~/.herdr-bot/**)", "Edit(~/.herdr-bot/**)", ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
+    allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
     ask: ["*git*push*", "*gh pr *", "*gh issue *", "*gh release *", "*glab *"].flatMap(shells),
+  },
+  hooks: {
+    SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: "echo Your conversation was just compacted. Read your open work files in work/ again before you go on." }] }],
   },
 }, null, 2) + "\n";
 
@@ -194,11 +194,10 @@ export async function open(id, cx, fresh = false) {
       b.session = crypto.randomUUID();
       if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n"))) throw new Error("bot.json changed meanwhile. Try again.");
     }
-    await put(`${dir}/AGENTS.md`, instructions({ root: root(), id, name: b.name, soul: b.soul, you: b.you, memory: b.memory }));
-    await put(`${dir}/claude.json`, settingsFor(projectsOf(b.soul)));
-    // Snapshot off: a resumed conversation would otherwise keep the instructions it was made with.
-    const argv = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session]),
-      "--append-system-prompt-file", `${dir}/AGENTS.md`, "--settings", `${dir}/claude.json`];
+    await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir));
+    await put(`${dir}/.claude/settings.json`, settingsFor(id, projectsOf(b.claude)));
+    // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
+    const argv = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
     const args = ["run", "--bg", "--keep", "--json", "--no-parent", "--name", termName(id), "--cwd", win() ? dir.replace(/\//g, "\\") : dir,
       "--label", `herdr.space=${SPACE}`, "--label", `herdr.tab=${SPACE}-${id}`, "--", ...argv];
@@ -231,8 +230,8 @@ export function runningFor(id) {
   return [...all.values()].map((k) => k.name || k.address);
 }
 
-/** Takes a bot away: ends its terminal and moves its folder to ~/.herdr-bot/trash (never deleted).
- *  Its sub-agents keep running. Returns where the folder went. */
+/** Takes a bot away: ends its terminal and moves its folder to ~/.herdr-claude-bot/trash (never deleted).
+ *  Its sub-agents keep running, and Claude keeps its auto memory where it was. Returns where the folder went. */
 export async function remove(id) {
   if (!/^[a-z0-9-]+$/.test(id) || !get(id)) throw new Error("No such bot.");
   if (starting.has(id)) throw new Error("It is starting. Try again in a moment.");
@@ -261,36 +260,4 @@ export async function remove(id) {
     changed();
     return to;
   } finally { starting.delete(id); }
-}
-
-// ---- Memory ---------------------------------------------------------------------------------
-
-/** Tidies MEMORY.md: an agent with no tools drafts, core.js checks, the old text is kept first. */
-export async function tidy(id) {
-  const path = `${dirOf(id)}/MEMORY.md`, before = await read(path);
-  if (!before?.trim()) return { same: true };
-  if (before.length > 24000) return { error: "MEMORY.md is too long to tidy. Shorten it by hand first." };
-  const r = await exec("claude", ["-p", "--model", "sonnet", "--strict-mcp-config", "--output-format", "json", "--json-schema", TIDY_SCHEMA, "--tools", "", "--", tidyPrompt(before)], { cwd: dirOf(id), timeout: 180000 });
-  let draft = null;
-  try { const d = JSON.parse(r.stdout); draft = (Array.isArray(d) ? d[d.length - 1] : d).structured_output; } catch {}
-  if (!draft) return { error: "Claude gave no usable draft." };
-  const next = applyTidy(before, draft);
-  if (!next.text) return next;
-  await writeTextFile(`${dirOf(id)}/history/MEMORY-${Date.now()}.md`, before, null);
-  try { await writeTextFile(path, next.text, before); } catch { return { error: "MEMORY.md changed meanwhile. Try again." }; }
-  changed();
-  return next;
-}
-
-/** Puts back MEMORY.md as it was before the last tidy (what is there now is kept too). */
-export async function undoTidy(id) {
-  const b = get(id), last = b?.history[b.history.length - 1];
-  if (!last) return false;
-  const path = `${dirOf(id)}/MEMORY.md`, now = await read(path), old = await read(`${dirOf(id)}/history/${last}`);
-  if (old === null) return false;
-  await writeTextFile(`${dirOf(id)}/history/undone-${Date.now()}.md`, now ?? "", null);
-  try { await writeTextFile(path, old, now); } catch { return false; }
-  await exec(...(win() ? ["cmd", ["/c", "del", `${dirOf(id)}/history/${last}`.replace(/\//g, "\\")]] : ["rm", [`${dirOf(id)}/history/${last}`]]));
-  changed();
-  return true;
 }

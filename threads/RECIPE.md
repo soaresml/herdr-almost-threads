@@ -43,12 +43,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   (`list-filter`, accent while on; on by default, as Herdr works by space: off lists the tabs
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
-- **Bots** (`threads-herdr-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
+- **Bots** (`herdr-claude-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
   then a 46 px row per bot: a 28 px `bot` square (`accent` at 16%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Work tab. Its tab is in a space of its own, "Bots", which isn't
   listed among the spaces. Right-click: Show, Remove… (a dialog names the sub-agents still running,
-  which keep running; the bot ends and its folder moves to `~/.herdr-bot/trash`). Not among search results, nor on other machines.
+  which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,
@@ -373,24 +373,26 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 
 ## Bots
 
-`threads-herdr-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
+`herdr-claude-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
 only draws its list and gives Work a panel tab. A bot is a real Claude Code terminal (`hc run
 --keep`, named `bot-<id>`, resumed by its session id) working in its folder, with sub-agents in the
-projects.
+projects. It leans on what Claude Code does itself instead of doing it again.
 
-- `~/.herdr-bot/`: `you.md` (every bot), `projects/*.md` (notes on projects, outside the
-  repositories), `bots/<id>/`: `SOUL.md`, `MEMORY.md`, `memory/`, `work/*.md`, `history/`, and the
-  mod's own `bot.json`, `AGENTS.md` and `claude.json`.
-- At each start the mod writes `AGENTS.md` (rules, SOUL, you, MEMORY) and hands it to Claude with
-  `--append-system-prompt-file` (`--system-prompt-snapshot off`, so a resumed conversation gets the
-  new text too). `claude.json` turns Claude's auto memory off for the bot alone (its
-  sub-agents keep theirs), lets it read its projects, and asks before push, pull requests and the like
-  (a text match, not a sandbox).
+- `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
+  bot's), `work/*.md`, and the mod's own `bot.json`, `.claude/rules/herdr-claude-bot.md` (how it
+  works) and `.claude/settings.json`, both rewritten at each start. Claude reads them all by itself.
+- Its memory is Claude's auto memory for that folder (`~/.claude/projects/<folder>/memory/`); the
+  person's habits are their own `~/.claude/CLAUDE.md`. A sub-agent works in its project, so it reads
+  that project's `CLAUDE.md` (Claude) or `AGENTS.md` (Codex) and keeps its own memory there.
+- `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
+  lets it read its projects, asks before push, pull requests and the like (a text match, not a
+  sandbox), and after a compaction (a `SessionStart` hook) reminds it to read its open work again.
+  The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
   Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
   names is Untracked. An answer is typed into the bot with `hc send`.
-- Tidy memory runs only when clicked: Claude without tools drafts, `core.js` refuses too much, the
-  person's own rules or anything like a key, and the old file is kept for Undo.
+- Memory shows `CLAUDE.md`, the memory files and the person's `CLAUDE.md` to open; tidying is
+  Claude's own.
 - No schedules and nothing that runs by itself but a sub-agent's note when it ends. Codex is a
   sub-agent only: its Windows sandbox can't run `hc`.
 
