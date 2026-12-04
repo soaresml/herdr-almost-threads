@@ -390,7 +390,7 @@ export default class Bots extends View {
         .child(badge(c.name)).child(div().max_w(180).truncate().child(c.name));
     };
     const left = v_flex().flex_1().min_w(0)
-      // 1, 2: its face and its name are the title; the folder it gets is under the name.
+      // Its face and its name, with the folder it gets under the name.
       .child(h_flex().px(16).pt(18).pb(6).gap(14).items_center()
         .child(div().id("nb-face").relative().cursor_pointer().tooltip("Pick its picture").on_click((_e, cx) => { this.picking = true; cx.notify(); })
           .child(face(this.look, 56)).child(div().absolute().right(-4).bottom(-4).size(18).rounded(9).bg(t.raised).border_1().border_color(t.border).flex().items_center().justify_center().child(icon("pencil", 10, t.foreground))))
@@ -416,7 +416,7 @@ export default class Bots extends View {
             .child(step("lim-", "−", -1)).child(div().w(14).flex().justify_center().child(String(this.limit))).child(step("lim+", "+", 1)))
           .child("sub-agents at once")));
     // 3: the picture picker opens from the face, over the form, which stays where it is.
-    const pop = div().id("nb-pick").absolute().left(16).top(90).w(360).p(12).rounded(12).border_1().border_color(t.input).bg(t.popover).shadow_lg()
+    const pop = div().id("nb-pick").absolute().left(16).top(138).w(360).p(12).rounded(12).border_1().border_color(t.input).bg(t.popover).shadow_lg()
       .on_mouse_down_out((_e, cx) => { this.picking = false; cx.notify(); })
       .child(this.picker(t, this.look, (change, cx) => { this.look = { ...this.look, ...change }; if (change.avatar) this.picking = false; cx.notify(); }, 38));
     return v_flex().id("bot-new").relative().w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden()
@@ -424,14 +424,14 @@ export default class Bots extends View {
         if (e.key === "escape") { if (this.picking) { this.picking = false; cx.notify(); } else close(); }
         else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) make(e, cx);
       })
+      .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium()
+        .child(icon("bot-message-square", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
       .child(h_flex().items_start().child(left).child(this.preview(t, name, purpose)))
       // 7: Make is faint until it has a name; the left says how to make it from the keyboard.
       .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Ctrl+Enter makes it"))
         .child(this.button(t, "cancel", "Cancel", close))
         .child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true).when(!name, (el) => el.opacity(0.4).cursor_default())))
-      // 1: no title bar; Close sits in the corner.
-      .child(div().absolute().top(10).right(10).child(this.small(t, "bx", "x", "Close", close)))
       .when(Boolean(this.picking), (el) => el.child(pop));
   }
 
@@ -442,7 +442,7 @@ export default class Bots extends View {
     const [title, ...rest] = head.split("\n");
     const parts = [["name", title], ["purpose", rest.join("\n").trim()], ...sections.map((s) => [/^## Projects/.test(s) ? "projects" : "limit", s.trim()])];
     return v_flex().w(320).flex_none().self_stretch().border_l(1).border_color(t.border).bg(t.surface)
-      .child(h_flex().h(36).flex_none().pl(14).pr(44).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5).text_color(t.muted)
+      .child(h_flex().h(36).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5).text_color(t.muted)
         .child(icon("file-text", 14, t.muted)).child("CLAUDE.md").child(div().flex_1()).child(div().text_size(11.5).text_color(t.dim).child("what the bot reads first")))
       .child(v_flex().px(14).py(12).gap(10).text_size(12)
         .children(parts.map(([key, body]) => v_flex().px(12).mx(-14).py(2).border_l(2).font_family(mono()).border_color(this.lit === key ? t.accent : "#00000000").when(this.lit === key, (el) => el.bg(t.accent + "1f"))

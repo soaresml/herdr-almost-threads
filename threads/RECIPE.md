@@ -49,7 +49,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
   listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents still running,
   which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
-- **New bot** dialog (780 px, `popover`, 12 px corners, no title bar: Close sits in the top corner).
+- **New bot** dialog (780 px, `popover`, 12 px corners, a 48 px title bar like the other dialogs).
   On the left, at the top, its 56 px face (a picture picked at random) and its name as the title (a
   19 px field with a line under it, `accent` while typing), with the bot's folder in mono under it.
   A click on the face opens the picker over the form (it doesn't push it down): 16 pictures as 38 px
