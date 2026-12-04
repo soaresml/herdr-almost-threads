@@ -438,22 +438,21 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   closing a dialog ends what it started.
 - Tasks are its work items, under 12 px `dim` labels like Memory's. Needs you: the only cards (red
   edge): title, who asks, the question, its answers as buttons (the first, the bot's pick, solid),
-  Reply…. In progress: rows like memory lines (12/11 px padding, radius 10; title 13 px medium;
-  "project · Work 3 · what is going on" in `dim`; at the right the state as a pill: 20 px high,
-  radius 10, a 6 px dot and the word in 11.5 px medium in its colour on that colour at 14%; Stalled
-  adds Ask the bot to look), then the bot's own sub-agents no item names ("Running, but in no work
-  item", the pill, and the 24 px the "…" takes elsewhere so the pills line up; a click shows it).
-  Finished N folds the done and canceled. A click opens a row in place as a `raised` card, no
-  divider, its parts 10 px apart under section names (10.5 px semibold capitals, `dim`): Result (or
-  Waiting for): three lines, the third fading out (steps of the card's colour), and Show more
-  (12 px medium `accent`) for the rest (Show less; past 80 lines "… the rest is in its file");
-  then Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state,
+  Reply…. In progress: rows like memory lines (12/11 px padding, radius 10; left of the title a
+  16 px column with the state: the 12 px spinner while working, else an 8 px dot in the state's
+  colour (`blocked` for needs you, stalled and no result; `done`; `dim` canceled), a ring of `muted`
+  while waiting; title 13 px medium; under it the state's word in its colour, then " · project ·
+  Work 3 · what is going on" in `dim`; Stalled adds Ask the bot to look), then the bot's own
+  sub-agents no item names (the same: their state's mark and word, then "Running, but in no work
+  item"; a click shows it). Nothing else sits at the right but the "…". Finished N folds the done
+  and canceled. A click opens a row in place as a `raised` card, no divider, its parts 10 px apart
+  under section names (10.5 px semibold capitals, `dim`): Result (or Waiting for): its text, up to
+  12 lines (then "… the rest is in its file"); then Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state,
   "name · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
   through shared "threads.peek.soon", else Herdr's; ended: a note).
   Work items and memories share a "…" at the title's right: a 24 px circle in `muted` (`hover`
   behind and `foreground` under the pointer, `selected` while pressed), shown on an open card,
-  under the pointer and while its menu is open; otherwise transparent but keeping its room, so
-  nothing moves. It (or a right-click anywhere on the row) opens a menu right under it,
+  under the pointer and while its menu is open; otherwise it is not there and takes no room. It (or a right-click anywhere on the row) opens a menu right under it,
   right-aligned (a `Popup` anchored `top_right`): 190 px, `raised`, a `border` edge, radius 9,
   4 px inside, large shadow; 28 px rows of a 13 px icon and 12.5 px text, `accent` behind under the
   pointer. A press anywhere else closes it and does nothing more; neither opens or closes the row.
