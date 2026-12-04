@@ -408,9 +408,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - Claude only: a Codex sub-agent can be started and checked, but its report is never written into
   any memory, and the Memory tab shows only Claude's memory. Codex keeps its own.
 - `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
-  lets it read its projects and their memory, asks before push, pull requests and the like (a text
-  match, not a sandbox). Hooks: `SessionStart` (startup, resume, compact) reminds it to read its open
-  work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
+  lets it read its projects and their memory and run the hc and read-only git commands it works
+  with; what it asks before is Claude Code's own call (no ask list or rule from the mod). Hooks:
+  `SessionStart` (startup, resume, compact) reminds it to read its open work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
   Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
