@@ -15,7 +15,7 @@ const BASE = [
   { id: "changes", label: "Changes", icon: "git-compare" },
 ];
 // herdr-claude-bot's panel: shown only while the tab in view is one of its bots.
-const BOT = { id: "bot-work", label: "Bot", icon: "bot-message-square" };
+const BOT = { id: "bot-work", label: "Bots", icon: "bot-message-square" };
 function botShown() {
   const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id;
   return (tab && (shared("herdr-claude-bot.bots") ?? []).find((b) => b.tab === tab)) || null;
@@ -116,9 +116,9 @@ export default class PanelTabs extends View {
     return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
       .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()
         // Only the shown tab keeps its label; the others are icons (Agents keeps its count).
-        // The bot in view: its icon in accent, and its name while its tab is the one shown.
-        .when(Boolean(bot), (el) => el.child(this.tab(t, BOT.id, active === BOT.id ? bot.name : "", icon(BOT.icon, 13, t.accent), active === BOT.id,
-          () => run("layout.select", { stack: "panel-body", child: BOT.id })).tooltip(bot.name)).child(div().w(1).h(16).mx(4).flex_none().bg(t.border)))
+        // The bot in view: its icon in accent, and "Bots" while its tab is the one shown.
+        .when(Boolean(bot), (el) => el.child(this.tab(t, BOT.id, active === BOT.id ? BOT.label : "", icon(BOT.icon, 13, t.accent), active === BOT.id,
+          () => run("layout.select", { stack: "panel-body", child: BOT.id })).tooltip(BOT.label)).child(div().w(1).h(16).mx(4).flex_none().bg(t.border)))
         .children(BASE.map((b) => this.tab(t, b.id, active !== b.id ? (b.id === "agents" && subs.length ? String(subs.length) : "") : b.id === "agents" && subs.length ? `${b.label} ${subs.length}` : b.label,
           icon(b.icon, 13), active === b.id, () => run("layout.select", { stack: "panel-body", child: b.id }))
           .tooltip(b.label)))

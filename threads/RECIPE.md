@@ -156,7 +156,7 @@ Right of that:
   says whose). Needing you first, then working; up to 5, then "n more in the Agents tab". A click
   peeks at it over the tab (`terminal.peek`), so a glance needs no side panel.
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Bot, only while a bot's
-  tab is shown: first, `bot-message-square` in `accent` and, while shown, the bot's name; then a divider; Agents n, Mentions,
+  tab is shown: first, `bot-message-square` in `accent` and, while shown, "Bots"; then a divider; Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
   - **Agents**: the tab's agents as a tree (sub-agents can start their own, so it may run
