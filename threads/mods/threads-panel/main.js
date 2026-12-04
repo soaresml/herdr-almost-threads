@@ -1,10 +1,10 @@
-// The side panel's tab strip: Agents, Mentions, Files, Changes, Work (bots), then one tab per sub-agent you opened to
+// The side panel's tab strip: Bot (only while a bot's tab is shown), Agents, Mentions, Files, Changes, then one tab per sub-agent you opened to
 // watch. A watched sub-agent's live terminal fills the panel (a layout terminal block, swapped in
 // with layout.set): you can read it and type into it while the thread keeps the main view.
 // Shared state: "threads.watch" = [address...] (open tabs), the stack's active child says which shows.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc } from "herdr";
+import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc, spaces } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
 import { openAsPane } from "./actions.js";
 
@@ -13,8 +13,14 @@ const BASE = [
   { id: "mentions", label: "Mentions", icon: "at-sign" },
   { id: "files", label: "Files", icon: "files" },
   { id: "changes", label: "Changes", icon: "git-compare" },
-  { id: "bot-work", label: "Work", icon: "rows" },
 ];
+// herdr-claude-bot's panel: shown only while the tab in view is one of its bots.
+const BOT = { id: "bot-work", label: "Bot", icon: "bot-message-square" };
+function botShown() {
+  const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id;
+  return Boolean(tab) && (shared("herdr-claude-bot.bots") ?? []).some((b) => b.tab === tab);
+}
+const tabsNow = () => (botShown() ? [BOT, ...BASE] : BASE);
 
 export default class PanelTabs extends View {
   init(_props, cx) {
@@ -27,7 +33,7 @@ export default class PanelTabs extends View {
         const c = await nextCommand();
         const body = find(layout(), "panel-body");
         if (c === "next" || c === "prev") {
-          const order = [...BASE.map((b) => b.id), ...((shared("threads.watch") ?? []).length ? ["watch"] : [])];
+          const order = [...tabsNow().map((b) => b.id), ...((shared("threads.watch") ?? []).length ? ["watch"] : [])];
           const at = order.indexOf(body?.active);
           const to = order[(at + (c === "next" ? 1 : order.length - 1)) % order.length];
           if (to === "watch") watch(shared("threads.watching") ?? shared("threads.watch")[0]);
@@ -103,9 +109,15 @@ export default class PanelTabs extends View {
     const open = (shared("threads.watch") ?? []).filter((a) => term.has(a));
     const watching = shared("threads.watching");
     const subs = th?.subs.filter((k) => k.agent) ?? [];
+    const bot = botShown();
+    // The bot's tab went away (another tab is in view): its panel goes with it.
+    if (active === "bot-work" && !bot) { if (!this.leftBot) { this.leftBot = true; run("layout.select", { stack: "panel-body", child: "agents" }); } }
+    else this.leftBot = false;
     return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
       .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()
         // Only the shown tab keeps its label; the others are icons (Agents keeps its count).
+        .when(bot, (el) => el.child(this.tab(t, BOT.id, active === BOT.id ? BOT.label : "", icon(BOT.icon, 13, t.accent), active === BOT.id,
+          () => run("layout.select", { stack: "panel-body", child: BOT.id })).tooltip("Bot")).child(div().w(1).h(16).mx(4).flex_none().bg(t.border)))
         .children(BASE.map((b) => this.tab(t, b.id, active !== b.id ? (b.id === "agents" && subs.length ? String(subs.length) : "") : b.id === "agents" && subs.length ? `${b.label} ${subs.length}` : b.label,
           icon(b.icon, 13), active === b.id, () => run("layout.select", { stack: "panel-body", child: b.id }))
           .tooltip(b.label)))

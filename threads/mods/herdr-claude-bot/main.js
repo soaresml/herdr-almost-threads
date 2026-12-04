@@ -210,7 +210,8 @@ export default class Bots extends View {
     const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length;
     return h_flex().id(`ms-${s.key}`).flex_none().h(36).px(8).gap(9).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
-      .child(icon(s.bot ? "bot" : "folder", 14, t.muted)).child(div().min_w(0).truncate().font_medium().child(s.label))
+      .child(s.bot ? div().size(22).flex_none().rounded(6).bg(t.accent + "28").flex().items_center().justify_center().child(icon("bot-message-square", 13, t.accent)) : badge(s.label))
+      .child(div().min_w(0).truncate().font_medium().child(s.label))
       .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh))).child(div().flex_1())
       .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} · ${ago(s.items[0].at, now) || "—"}` : "none yet"))
       .when(Boolean(extra), (el) => el.child(extra));
@@ -268,7 +269,7 @@ export default class Bots extends View {
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
     if (!checking()) this.syncMemory(v, cx);
-    if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
+    if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot-message-square", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
     const seg = (id, label) => div().id(`seg-${id}`).h(26).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
     const off = v.status === "off", color = v.status === "blocked" ? t.blocked : v.status === "working" ? t.working : t.dim;
@@ -276,7 +277,7 @@ export default class Bots extends View {
     return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
       .child(h_flex().flex_none().h(44).px(12).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().size(7).flex_none().rounded(4).bg(color)).child(div().min_w(0).truncate().text_size(13).font_semibold().child(v.name))
-        .child(div().flex_1()).child(seg("work", v.needs ? `Work ${v.needs}` : "Work")).child(seg("memory", "Memory"))
+        .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks")).child(seg("memory", "Memory"))
         .when(off, (el) => el.child(this.button(t, "start", B.isStarting(v.id) ? "Starting…" : "Start", go(false), true)))
         .when(!off, (el) => el.child(this.small(t, "fresh", this.asking ? "check" : "refresh", this.asking ? "Click again: end this conversation and start a new one" : "New conversation (memory stays)", (e, cx) => {
           if (this.asking) { this.asking = false; go(true)(e, cx); return; }
@@ -294,7 +295,7 @@ export default class Bots extends View {
         return h_flex().id(`l-${b.id}`).flex_none().h(34).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).when(here === b.id, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => cx.spawn(async (cx) => B.open(b.id, cx)))
           .on_mouse_down("right", () => botMenu(b.id))
-          .child(icon("bot", 14, v.needs ? t.blocked : v.working ? t.working : t.muted)).child(div().flex_1().min_w(0).truncate().child(b.name))
+          .child(icon("bot-message-square", 14, v.needs ? t.blocked : v.working ? t.working : t.muted)).child(div().flex_1().min_w(0).truncate().child(b.name))
           .when(v.needs > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Needs you")));
       }));
   }
@@ -325,7 +326,7 @@ export default class Bots extends View {
     const left = v_flex().flex_1().min_w(0)
       .child(h_flex().px(16).pt(16).pb(4).gap(12).items_center()
         .child(div().size(40).flex_none().rounded(11).bg(t.accent + "28").text_color(t.accent).flex().items_center().justify_center().text_size(15).font_bold()
-          .child(name ? [...name][0].toUpperCase() : icon("bot", 18, t.accent)))
+          .child(name ? [...name][0].toUpperCase() : icon("bot-message-square", 18, t.accent)))
         .child(v_flex().min_w(0).child(div().truncate().text_size(15).font_semibold().child(name || "New bot"))
           .child(div().truncate().text_size(12).text_color(t.dim).child(purpose.split("\n")[0] || "Plans work, hands it to sub-agents and checks it."))))
       .child(v_flex().px(16).py(12).gap(8)
@@ -342,7 +343,7 @@ export default class Bots extends View {
           .child(step("lim-", "−", -1)).child(div().w(14).flex().justify_center().child(String(this.limit))).child(step("lim+", "+", 1)))));
     return v_flex().id("bot-new").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden()
       .on_key_down((e, cx) => { if (e.key === "escape") close(); else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) make(e, cx); })
-      .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium().child(icon("bot", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
+      .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium().child(icon("bot-message-square", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
       .child(h_flex().items_start().child(left).child(this.preview(t, name, purpose)))
       .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(this.error ? 12 : 11.5).text_color(this.error ? t.blocked : t.dim).when(!this.error, (el) => el.font_family(mono()))
