@@ -3,7 +3,7 @@
 // layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
 // "herdr-claude-bot.rev" redraws the copies. A copy may not see another's module state: each reads
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
-import { home, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
+import { home, appHome, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
 import { shortId, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
 
@@ -188,6 +188,38 @@ async function hasSession(session) {
   return false;
 }
 
+/** Calls herdr-core's API (`hc connect`). A mod can't write to a program's input, so the request
+ *  goes through a file. Rejects with the core's message when it fails. */
+async function api(method, params) {
+  const dir = `${appHome().replace(/\\/g, "/")}/data/herdr-claude-bot`, file = `api-${shortId()}.json`;
+  await fs.mkdir(dir, { recursive: true }).catch(() => {});
+  await writeTextFile(`${dir}/${file}`, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", null);
+  try {
+    const r = await exec(...(win() ? ["cmd", ["/d", "/c", `hc connect < ${file}`]] : ["sh", ["-c", `hc connect < ${file}`]]), { cwd: dir });
+    const reply = r.stdout.split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((x) => x?.id === 1);
+    if (!reply) throw new Error((r.stderr || r.stdout).trim().split("\n")[0] || "herdr-core didn't answer.");
+    if (reply.error) throw new Error(reply.error.data?.message ?? reply.error.message);
+    return reply.result;
+  } finally { await fs.rm(`${dir}/${file}`).catch(() => {}); }
+}
+
+/** The size a bot's tab will give its terminal: that of a terminal alone in its tab, one in the
+ *  Bots space first. Null when there is none to go by. */
+async function tabSize() {
+  const tabs = new Map();
+  for (const p of panes()) tabs.set(p.tab, [...(tabs.get(p.tab) ?? []), p]);
+  const alone = [...tabs.values()].filter((ps) => ps.length === 1 && ps[0].terminal).map((ps) => ps[0]);
+  const bots = new Set(spaces().filter((s) => s.name === "Bots").flatMap((s) => s.tabs.map((t) => t.id)));
+  alone.sort((a, b) => Number(bots.has(b.tab)) - Number(bots.has(a.tab)));
+  if (!alone.length) return null;
+  const list = (await api("terminal.list", {}).catch(() => null))?.terminals ?? [];
+  for (const p of alone) {
+    const k = list.find((x) => x.address === p.terminal);
+    if (k?.cols > 0 && k?.rows > 0) return { cols: k.cols, rows: k.rows };
+  }
+  return null;
+}
+
 function reveal(address, tries, cx) {
   const p = panes().find((x) => x.terminal === address);
   if (!p) { if (tries > 0) cx.timer.after(150, (cx) => reveal(address, tries - 1, cx)); return; }
@@ -219,22 +251,18 @@ export async function open(id, cx, fresh = false) {
     await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(home(), p)}/MEMORY.md` }))));
     await put(`${dir}/.claude/settings.json`, settingsFor(id, projects));
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
-    const claude = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])].join(" ");
+    const argv = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
-    // A terminal started in the background is 200 columns wide until it gets a pane. Claude drawn at
-    // that width comes out broken once the pane is narrower, so: start its shell, show it, and only
-    // once its pane has its size type the command that starts Claude.
-    const args = ["run", "--bg", "--keep", "--json", "--no-parent", "--name", termName(id), "--cwd", win() ? dir.replace(/\//g, "\\") : dir,
-      "--label", `herdr.space=${SPACE}`, "--label", `herdr.tab=${SPACE}-${id}`];
-    const r = await hc(args);
-    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0]);
-    const address = JSON.parse(r.stdout).address ?? JSON.parse(r.stdout).terminal?.address ?? JSON.parse(r.stdout).terminal;
+    // Started like `hc run --bg --keep`, but at its tab's size: without one, a terminal is 200 columns
+    // wide until its pane appears, and Claude's first screen, drawn at that width, comes out broken.
+    const size = await tabSize();
+    const r = await api("terminal.run", {
+      argv, name: termName(id), cwd: win() ? dir.replace(/\//g, "\\") : dir, keep: true, no_parent: true,
+      labels: { "herdr.space": SPACE, "herdr.tab": `${SPACE}-${id}` }, ...(size ? { size } : {}),
+    });
+    const address = r.address;
     changed();
     reveal(address, 40, cx);
-    for (let i = 0; i < 40 && !panes().some((x) => x.terminal === address); i++) await cx.sleep(150);
-    await cx.sleep(400);
-    const sent = await hc(["send", address, claude]);
-    if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim().split("\n")[0]);
   } catch (e) {
     notify({ title: "Couldn't start the bot", body: String(e?.message ?? e), level: "error" });
   } finally { starting.delete(id); }
