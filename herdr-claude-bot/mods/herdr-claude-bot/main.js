@@ -35,6 +35,11 @@ const face = (look, size) => div().size(size).flex_none().rounded(Math.round(siz
 const removedDialog = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } });
 const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } });
 const mono = () => settings().font_family ?? "JetBrains Mono";
+/** Every Bots menu (the bot's "…" and right-click menus, a card's "…"): a `popover` box of 30 px
+ *  rows, a 14 px icon in `muted` (or the row's colour) and its label, `hover` behind under the pointer. */
+const menuBox = (t, id) => v_flex().id(id).w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground);
+const menuRow = (t, id, name, label, act, color) => h_flex().id(id).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
+  .text_color(color ?? t.foreground).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(icon(name, 14, color ?? t.muted)).child(label);
 
 // A project's badge as the threads sidebar draws it (same two letters, same color), without importing it.
 const MARK = { ansi6: "#4fc6c0", ansi3: "#f0a35a", ansi4: "#6ea0f5", ansi5: "#b391f2", ansi2: "#5fd08a", ansi1: "#ef7aa6" };
@@ -80,19 +85,24 @@ function mention(file) {
 }
 
 /** Puts `text` in the bot's input (a memory's "@file ", a work item's "[Work 2] "), for the person
- *  to say the rest. A bot that isn't running starts first, and gets it once Claude is ready. */
+ *  to say the rest. Claude takes typing while it works (it queues it), so a running bot gets it at
+ *  once; it waits only while the bot asks for approval (it would land in the question) or until a
+ *  bot that isn't running has started, and says so. */
 function askBot(id, text, cx) {
-  const ready = (k) => k?.agentRuns && k.status && k.status !== "working" && k.status !== "blocked";
+  const ready = (k) => k?.agentRuns && k.status && k.status !== "blocked" && k.status !== "error";
   const term = B.terminalOf(id);
   if (ready(term)) { paste(text, term.address, cx); return; }
+  const asking = term?.agentRuns && (term.status === "blocked" || term.status === "error");
   if (!term?.agentRuns) cx.spawn(async (cx) => { await B.open(id, cx); });
+  notify(asking ? { title: "The bot is asking for approval", body: "Answer it first; this goes in its input after.", level: "info", timeout: 4000 }
+    : { title: "Starting the bot", body: "This goes in its input once Claude is ready.", level: "info", timeout: 4000 });
   const wait = (n, cx) => {
     const k = B.terminalOf(id);
     if (ready(k)) paste(text, k.address, cx);
     else if (n > 0) cx.timer.after(250, (cx) => wait(n - 1, cx));
     else notify({ title: "The bot isn't ready", body: "Try again once it has started.", level: "warning" });
   };
-  cx.timer.after(400, (cx) => wait(120, cx));
+  cx.timer.after(400, (cx) => wait(asking ? 1200 : 120, cx));
 }
 
 /** A sub-agent named in a work item: its live terminal first, else the ended one, else null. */
@@ -292,12 +302,10 @@ export default class Bots extends View {
 
   /** The menu itself: [id, icon, label, act(cx)] rows; a press anywhere else closes it. */
   cardMenu(t, key, items) {
-    return v_flex().id(`${key}-menu`).mt(2).w(190).p(4).rounded(9).border_1().border_color(t.border).bg(t.raised).shadow_lg().text_size(12.5).text_color(t.foreground)
+    // Herdr's frame around a popup overlay, drawn here: the width of the bot's own "…" menu.
+    return div().mt(2).w(230).rounded(10).border_1().border_color(t.border).bg(t.popover).shadow_lg()
       .on_mouse_down_out((_e, cx) => { if (this.menuOf !== key || Date.now() - (this.menuAt ?? 0) < 80) return; this.menuOf = null; this.shutAt = Date.now(); cx.notify(); })
-      .children(items.map(([id, name, label, act]) => h_flex().id(`${key}-${id}`).h(28).px(8).gap(8).items_center().rounded(5).cursor_pointer()
-        .hover((s) => s.bg(t.accent).text_color(t.accent_foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.menuOf = null; act(cx); cx.notify(); })
-        .child(icon(name, 13)).child(label)));
+      .child(menuBox(t, `${key}-menu`).children(items.map(([id, name, label, act]) => menuRow(t, `${key}-${id}`, name, label, (cx) => { this.menuOf = null; act(cx); cx.notify(); }))));
   }
 
   /** One work item as a row, like a memory: a click opens it in place as a card (its result or what
@@ -684,9 +692,8 @@ export default class Bots extends View {
 
   moreMenu(t) {
     const id = props().id, close = () => closeOverlay(props().overlay);
-    const row = (key, name, label, act, color) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-      .text_color(color ?? t.foreground).on_click(() => { act(); close(); }).child(icon(name, 14, color ?? t.muted)).child(label);
-    return v_flex().id("bot-more").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground).track_focus(this.handle)
+    const row = (key, name, label, act, color) => menuRow(t, key, name, label, () => { act(); close(); }, color);
+    return menuBox(t, "bot-more").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`)))
       .child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id))))
@@ -696,9 +703,8 @@ export default class Bots extends View {
 
   menu(t) {
     const id = props().id, close = () => closeOverlay(props().overlay);
-    const row = (key, name, label, color, act) => h_flex().id(key).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().text_color(color ?? t.foreground).hover((s) => s.bg(t.hover))
-      .on_click(() => { act(); close(); }).child(icon(name, 14, color ?? t.muted)).child(label);
-    return v_flex().id("bot-menu").w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).track_focus(this.handle)
+    const row = (key, name, label, color, act) => menuRow(t, key, name, label, () => { act(); close(); }, color);
+    return menuBox(t, "bot-menu").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
       .child(row("bm-edit", "pencil", "Edit…", null, () => editOf(id)))

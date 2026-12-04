@@ -453,9 +453,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   Work items and memories share a "…" at the title's right: a 24 px circle in `muted` (`hover`
   behind and `foreground` under the pointer, `selected` while pressed), shown on an open card,
   under the pointer and while its menu is open; otherwise it is not there and takes no room. It (or a right-click anywhere on the row) opens a menu right under it,
-  right-aligned (a `Popup` anchored `top_right`): 190 px, `raised`, a `border` edge, radius 9,
-  4 px inside, large shadow; 28 px rows of a 13 px icon and 12.5 px text, `accent` behind under the
-  pointer. A press anywhere else closes it and does nothing more; neither opens or closes the row.
+  right-aligned (a `Popup` anchored `top_right`), drawn like the bot's own "…" menu, by the same
+  code (`menuBox`, `menuRow`), with Herdr's popup frame copied around it: 230 px, `popover`, a
+  `border` edge, radius 10, large shadow, 5 px inside; 30 px rows of a 14 px `muted` icon and 13 px
+  `foreground` text, `hover` behind under the pointer. A press anywhere else closes it and does nothing more; neither opens or closes the row.
   Work items: Ask the bot about this (puts `[Work 3] ` in the bot's input), Open work file.
   Memories: Ask the bot about this (`@<file> `), Open the file. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
@@ -466,8 +467,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   place as a card like a work item's (one at a time): its text without the file's header, `**` and
   `[[ ]]` dropped, up to 12 lines (then "… the rest is in the file"), its type after where it is from,
   and under it the file's name in 11 px mono `dim`; a second click closes it. Ask the bot puts `@<file> ` in the bot's input without Enter (clipboard and
-  `terminal.paste`, the clipboard put back), starting the bot first when it isn't running; you say
-  what to do with it. The bot keeps what is only about one project in that project's memory (its
+  `terminal.paste`, the clipboard put back), at once while Claude runs (working too: it queues
+  typing); it waits, with a notice, only while the bot asks for approval or until a bot that isn't
+  running has started. You say what to do with it. The bot keeps what is only about one project in that project's memory (its
   settings let it write its projects' memory folders), its own way of working in its own.
 - The Memory tab reads nothing while closed. When it opens, it lists each folder and reads only the
   files it hasn't seen; each file's description and `modified` time stay in
