@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, ago, newest, starterClaude, lookOf, AVATARS, TILES } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -70,5 +70,10 @@ ok("a bot's look", () => {
   const a = lookOf(null, "dev-agent"), b = lookOf({ avatar: "99", color: "red" }, "dev-agent");
   assert.deepEqual(a, b);
   assert.ok(AVATARS.includes(a.avatar) && TILES.includes(a.color));
+});
+ok("folder codes", () => {
+  for (let k = 0; k < 200; k++) assert.match(shortId(), /^[a-hjkmnp-z2-9]{6}$/);
+  let x = 0; const seq = () => (x = (x + 0.37) % 1);
+  assert.equal(shortId(seq).length, 6);
 });
 console.log(`\n${n} passed`);

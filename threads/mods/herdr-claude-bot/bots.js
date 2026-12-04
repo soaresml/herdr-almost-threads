@@ -5,7 +5,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { slug, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
+import { shortId, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
 
 export const SPACE = "herdr-claude-bots";
 export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
@@ -130,11 +130,12 @@ export function shownBot() {
 
 // ---- Making and starting ------------------------------------------------------------------
 
-export async function create({ name, purpose, projects, limit = 3, avatar, color }) {
+/** Makes a bot. Its folder is `want` (the code the dialog showed) unless that is taken, else a new code. */
+export async function create({ name, purpose, projects, limit = 3, avatar, color, want }) {
   const shown = name.trim();
-  let id = slug(shown) || "bot";
   const taken = new Set(await names(`${root()}/bots`));
-  for (let n = 2; taken.has(id); n++) id = `${(slug(shown) || "bot").slice(0, 20)}-${n}`;
+  let id = /^[a-z0-9]{6}$/.test(want ?? "") ? want : shortId();
+  while (taken.has(id)) id = shortId();
   const dir = dirOf(id);
   await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }));
   await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n");

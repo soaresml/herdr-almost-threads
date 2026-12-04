@@ -2,7 +2,7 @@
 // watch. A watched sub-agent's live terminal fills the panel (a layout terminal block, swapped in
 // with layout.set): you can read it and type into it while the thread keeps the main view.
 // Shared state: "threads.watch" = [address...] (open tabs), the stack's active child says which shows.
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc, spaces } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
@@ -21,11 +21,6 @@ function botShown() {
   return (tab && (shared("herdr-claude-bot.bots") ?? []).find((b) => b.tab === tab)) || null;
 }
 const tabsNow = () => (botShown() ? [BOT, ...BASE] : BASE);
-// A bot's face as herdr-claude-bot draws it: its picture on a tile of its colour (an older engine sends neither).
-const botFace = (b, size, t) => b.avatar
-  ? div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg((b.color ?? t.accent) + "33").flex().items_center().justify_center()
-    .child(image(`mods/herdr-claude-bot/avatars/${b.avatar}.png`).size(Math.round(size * 0.9)))
-  : div().size(size).flex_none().flex().items_center().justify_center().rounded(Math.round(size * 0.3)).bg(t.accent + "28").child(icon("bot-message-square", Math.round(size * 0.55), t.accent));
 
 export default class PanelTabs extends View {
   init(_props, cx) {
@@ -121,8 +116,8 @@ export default class PanelTabs extends View {
     return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
       .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()
         // Only the shown tab keeps its label; the others are icons (Agents keeps its count).
-        // The bot in view: its face, and its name while its tab is the one shown.
-        .when(Boolean(bot), (el) => el.child(this.tab(t, BOT.id, active === BOT.id ? bot.name : "", botFace(bot, 18, t), active === BOT.id,
+        // The bot in view: its icon in accent, and its name while its tab is the one shown.
+        .when(Boolean(bot), (el) => el.child(this.tab(t, BOT.id, active === BOT.id ? bot.name : "", icon(BOT.icon, 13, t.accent), active === BOT.id,
           () => run("layout.select", { stack: "panel-body", child: BOT.id })).tooltip(bot.name)).child(div().w(1).h(16).mx(4).flex_none().bg(t.border)))
         .children(BASE.map((b) => this.tab(t, b.id, active !== b.id ? (b.id === "agents" && subs.length ? String(subs.length) : "") : b.id === "agents" && subs.length ? `${b.label} ${subs.length}` : b.label,
           icon(b.icon, 13), active === b.id, () => run("layout.select", { stack: "panel-body", child: b.id }))

@@ -47,7 +47,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
-  listed among the spaces. Right-click: Show, Rename…, Change picture…, Remove… (a dialog names the sub-agents still running,
+  listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents still running,
   which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
 - **New bot** dialog (780 px, `popover`, 12 px corners): on the left its 44 px face (a picture picked at random;
   a click opens the picker under it: 16 pictures as 56 px tiles, then 7 tile colours) with
@@ -156,7 +156,7 @@ Right of that:
   says whose). Needing you first, then working; up to 5, then "n more in the Agents tab". A click
   peeks at it over the tab (`terminal.peek`), so a glance needs no side panel.
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Bot, only while a bot's
-  tab is shown: first, its 18 px face and, while shown, its name; then a divider; Agents n, Mentions,
+  tab is shown: first, `bot-message-square` in `accent` and, while shown, the bot's name; then a divider; Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
   - **Agents**: the tab's agents as a tree (sub-agents can start their own, so it may run
@@ -405,9 +405,15 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   names is Untracked. An answer is typed into the bot with `hc send`.
 - A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
   replace the files and keep everyone's pick) and `color`. Without them, or with a number the set no
-  longer has, it gets one picked from its id, the same every time. The Bot tab's header shows its face
-  (a click: Change picture) with a status dot, and its name (a click turns it into a field: Enter or
-  leaving saves, Escape cancels). Renaming changes the name and its tab's name, never its folder.
+  longer has, it gets one picked from its id, the same every time.
+- Its folder is a 6-character code made when the New bot dialog opens (letters and digits without
+  i, l, o, 0, 1), never its name: Claude keeps a bot's memory and conversations by its folder's path,
+  so the folder never changes. The name is only in `bot.json`.
+- **Edit** (600 px; the menu's Edit…, or a click on the face and name in the Bot tab's header): on the
+  left a 200 px preview on `surface` (its 96 px face, its name, and its row as the sidebar shows it);
+  on the right Name, then the picker (44 px tiles, then the tile colours). Nothing changes until Save;
+  Escape or Cancel leaves it as it was. The footer shows its folder (a click opens it). Renaming also
+  renames its tab.
 - Tasks are its work items. Memory: "Just learned" (the newest 3 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face, with `CLAUDE.md`) and one row per project (the
   sidebar's badge), newest first: how many, when,

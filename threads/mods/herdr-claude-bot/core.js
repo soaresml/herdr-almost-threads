@@ -2,6 +2,11 @@
 // A bot is a Claude Code session in its own folder: CLAUDE.md says who it is, .claude/rules/ holds
 // how it works (written by this mod), and Claude's own auto memory is its memory.
 
+/** A new bot's folder name: 6 random letters and digits. It never changes, since Claude keeps the
+ *  bot's memory and conversations by its folder's path; the name the person sees is in bot.json. */
+const CODE = "abcdefghjkmnpqrstuvwxyz23456789"; // no i, l, o, 0, 1: easy to read back
+export const shortId = (rand = Math.random) => Array.from({ length: 6 }, () => CODE[Math.floor(rand() * CODE.length)]).join("");
+
 /** A folder and terminal name from what a person typed: a-z 0-9 -, at most 24. */
 export const slug = (s) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "");
 export const base = (p) => (p ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
