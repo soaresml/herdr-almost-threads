@@ -30,7 +30,9 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in its Bot tab what
   needs you. Its Memory tab shows what Claude just learned about the bot and each project: click one to read it,
   or hand it to the bot to change, remove or move. Each bot
-  has a folder in `~/.herdr-claude-bot` on your computer (`herdr-claude-bot`, for any layout).
+  has a folder in `~/.herdr-claude-bot` on your computer (`herdr-claude-bot`, for any layout). A removed
+  bot waits under Recently removed, below the bots, to be brought back or deleted for good (to the
+  Recycle Bin).
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state and the panel toggles.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and

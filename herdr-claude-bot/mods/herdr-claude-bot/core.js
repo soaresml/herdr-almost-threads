@@ -41,6 +41,36 @@ export function memoryHead(text) {
   return { title: field("description") || field("name"), at: Number.isFinite(at) ? at : 0 };
 }
 
+// ---- Removed bots (trash/<code>-<time>) ------------------------------------------------------
+
+const slashes = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A removed bot's folder name in trash/: its code and when it was removed; null when it isn't one. */
+export function removedOf(name) {
+  const m = /^([a-z0-9]{6})-(\d{10,16})$/.exec(name ?? "");
+  return m ? { id: m[1], at: Number(m[2]) } : null;
+}
+
+/** What deleting a removed bot may delete, or null when anything about it looks wrong: its folder
+ *  in trash/, and Claude's folder for it (its memory and conversations), unless `others` (the codes
+ *  of the bots kept and of the other removed ones) has its code: that folder is theirs too. */
+export function purgeTargets(home, root, name, others = []) {
+  const r = removedOf(name), h = slashes(home), rt = slashes(root);
+  if (!r || !h || !rt.startsWith(h + "/")) return null;
+  const claude = memoryDir(h, `${rt}/bots/${r.id}`).replace(/\/memory$/, "");
+  return { folder: `${rt}/trash/${name}`, claude: others.includes(r.id) ? null : claude };
+}
+
+/** The last check before anything is deleted: a removed bot's folder in trash/, or Claude's folder
+ *  for a bot, and nothing else (not trash/ itself, not Claude's projects folder, no "..") . */
+export function deletable(path, home, root) {
+  const p = slashes(path), h = slashes(home), rt = slashes(root);
+  if (!p || !h || !rt || p.split("/").includes("..")) return false;
+  return new RegExp(`^${escRe(rt)}/trash/[a-z0-9]{6}-\\d{10,16}$`).test(p)
+    || new RegExp(`^${escRe(h)}/\\.claude/projects/[A-Za-z0-9-]*-herdr-claude-bot-bots-[a-z0-9]{6}$`).test(p);
+}
+
 /** A memory file's text without its header, as plain lines (no ** or [[ ]]), and its type. */
 export function memoryBody(text) {
   const t = (text ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");

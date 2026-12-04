@@ -226,7 +226,12 @@ export default class Sidebar extends View {
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
             .child(div().truncate().text_size(12).text_color(color).child(b.note)));
-      }));
+      }))
+      // Removed bots (herdr-claude-bot keeps the count): its Recently removed dialog.
+      .when((shared("herdr-claude-bot.removed") ?? 0) > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+        .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } }))
+        .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(shared("herdr-claude-bot.removed"))))));
   }
 
   rows(t, all) {

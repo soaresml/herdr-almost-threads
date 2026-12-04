@@ -5,7 +5,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, appHome, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { shortId, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
+import { removedOf, purgeTargets, deletable, shortId, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
 
 export const SPACE = "herdr-claude-bots";
 export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
@@ -47,6 +47,9 @@ async function load() {
     out.push({ id, name: cfg.name, look: lookOf(cfg, id), session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
   }
   bots = out;
+  // How many removed bots there are, for the lists' "Recently removed" (shown while there are any).
+  const removed = (await names(`${root()}/trash`)).filter((n) => removedOf(n)).length;
+  if ((shared("herdr-claude-bot.removed") ?? 0) !== removed) setShared("herdr-claude-bot.removed", removed);
 }
 
 /** Reads now, for this copy alone. */
@@ -134,7 +137,8 @@ export function shownBot() {
 /** Makes a bot. Its folder is `want` (the code the dialog showed) unless that is taken, else a new code. */
 export async function create({ name, purpose, projects, limit = 3, avatar, color, want }) {
   const shown = name.trim();
-  const taken = new Set(await names(`${root()}/bots`));
+  // Not a removed bot's code either: Claude keeps a bot's memory by its folder, so the two would share it.
+  const taken = new Set([...await names(`${root()}/bots`), ...(await names(`${root()}/trash`)).map((n) => removedOf(n)?.id).filter(Boolean)]);
   let id = /^[a-z0-9]{6}$/.test(want ?? "") ? want : shortId();
   while (taken.has(id)) id = shortId();
   const dir = dirOf(id);
@@ -301,6 +305,69 @@ export function runningFor(id) {
 
 /** Takes a bot away: ends its terminal and moves its folder to ~/.herdr-claude-bot/trash (never deleted).
  *  Its sub-agents keep running, and Claude keeps its auto memory where it was. Returns where the folder went. */
+// ---- Removed bots ------------------------------------------------------------------------------
+
+/** Removed bots, newest first: [{ name (its folder in trash/), id, at, title, look, memories }]. */
+export async function removedList() {
+  const out = [];
+  for (const name of await names(`${root()}/trash`)) {
+    const r = removedOf(name);
+    if (!r) continue;
+    let cfg = null;
+    try { cfg = JSON.parse((await read(`${root()}/trash/${name}/bot.json`)) ?? "null"); } catch {}
+    const memories = (await names(memoryDir(home(), dirOf(r.id)))).filter((n) => n.endsWith(".md") && n !== "MEMORY.md").length;
+    out.push({ name, id: r.id, at: r.at, title: cfg?.name || r.id, look: lookOf(cfg ?? {}, r.id), memories });
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+/** Moves a folder, trying again while Windows still holds it after a program ended. */
+async function moveFolder(from, to) {
+  let r = null;
+  for (let i = 0; i < 10; i++) {
+    r = win() ? await exec("cmd", ["/c", "move", from.replace(/\//g, "\\"), to.replace(/\//g, "\\")]) : await exec("mv", [from, to]);
+    if (r.code === 0) return;
+    await exec(...(win() ? ["ping", ["-n", "2", "127.0.0.1"]] : ["sleep", ["1"]])).catch(() => {});
+  }
+  throw new Error("Its folder is in use. Close what has it open and try again.");
+}
+
+/** Brings a removed bot back to the list, as it was. Not over a bot with the same folder. */
+export async function restore(name) {
+  const r = removedOf(name);
+  if (!r || !(await fs.exists(`${root()}/trash/${name}`).catch(() => false))) throw new Error("It isn't among the removed bots any more.");
+  if (await fs.exists(dirOf(r.id)).catch(() => false)) throw new Error("A bot with the same folder is in the list already.");
+  await moveFolder(`${root()}/trash/${name}`, dirOf(r.id));
+  changed();
+}
+
+/** Moves a folder to the system's Recycle Bin (Trash). Never deletes it outright: when that fails,
+ *  the folder stays and this throws. */
+async function recycle(path) {
+  const p = win() ? path.replace(/\//g, "\\") : path;
+  const r = win()
+    ? await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+        `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('${p.replace(/'/g, "''")}', 'OnlyErrorDialogs', 'SendToRecycleBin')`])
+    : window()?.platform === "macos"
+      ? await exec("osascript", ["-e", `tell application "Finder" to delete POSIX file "${p.replace(/["\\]/g, "\\$&")}"`])
+      : await exec("gio", ["trash", p]);
+  if (r.code !== 0 || (await fs.exists(path).catch(() => true))) throw new Error("Couldn't move it to the Recycle Bin, so nothing was deleted.");
+}
+
+/** Deletes a removed bot for good: its folder, then Claude's folder for it (its memory and
+ *  conversations) unless another bot uses that too. Both go to the Recycle Bin; every path is
+ *  checked first, and anything that looks wrong stops it before anything moves. */
+export async function purge(name) {
+  const kept = await names(`${root()}/bots`);
+  const others = (await names(`${root()}/trash`)).filter((n) => n !== name).map((n) => removedOf(n)?.id).filter(Boolean);
+  const t = purgeTargets(home(), root(), name, [...kept, ...others]);
+  if (!t) throw new Error("That isn't a removed bot's folder.");
+  const paths = [t.folder, t.claude].filter(Boolean);
+  if (!paths.every((p) => deletable(p, home(), root()))) throw new Error("Its paths didn't check out, so nothing was deleted.");
+  for (const p of paths) if (await fs.exists(p).catch(() => false)) await recycle(p);
+  changed();
+}
+
 export async function remove(id) {
   if (!/^[a-z0-9-]+$/.test(id) || !get(id)) throw new Error("No such bot.");
   if (starting.has(id)) throw new Error("It is starting. Try again in a moment.");
@@ -317,13 +384,7 @@ export async function remove(id) {
     const to = `${root()}/trash/${id}-${Date.now()}`;
     await writeTextFile(`${root()}/trash/README.txt`, "Removed bots. Move a folder back to bots/ (without the number at its end) to have it again.\n", null).catch(() => {});
     // Windows lets go of the ended program's folder a moment later.
-    let r = null;
-    for (let i = 0; i < 10; i++) {
-      r = win() ? await exec("cmd", ["/c", "move", dirOf(id).replace(/\//g, "\\"), to.replace(/\//g, "\\")]) : await exec("mv", [dirOf(id), to]);
-      if (r.code === 0) break;
-      await exec(...(win() ? ["ping", ["-n", "2", "127.0.0.1"]] : ["sleep", ["1"]])).catch(() => {});
-    }
-    if (r.code !== 0) throw new Error("Its folder is in use. Close what has it open and try again.");
+    await moveFolder(dirOf(id), to);
     bots = bots.filter((b) => b.id !== id);
     publish();
     changed();

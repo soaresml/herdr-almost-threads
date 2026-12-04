@@ -24,9 +24,15 @@ const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", wid
 const clearOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "clear", id } });
 /** Its name, picture and colour, in one dialog. */
 const editOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 600, props: { part: "edit", id } });
+/** The lists' last line while there are removed bots: opens Recently removed. */
+const removedRow = (t, id) => h_flex().id(id).flex_none().h(30).mt(4).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(12.5).text_color(t.dim)
+  .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => removedDialog())
+  .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(shared("herdr-claude-bot.removed"))));
 /** A bot's face: its picture on a tile of its colour. */
 const face = (look, size) => div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg(look.color + "33").flex().items_center().justify_center()
   .child(image(`mods/herdr-claude-bot/avatars/${look.avatar}.png`).size(Math.round(size * 0.9)));
+/** Recently removed: bring a removed bot back, or delete it for good. */
+const removedDialog = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } });
 const newBot = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } });
 const mono = () => settings().font_family ?? "JetBrains Mono";
 
@@ -162,8 +168,9 @@ export default class Bots extends View {
       this.name.focus();
       return;
     }
-    if (["menu", "remove", "edit", "more", "clear"].includes(this.part)) {
+    if (["menu", "remove", "edit", "more", "clear", "removed"].includes(this.part)) {
       this.handle = cx.focus_handle();
+      if (this.part === "removed") { this.gone = null; this.armed = null; this.busy = null; cx.spawn(async (cx) => { this.gone = await B.removedList(); cx.notify(); }); }
       if (this.part === "edit") {
         this.newName = InputState.new({ placeholder: "Name" });
         this.newName.on("submit", (_e, cx) => this.save(cx));
@@ -528,7 +535,8 @@ export default class Bots extends View {
           .on_mouse_down("right", () => botMenu(b.id))
           .child(face(b.look, 22)).child(div().flex_1().min_w(0).truncate().child(b.name))
           .when(v.needs > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Needs you")));
-      }));
+      }))
+      .when((shared("herdr-claude-bot.removed") ?? 0) > 0, (el) => el.child(removedRow(t, "l-removed")));
   }
 
   /** The folders to offer as projects: this computer's Herdr spaces, then any other folder picked. */
@@ -723,6 +731,48 @@ export default class Bots extends View {
           .on_click(() => { setShared("herdr-claude-bot.fresh", { id, at: Date.now() }); close(); }).child("Clear"))));
   }
 
+  /** Recently removed: each removed bot with when, and how many memories it would lose; Restore,
+   *  and a red trash icon that asks once more ("Delete forever?") before it deletes. Deleting moves
+   *  its folder and Claude's folder for it to the Recycle Bin. Closes when none are left. */
+  removedDialog(t) {
+    const close = () => closeOverlay(props().overlay), now = Date.now();
+    const act = (name, work) => (_e, cx) => {
+      if (this.busy) return;
+      this.busy = name; this.error = null; this.armed = null; cx.notify();
+      cx.spawn(async (cx) => {
+        try { await work(); this.gone = await B.removedList(); if (!this.gone.length) { close(); return; } }
+        catch (e) { this.error = String(e?.message ?? e); }
+        this.busy = null; cx.notify();
+      });
+    };
+    const arm = (name) => (_e, cx) => {
+      this.armed = name; cx.notify();
+      cx.timer.after(4000, (cx) => { if (this.armed === name) { this.armed = null; cx.notify(); } });
+    };
+    const row = (r) => h_flex().id(`rr-${r.name}`).flex_none().px(8).py(7).gap(10).items_center().rounded(8).hover((s) => s.bg(t.hover))
+      .child(face(r.look, 30))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(13).font_medium().child(r.title))
+        .child(div().truncate().text_size(12).text_color(t.dim).child(`Removed ${ago(r.at, now) || "just now"} · ${r.memories ? `${r.memories} memor${r.memories === 1 ? "y" : "ies"}` : "no memories"}`)))
+      .child(this.button(t, `rr-back-${r.name}`, this.busy === r.name ? "…" : "Restore", act(r.name, () => B.restore(r.name))))
+      .child(this.armed === r.name
+        ? div().id(`rr-del-${r.name}`).h(28).px(11).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(12.5).font_semibold()
+          .bg(t.blocked + "26").text_color(t.blocked).hover((s) => s.opacity(0.88)).on_click(act(r.name, () => B.purge(r.name))).child("Delete forever?")
+        : div().id(`rr-del-${r.name}`).size(28).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer().text_color(t.blocked)
+          .hover((s) => s.bg(t.blocked + "1f")).tooltip("Delete it for good").on_click(arm(r.name)).child(icon("trash", 14)));
+    return v_flex().id("bot-removed").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape" && !this.busy) close(); })
+      .child(h_flex().h(48).px(16).gap(10).items_center().border_b(1).border_color(t.border).text_size(14).font_semibold()
+        .child(icon("trash", 15, t.muted)).child(div().flex_1().child("Recently removed"))
+        .child(this.small(t, "rr-close", "close", "Close", () => { if (!this.busy) close(); })))
+      .child(v_flex().id("rr-list").max_h(340).p(8).gap(2).overflow_y_scrollbar()
+        .children(this.gone === null ? [div().px(8).py(10).text_size(13).text_color(t.dim).child("One moment…")]
+          : this.gone.length ? this.gone.map(row) : [div().px(8).py(10).text_size(13).text_color(t.dim).child("Nothing removed.")]))
+      .child(h_flex().h(52).px(16).items_center().border_t(1).border_color(t.border).text_size(12.5)
+        .child(div().flex_1().min_w(0).text_color(this.error ? t.blocked : t.dim)
+          .child(this.error ?? "Deleting moves it, and what Claude remembers for it, to the Recycle Bin.")));
+  }
+
   removeDialog(t) {
     const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
     const running = b ? B.runningFor(id) : [];
@@ -730,7 +780,7 @@ export default class Bots extends View {
       if (this.busy || !b) return;
       this.busy = true; this.error = null; cx.notify();
       cx.spawn(async (cx) => {
-        try { await B.remove(id); notify({ title: `${b.name} removed`, body: "Its folder is in ~/.herdr-claude-bot/trash.", level: "success" }); close(); }
+        try { await B.remove(id); notify({ title: `${b.name} removed`, body: "Bring it back from Recently removed, under the bots.", level: "success" }); close(); }
         catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
       });
     };
@@ -739,7 +789,7 @@ export default class Bots extends View {
       .on_key_down((e) => { if (e.key === "escape" && !this.busy) close(); })
       .child(v_flex().px(18).py(16).gap(8)
         .child(div().text_size(15).font_semibold().child(b ? `Remove ${b.name}?` : this.ready ? "This bot is already gone." : "One moment…"))
-        .when(Boolean(b), (el) => el.child(line("Its conversation ends and its folder (CLAUDE.md and work) moves to ~/.herdr-claude-bot/trash. Your projects stay as they are.")))
+        .when(Boolean(b), (el) => el.child(line("Its conversation ends and it moves to Recently removed, under the bots, where you can bring it back. Your projects stay as they are.")))
         .when(running.length > 0, (el) => el.child(div().text_size(13).text_color(t.blocked).child(`Still running, and will keep running: ${running.slice(0, 6).join(", ")}${running.length > 6 ? ` and ${running.length - 6} more` : ""}`))))
       .child(h_flex().h(56).px(16).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
@@ -756,6 +806,7 @@ export default class Bots extends View {
     if (this.part === "edit") return this.editDialog(t);
     if (this.part === "more") return this.moreMenu(t);
     if (this.part === "clear") return this.clearDialog(t);
+    if (this.part === "removed") return this.removedDialog(t);
     // A bot another mod asked for: handled after this frame.
     const want = checking() ? null : B.takeOpen();
     if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });

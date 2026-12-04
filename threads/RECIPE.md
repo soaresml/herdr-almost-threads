@@ -49,6 +49,13 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
   listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents still running,
   which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
+  While any are removed, a last 30 px row in `dim` (trash icon, "Recently removed", the count) opens
+  the Recently removed dialog (520 px, a 48 px title bar): each removed bot with its face, when, and
+  how many memories it has; Restore (refused when a bot with its code is in the list); a red trash
+  icon that turns into "Delete forever?" for 4 s, and deletes on a second click. Deleting sends its
+  folder, and Claude's folder for it (memory and conversations) unless another bot kept or removed
+  has its code, to the system's Recycle Bin, never deleting outright; every path is checked first
+  (core.js `deletable`). New bots never get a removed bot's code. The dialog closes when none are left.
 - **New bot** dialog (780 px, `popover`, 12 px corners, a 48 px title bar like the other dialogs).
   On the left, at the top, its 56 px face (a picture picked at random) and its name as the title (a
   19 px field with a line under it, `accent` while typing), with the bot's folder in mono under it.

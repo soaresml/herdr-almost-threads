@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -69,6 +69,28 @@ ok("memory body", () => {
   assert.deepEqual(memoryBody("---\r\nname: a\r\nmetadata:\r\n  type: feedback\r\n---\r\n\r\nDo **this**.\r\n\r\n\r\n**Why:** see [[other-one]]\r\n"), { type: "feedback", text: "Do this.\n\nWhy: see other-one" });
   assert.deepEqual(memoryBody("plain"), { type: "", text: "plain" });
   assert.deepEqual(memoryBody(null), { type: "", text: "" });
+});
+ok("removed bots: names", () => {
+  assert.deepEqual(removedOf("rpu83h-1796387469018"), { id: "rpu83h", at: 1796387469018 });
+  for (const bad of ["", "README.txt", "rpu83h", "rpu83h-", "RPU83H-1796387469018", "rpu83h-12", "../x-1796387469018", "rpu83h-1796387469018/x", null]) assert.equal(removedOf(bad), null, String(bad));
+});
+ok("removed bots: what a delete may touch", () => {
+  const h = "C:\\Users\\me", rt = "C:/Users/me/.herdr-claude-bot";
+  assert.deepEqual(purgeTargets(h, rt, "ab12cd-1796387469018"), {
+    folder: "C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018",
+    claude: "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-ab12cd" });
+  // Another bot, kept or removed, with the same code: Claude's folder is theirs too.
+  assert.equal(purgeTargets(h, rt, "ab12cd-1796387469018", ["xx", "ab12cd"]).claude, null);
+  assert.equal(purgeTargets(h, rt, "README.txt"), null);
+  assert.equal(purgeTargets(h, "D:/elsewhere", "ab12cd-1796387469018"), null);
+  assert.equal(purgeTargets("", rt, "ab12cd-1796387469018"), null);
+  const ok2 = (p) => deletable(p, h, rt);
+  assert.ok(ok2("C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018"));
+  assert.ok(ok2("C:\\Users\\me\\.claude\\projects\\C--Users-me--herdr-claude-bot-bots-ab12cd"));
+  for (const bad of ["", "C:/Users/me", "C:/Users/me/.herdr-claude-bot", "C:/Users/me/.herdr-claude-bot/trash", "C:/Users/me/.herdr-claude-bot/trash/",
+    "C:/Users/me/.herdr-claude-bot/bots/ab12cd", "C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018/..", "C:/Users/me/.herdr-claude-bot/trash/../bots",
+    "C:/Users/me/.claude", "C:/Users/me/.claude/projects", "C:/Users/me/.claude/projects/C--Users-me-Desktop-Code-x",
+    "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-ab12cd/memory", "D:/x/.herdr-claude-bot/trash/ab12cd-1796387469018"]) assert.ok(!ok2(bad), bad);
 });
 ok("pictures are plain numbers", () => { assert.equal(AVATARS.length, 16); assert.equal(AVATARS[0], "01"); assert.equal(AVATARS[15], "16"); });
 ok("a bot's look", () => {
