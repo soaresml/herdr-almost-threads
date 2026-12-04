@@ -34,8 +34,11 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   machine's alone, exactly as with one machine. A machine with no tabs says so ("No tabs on
   devbox yet.") with New space there. A search with no match here lists the other machines'
   matches under "No tabs match." ("4 matches on this computer"; a click shows them). New tab
-  and New space from the sidebar start on the listed machine. Folded to the rail: only the
-  listed machine's badges; at the bottom, over a 1 px `border` line, a 34 px button per
+  and New space from the sidebar start on the listed machine. Folded to the rail: under New tab,
+  while this computer is listed, a 34 px button per bot (its face at 22 px, the name as tooltip,
+  `selected` while its tab is shown, a `blocked` dot while it needs something, `working` while
+  it works; click and right click as in Bots), then a 20 px `border` line; nothing without
+  bots, and no `+` or Recently removed. Then only the listed machine's badges; at the bottom, over a 1 px `border` line, a 34 px button per
   machine (its icon; the listed one `raised`; another with a `blocked` dot while it has tabs
   needing approval; a click shows it).
 - **Search row**: a 32 px search field (filters by title, space, branch, agent, sub-agent

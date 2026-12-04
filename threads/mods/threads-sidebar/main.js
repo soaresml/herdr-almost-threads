@@ -463,6 +463,7 @@ export default class Sidebar extends View {
     return v_flex().size_full().bg(t.chrome).items_center().pt(4)
       .child(v_flex().id("rail-list").flex_1().min_h(0).w_full().items_center().gap(4).overflow_y_scrollbar()
         .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread(this.machineProps())))
+        .when(this.view === null, (el) => el.children(this.railBots(t)))
         .children(all.filter((th) => !th.settled).map((th) => div().id(`rail-${th.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8)
           .when(th.active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(`${th.space.name} · ${th.title}`)
           .on_click(() => openThread(th, run))
@@ -477,6 +478,24 @@ export default class Sidebar extends View {
             .child(this.machineIcon(t, n, 16))
             .when(asks, (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(t.blocked)));
         }))));
+  }
+
+  /** Bots on the rail (this computer only): a 34 px face each, as `bots` does (click, right click,
+   *  the shown one `selected`), a dot for what it needs; then a short `border` line before the
+   *  tabs. Nothing without bots. */
+  railBots(t) {
+    const list = shared("herdr-claude-bot.bots") ?? [];
+    if (!list.length) return [];
+    const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
+    return [...list.map((b) => {
+      const dot = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : null;
+      return div().id(`rail-bot-${b.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
+        .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
+        .on_click(() => { setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() }); showPanel("bot-work"); })
+        .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id: b.id } }))
+        .child(botFace(b, 22, t))
+        .when(Boolean(dot), (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(dot)));
+    }), div().flex_none().w(20).h(1).my(2).bg(t.border)];
   }
 
   /** New tab / New space from this list: on the machine it shows (only when there are several). */
