@@ -44,6 +44,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
 - **Bots** (`herdr-claude-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
+  14 px under the bots a 28 px "Tabs" (or "Spaces", grouped) line in the same `dim` 12 px names the list,
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't

@@ -212,7 +212,7 @@ export default class Sidebar extends View {
   bots(t) {
     const list = shared("herdr-claude-bot.bots") ?? [];
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
-    return v_flex().flex_none().pb(8).gap(1)
+    return v_flex().flex_none().pb(14).gap(1)
       .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
           .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } })).child(icon("plus", 13))))
@@ -550,7 +550,9 @@ export default class Sidebar extends View {
         .on_mouse_up("left", (_e, cx) => this.dragEnd(cx))
         // A drag that leaves the list is put back where it started.
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
-        .when(this.view === null && !this.query.trim(), (el) => el.child(this.bots(t)))
+        .when(this.view === null && !this.query.trim(), (el) => el.child(this.bots(t))
+          // What follows the bots gets a name like theirs, so the two read as two parts.
+          .child(h_flex().flex_none().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(grouped ? "Spaces" : "Tabs")))
         .children(body))
       .child(this.footer(t, names, every));
   }
