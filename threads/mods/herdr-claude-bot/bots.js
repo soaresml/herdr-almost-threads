@@ -5,7 +5,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, appHome, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText } from "./core.js";
+import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan } from "./core.js";
 
 export const SPACE = "herdr-claude-bots";
 export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
@@ -15,7 +15,7 @@ const termName = (id) => termNameOf(id, get(id)?.cfg);
 const win = () => window()?.platform === "windows";
 
 let bots = []; // [{ id, name, look, session, cfg, claude, items, memDir }]
-let loadedAt = 0, loadedSig = "", archivedAt = 0, loading = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
+let loadedAt = 0, loadedSig = "", archivedAt = 0, readingSince = 0, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
 export const isStarting = (id) => starting.has(id);
@@ -103,22 +103,28 @@ function publish() {
 }
 const tabOf = (id) => { const a = terminalOf(id)?.address; return a ? panes().find((p) => p.terminal === a)?.tab ?? null : null; };
 
-/** One read at most; any copy's timer may call it. */
+/** One read at most; any copy's timer may call it (core.js `tickPlan` says what it does). */
 export async function tick(owner, cx, force = false) {
+  owner.tickedAt = Date.now();
   if (!force && Date.now() - lastTick < 1500) return;
   lastTick = Date.now();
   if (window()?.visible === false && !force) return;
-  if (!watcher && bots.length) watch(owner, cx);
-  // Read again on a change the watch saw, else now and then in case it missed one.
-  if ((dirty || force || (shared("herdr-claude-bot.stale") ?? 0) > loadedAt || Date.now() - loadedAt > (watcher ? 300000 : 30000)) && !loading) {
-    loading = true; dirty = false;
-    try {
-      if (Date.now() - archivedAt > 6 * 3600 * 1000) { archivedAt = Date.now(); await archive().catch(() => {}); }
-      await load(); loadedAt = Date.now();
-    } finally { loading = false; }
-  }
+  const plan = tickPlan({ now: Date.now(), force, dirty, stale: shared("herdr-claude-bot.stale") ?? 0, loadedAt, readingSince, bots: bots.length,
+    watcher: !watcher ? null : watcher === owner ? Infinity : watcher.tickedAt ?? 0 });
+  if (plan.watch) { if (watcher) release(watcher); watch(owner, cx); }
+  if (plan.publish) publish();
+  if (!plan.load) return;
+  const mine = readingSince = Date.now();
+  dirty = false;
+  try {
+    if (Date.now() - archivedAt > 6 * 3600 * 1000) { archivedAt = Date.now(); await archive().catch(() => {}); }
+    await load(); loadedAt = Date.now();
+  } catch {} finally { if (readingSince === mine) readingSince = 0; }
   if (loadedAt) publish();
 }
+
+/** The list other mods show, now: any copy may call it as it draws (no read). */
+export function publishNow() { if (loadedAt) publish(); }
 
 /** When the files in some folders were last changed: Map(folder -> Map(name -> ms)). One program
  *  call for all; folders it can't read are left out. Folders are keyed in lower case with /;

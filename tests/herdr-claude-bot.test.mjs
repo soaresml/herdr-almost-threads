@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -185,5 +185,26 @@ ok("the bots' watch reads again only on changes that matter", () => {
   assert.equal(worthReading(`${r}/bots/x/work/files/017-report.md`, r), false);
   assert.equal(worthReading(`${r}/bots/x/work/archive/001-a.md`, r), false);
   assert.equal(worthReading(`${r}/bots/x/.claude/settings.local.json`, r), false);
+});
+// A bot's sub-agent ended, or the bot started again, while a read failed or was left running by a
+// copy that closed: the list other mods show (the sidebar's "Working · 1 sub-agent") still follows.
+ok("the bots' list follows what runs whatever a read does", () => {
+  const now = 1_000_000, read = { now, loadedAt: now - 5000, watcher: Infinity, bots: 1 };
+  assert.deepEqual(tickPlan({ ...read }), { publish: true, load: false, watch: false });
+  // Reading now (or failing again and again: another copy asked, and it is retried): published all the same.
+  assert.deepEqual(tickPlan({ ...read, readingSince: now - 1000, stale: now - 100 }), { publish: true, load: false, watch: false });
+  assert.deepEqual(tickPlan({ ...read, stale: now - 100 }), { publish: true, load: true, watch: false });
+  // A read whose copy closed never ends: after STUCK_READ it no longer holds the next.
+  assert.equal(tickPlan({ ...read, readingSince: now - STUCK_READ - 1, stale: now - 100 }).load, true);
+  // Nothing read yet: nothing to publish.
+  assert.deepEqual(tickPlan({ now, bots: 0 }), { publish: false, load: true, watch: false });
+});
+ok("the folder watch moves to a copy that ticks when its own stops", () => {
+  const now = 1_000_000, read = { now, loadedAt: now - 5000, bots: 2 };
+  assert.equal(tickPlan({ ...read, watcher: null }).watch, true);
+  assert.equal(tickPlan({ ...read, watcher: Infinity }).watch, false);
+  assert.equal(tickPlan({ ...read, watcher: now - 2000 }).watch, false);
+  assert.equal(tickPlan({ ...read, watcher: now - WATCH_LOST - 1 }).watch, true);
+  assert.equal(tickPlan({ ...read, bots: 0, watcher: null }).watch, false);
 });
 console.log(`\n${n} passed`);

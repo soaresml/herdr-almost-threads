@@ -941,6 +941,8 @@ export default class Bots extends View {
     // A bot another mod asked for: handled after this frame.
     const want = checking() ? null : B.takeOpen();
     if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
+    // Each change of what runs redraws this: the list other mods show follows it at once, not at the next tick.
+    if (!checking()) cx.spawn(async () => B.publishNow());
     return this.part === "engine" ? div() : this.part === "list" ? this.listPart(t) : this.workPanel(t, cx);
   }
 }

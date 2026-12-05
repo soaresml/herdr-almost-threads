@@ -478,7 +478,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The mod reads `bots/` again when its folder watch sees a change that matters there (not
   pictures, not a bot's `.claude/`, not what is in `work/`'s own folders), else every 5 minutes;
-  the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. Only `work/`'s
+  the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
+  mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
+  read does: a read left running by a copy that closed holds the next one for a minute at most, and
+  the folder watch moves to another copy when its own stops ticking. Only `work/`'s
   own `.md` files are work items. Every 6 hours, a done or canceled item nobody changed for 30
   days moves to `work/archive/` (never read, never deleted), so Finished holds the recent ones;
   the item with the highest number stays, so the bot's numbering goes on from it.
