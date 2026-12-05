@@ -109,14 +109,24 @@ export async function tick(owner, cx, force = false) {
   }
   if (loadedAt) publish();
 }
+// The bots' folder stays watched while any copy shows them (the lists and the sidebar need it);
+// the copy that watches lets it go when it closes, and another takes over at its next tick.
+let watchCall = null;
 function watch(owner, cx) {
   watcher = owner;
   cx.spawn(async () => {
-    try { while (watcher === owner) { await watchFolder(root()); dirty = true; } } catch {}
+    try {
+      while (watcher === owner) {
+        const w = watchFolder(root());
+        watchCall = w;
+        try { await w; } finally { if (watchCall === w) watchCall = null; }
+        if (watcher === owner) dirty = true;
+      }
+    } catch {}
     if (watcher === owner) watcher = null;
   });
 }
-export const release = (owner) => { if (watcher === owner) watcher = null; };
+export const release = (owner) => { if (watcher === owner) { watcher = null; const w = watchCall; watchCall = null; w?.cancel?.(); } };
 export const changed = () => { dirty = true; lastTick = 0; setShared("herdr-claude-bot.stale", Date.now()); };
 
 /** A bot another mod asked to show, once; null when there is none. */

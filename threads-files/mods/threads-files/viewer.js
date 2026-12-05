@@ -27,10 +27,10 @@ const lineAt = (text, offset) => { let n = 1; for (let i = text.indexOf("\n"); i
 export class Viewer {
   constructor() { this.req = null; this.pv = new FilePreview(); this.jumped = null; this.excerptOff = false; }
 
-  close() { this.pv?.close(); }
+  close() { this.unwatch(); this.pv?.close(); }
 
   /** Closes the file: nothing shown until another opens. */
-  clear() { this.pv.close(); this.pv = new FilePreview(); this.req = null; this.jumped = null; this.excerptCache = null; }
+  clear() { this.unwatch(); this.pv.close(); this.pv = new FilePreview(); this.req = null; this.jumped = null; this.excerptCache = null; }
 
   /** Called on every poll: once a file has loaded, put the cursor on the asked-for line (once). */
   poll() {
@@ -46,23 +46,41 @@ export class Viewer {
     this.req = { ...r, path, on };
     this.excerptOff = false;
     if (same) { this.jump(); cx.notify(); return; }
+    this.unwatch();
     this.pv.open(path, on, cx);
     this.jumped = null;
     if (!on) this.watch(path, cx);
     cx.notify();
   }
 
-  /** Reloads the file when it changes on disk (a local one), until another file opens. */
+  /** Reloads the file when it changes on disk (a local one), until another file opens, it closes
+   *  or the Files tab hides. A pending watch holds the folder open, so each of those cancels it. */
   watch(path, cx) {
-    const dir = dirname(path), file = path.toLowerCase();
+    const dir = dirname(path), file = path.toLowerCase(), me = {};
+    this.watching = me; this.paused = null;
     cx.spawn(async (cx) => {
-      while (this.pv.path === path) {
+      while (this.watching === me && this.pv.path === path) {
         let paths;
-        try { paths = await watchFolder(dir); } catch { return; }
-        if (this.pv.path !== path) return;
+        const w = watchFolder(dir);
+        this.watchCall = w;
+        try { paths = await w; } catch { return; } finally { if (this.watchCall === w) this.watchCall = null; }
+        if (this.watching !== me || this.pv.path !== path) return;
         if (paths.some((p) => { const n = norm(p).toLowerCase(); return n === file || n === dir.toLowerCase(); })) { this.pv.changed(cx); this.jumped = this.pv.token; }
       }
     });
+  }
+
+  unwatch() { this.watching = null; this.paused = null; const w = this.watchCall; this.watchCall = null; w?.cancel?.(); }
+
+  /** Called on every poll with whether the Files tab shows: hidden, it lets the folder go; shown
+   *  again, it reads the file anew (it may have changed meanwhile) and watches again. */
+  shown(on, cx) {
+    const path = this.pv.path;
+    if (!on && this.watching && path) { this.unwatch(); this.paused = path; }
+    else if (on && this.paused) {
+      const was = this.paused; this.paused = null;
+      if (was === path && !this.pv.on) { this.pv.changed(cx); this.jumped = this.pv.token; this.watch(path, cx); }
+    }
   }
 
   /** The file's text, when it is one (not an image, binary or unreadable file). */

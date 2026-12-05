@@ -15,7 +15,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, theme, shared, setShared, nextCommand, checking, layout, window, closeOverlay } from "herdr";
-import { Tree } from "./tree.js";
+import { Tree, filesShown } from "./tree.js";
 import { Viewer } from "./viewer.js";
 import { Menu, Dialog } from "./menu.js";
 import { icon, find, iconsFrom } from "./model.js";
@@ -57,6 +57,7 @@ export default class Files extends View {
         const d = shared("threads.folder");
         if (d && d.at !== this.seenFolder) { this.seenFolder = d.at; this.view = "tree"; this.tree.revealFolder(d.path, cx); }
         if (this.viewer.poll()) cx.notify();
+        this.viewer.shown((this.floating || filesShown()) && window()?.visible !== false, cx);
         if (filesExpanded() !== this.expanded) { this.expanded = filesExpanded(); cx.notify(); }
         await cx.sleep(window()?.visible === false ? 2000 : 250);
       }

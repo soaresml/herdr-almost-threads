@@ -17,6 +17,21 @@ const STATE = {
   working: ["Working", "working"], waiting: ["Waiting", "muted"], done: ["Done", "done"], canceled: ["Canceled", "dim"],
 };
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
+/** Whether the layout shows this mod's work part: no hidden node above it, and each stack above it
+ *  on its branch. Not in the layout (a dialog, a window): shown while open. */
+function workShown() {
+  if (window()?.visible === false) return false;
+  const walk = (node) => {
+    if (node?.content?.mod === "herdr-claude-bot" && (node.content.props?.part ?? "work") === "work") return !node.hidden;
+    for (const c of node?.children ?? []) {
+      const r = walk(c);
+      if (r === undefined) continue;
+      return r && !node.hidden && (node.type !== "stack" || !node.active || node.active === c.id);
+    }
+    return undefined;
+  };
+  return walk(layout()) ?? true;
+}
 // The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
 const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id } });
 /** What else there is to do with a bot: its CLAUDE.md and folder, and clearing its conversation. */
@@ -212,7 +227,7 @@ export default class Bots extends View {
     this.reply.on("submit", (_e, cx) => { const i = this.replyTo, text = this.reply.value().trim(); if (i && text) this.answer(i, text, cx); });
     if (checking()) return;
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
-    cx.timer.every(2000, (cx) => { this.serve(cx); });
+    cx.timer.every(2000, (cx) => { this.serve(cx); this.hideMemory(); });
     this.serve(cx);
   }
 
@@ -459,6 +474,14 @@ export default class Bots extends View {
       this.reading = false; cx.notify();
       for (const d of dirs) this.watchMemory(d, want, cx);
     });
+  }
+  /** Hidden (the panel closed or on another tab, the window asleep): lets the memory folders go. The
+   *  next draw reads and watches them again. */
+  hideMemory() {
+    if (!this.memFor || workShown()) return;
+    for (const w of this.watches.values()) w.cancel();
+    this.watches.clear();
+    this.memFor = null;
   }
   watchMemory(dir, want, cx) {
     cx.spawn(async (cx) => {

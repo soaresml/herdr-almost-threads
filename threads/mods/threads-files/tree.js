@@ -90,6 +90,8 @@ export class Tree {
     if (!ctx) return;
     // Left unread while hidden: read it once it shows (the window waking draws nothing by itself).
     if (this.unread) { if (onScreen()) { this.fill(cx); cx.notify(); } return; }
+    // Hidden: let the folder go (a pending watch keeps it open); fill() watches again on showing.
+    if (this.watchCall && !onScreen()) { this.unwatch(); this.unread = true; return; }
     if (!ctx.on) { if (this.watchFailed && onScreen()) this.refresh(cx, { quiet: true }); return; }
     const status = spaces().find(s => s.id === ctx.space)?.status ?? null;
     const statusChanged = status !== this.remoteStatus;
@@ -104,7 +106,10 @@ export class Tree {
     this.refresh(cx, { quiet: true });
   }
 
-  close() { this.ctx = null; this.search?.release?.(); }
+  close() { this.ctx = null; this.unwatch(); this.search?.release?.(); }
+
+  /** Lets go of the folder being watched: a pending watch holds it open (Windows won't move it). */
+  unwatch() { const w = this.watchCall; this.watchCall = null; w?.cancel?.(); }
 
   // ---- where we are ----------------------------------------------------------
 
@@ -122,6 +127,7 @@ export class Tree {
       for (const old of [...this.snaps.keys()].slice(0, Math.max(0, this.snaps.size - SNAPS))) this.snaps.delete(old);
     }
     const snap = k ? this.snaps.get(k) : null;
+    this.unwatch();
     this.ctx = next ? { key: k, root: next.root, on: next.on, space: next.space } : null;
     this.dirs = snap?.dirs ?? new Map(); this.sel = null; this.git = snap?.git ?? null; this.marks = snap?.marks ?? new Map(); this.inherit = snap?.inherit ?? new Map(); this.folderMarks = snap?.folderMarks ?? new Map(); this.lines = snap?.lines ?? new Map();
     for (const d of this.dirs.values()) d.loading = false;
@@ -269,8 +275,11 @@ export class Tree {
     cx.spawn(async cx => {
       while (this.ctx === ctx) {
         let paths;
-        try { paths = await watchFolder(ctx.root); }
+        const w = watchFolder(ctx.root);
+        this.watchCall = w;
+        try { paths = await w; }
         catch { if (this.ctx === ctx) this.watchFailed = true; break; }
+        finally { if (this.watchCall === w) this.watchCall = null; }
         if (this.ctx !== ctx) break;
         // Hidden: let the watch go; fill() reads and watches again when it shows.
         if (!onScreen()) { this.unread = true; break; }

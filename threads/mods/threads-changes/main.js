@@ -63,7 +63,9 @@ export default class Changes extends View {
     cx.spawn(async (cx) => {
       try {
         while (this.watched === root) {
-          await watchFolder(root);
+          const w = watchFolder(root);
+          this.watchCall = w;
+          try { await w; } finally { if (this.watchCall === w) this.watchCall = null; }
           if (this.watched !== root) break;
           // Hidden: let the watch go; showing again reads and watches anew.
           if (!shown()) { this.watched = null; this.stale = true; break; }
@@ -73,14 +75,19 @@ export default class Changes extends View {
     });
   }
 
+  /** Lets go of the repository: a pending watch holds its folder open (Windows won't move it). */
+  unwatch() { this.watched = null; const w = this.watchCall; this.watchCall = null; w?.cancel?.(); }
+  close() { this.unwatch(); }
+
   refresh(cx) {
+    // Hidden: let the folder go; showing again reads and watches anew.
+    if (!shown()) { this.stale = true; if (this.watchCall) this.unwatch(); return; }
     if (this.loading || this.busy) return;
-    if (!shown()) { this.stale = true; return; }
     this.stale = false;
     const { cwd, on } = location(), context = key();
     if (context !== this.context) {
       this.context = context; this.root = null; this.files = []; this.open = null;
-      this.setLines([]); this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.closed = false; this.limited = false;
+      this.setLines([]); this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.unwatch(); this.closed = false; this.limited = false;
     }
     if (!cwd) return;
     this.loading = true;

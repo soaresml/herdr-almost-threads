@@ -53,6 +53,9 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 - `herdr-app check` only loads a mod with no props and no thread context: also look at the real
   thing (`herdr-app shot`), and check the props-driven paths (menu, dialogs) by opening them.
 - With the monitor asleep, `herdr-app shot` can show half-painted editors: judge layout, not scroll.
+- A pending `watchFolder(dir)` keeps `dir` open (Windows then won't move or delete it): keep the
+  promise and `cancel()` it on a switch, when hidden and on close. A reinstall strands the old copies'
+  pending watches, which stay open until Herdr restarts.
 
 ## Editing files here
 
