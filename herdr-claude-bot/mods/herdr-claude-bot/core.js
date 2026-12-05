@@ -157,7 +157,7 @@ waiting_for:
 Only while status is needs_you: the question, then options as "- " lines, best first.
 ## Result
 Needed for done: what changed and how you checked it.
-Status is working, needs_you, waiting (say what for), done or canceled. Change the file when its status changes.
+Status is working, needs_you, waiting (say what for), done or canceled. Change the file when its status changes, and each time one of its sub-agents finishes.
 
 ## Memory
 - Your auto memory is for how you work with the person and run the work. What is only about one project goes in that project's memory instead: the folder of its index below. Work states never go in memory; they live in work/.
