@@ -51,8 +51,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
-  listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents still running,
-  which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
+  listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents that
+  stop with it; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
   While any are removed, a last 30 px row in `dim` (trash icon, "Recently removed", the count) opens
   the Recently removed dialog (520 px, a 48 px title bar): each removed bot with its face, when, and
   how many memories it has; Restore (refused when a bot with its handle is in the list); a red trash
@@ -443,8 +443,9 @@ land on the row that moved up; it closes when the last one is gone. Go to marks 
 
 `herdr-claude-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
 only draws its list and gives the bot a panel tab (Bot, with Tasks and Memory inside). A bot is a real Claude Code terminal (`hc run
---keep`, named after its handle (`bot-<code>` for a bot made before handles), resumed by its
-session id, and started with `--name` and its name, which the phone's Remote Control list and `/resume` show) working in its folder, with sub-agents in the
+--keep`, named after its handle (`bot-<code>` for a bot made before handles), going on with its
+latest conversation in its folder (`--continue`; the first one, and a cleared one while it isn't
+running, by a new `--session-id`), and started with `--name` and its name, which the phone's Remote Control list and `/resume` show) working in its folder, with sub-agents in the
 projects. It leans on what Claude Code does itself instead of doing it again.
 
 - `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
@@ -459,7 +460,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
   lets it read its projects and their memory and run the hc and read-only git commands it works
   with; what it asks before is Claude Code's own call (no ask list or rule from the mod). Hooks:
-  `SessionStart` (startup, resume, compact) reminds it to read its open work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
+  `SessionStart` (startup, resume, compact, clear) reminds it to read its open work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
   Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
@@ -482,7 +483,11 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
   like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
   work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
-  closing a dialog ends what it started.
+  closing a dialog ends what it started. The panel rewrites its rules, interrupts it if busy, and
+  types /clear into its own terminal: the same address, so its sub-agents keep running and still
+  report to it. Not running: it starts with a new conversation.
+- Its sub-agents are started without `--outlive-parent`: they end with the bot (Remove names
+  them first). One the person starts to outlive it, and that loses its tab, is a stray.
 - Tasks are its work items, under 12 px `dim` labels like Memory's. Work items and memories are
   drawn by the same code: a row (12/11 px padding, radius 10; `row`) that opens in place into a
   `raised` card (no divider, its parts 10 px apart under section names, 10.5 px semibold capitals

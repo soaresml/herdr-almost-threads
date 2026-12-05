@@ -619,7 +619,7 @@ export default class Bots extends View {
     const off = v.status === "off", color = v.status === "blocked" ? t.blocked : v.status === "working" ? t.working : t.dim;
     // A new conversation the "…" menu asked for, once.
     const fresh = shared("herdr-claude-bot.fresh");
-    if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.open(v.id, cx, true); cx.notify(); }); }
+    if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.clear(v.id, cx); cx.notify(); }); }
     const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
     const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
     const unseen = this.tab === "memory" && this.seenAt ? this.memSources(v).reduce((n, s) => n + M.entries(s.key).filter((x) => x.at > this.seenAt).length, 0) : 0;
@@ -906,7 +906,7 @@ export default class Bots extends View {
 
   removeDialog(t) {
     const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
-    const running = b ? B.runningFor(id) : [];
+    const running = b ? B.stoppingWith(id) : [];
     const go = (_e, cx) => {
       if (this.busy || !b) return;
       this.busy = true; this.error = null; cx.notify();
@@ -921,7 +921,7 @@ export default class Bots extends View {
       .child(v_flex().px(18).py(16).gap(8)
         .child(div().text_size(15).font_semibold().child(b ? `Remove ${b.name}?` : this.ready ? "This bot is already gone." : "One moment…"))
         .when(Boolean(b), (el) => el.child(line("Its conversation ends and it moves to Recently removed, under the bots, where you can bring it back. Your projects stay as they are.")))
-        .when(running.length > 0, (el) => el.child(div().text_size(13).text_color(t.blocked).child(`Still running, and will keep running: ${running.slice(0, 6).join(", ")}${running.length > 6 ? ` and ${running.length - 6} more` : ""}`))))
+        .when(running.length > 0, (el) => el.child(div().text_size(13).text_color(t.blocked).child(`${running.length === 1 ? "1 sub-agent stops" : `${running.length} sub-agents stop`} with it: ${running.slice(0, 6).join(", ")}${running.length > 6 ? ` and ${running.length - 6} more` : ""}`))))
       .child(h_flex().h(56).px(16).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
         .child(this.button(t, "rm-cancel", b ? "Cancel" : "Close", () => { if (!this.busy) close(); }))

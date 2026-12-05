@@ -199,16 +199,16 @@ const settingsFor = (id, projects) => JSON.stringify({
     allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.flatMap((p) => [`Read(${memoryDir("~", p)}/**)`, `Edit(${memoryDir("~", p)}/**)`]), ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
   },
   hooks: {
-    SessionStart: [{ matcher: "startup|resume|compact", hooks: [{ type: "command", command: "echo Read your open work files in work/ before you go on." }] }],
+    SessionStart: [{ matcher: "startup|resume|compact|clear", hooks: [{ type: "command", command: "echo Read your open work files in work/ before you go on." }] }],
     PreCompact: [{ hooks: [{ type: "command", command: "echo Keep in the summary: every open work item's id, title and status, and the names of its sub-agents." }] }],
   },
 }, null, 2) + "\n";
 
-/** Whether Claude has this conversation on disk: only then can it be resumed. */
-async function hasSession(session) {
-  const projects = `${home().replace(/\\/g, "/")}/.claude/projects`;
-  for (const d of await names(projects)) if (await fs.exists(`${projects}/${d}/${session}.jsonl`).catch(() => false)) return true;
-  return false;
+/** Whether Claude has a conversation of this bot's on disk (it keeps them by the folder it started
+ *  in): then the bot goes on with the latest, which is also where a /clear left it. */
+async function hasConversation(dir) {
+  const projects = memoryDir(home(), dir).replace(/\/memory$/, "");
+  return (await names(projects)).some((n) => n.endsWith(".jsonl"));
 }
 
 // Keeping Claude Code fullscreen. Started fullscreen, Claude keeps a boot record until it has been up
@@ -265,6 +265,28 @@ function reveal(address, tries, cx) {
   if (b && s?.tabs.find((t) => t.id === p.tab)?.name !== b.name) run("tab.rename", { id: p.tab, name: b.name });
 }
 
+/** Its rules and Claude settings, rewritten at each start and clear. */
+async function writeRules(b) {
+  const dir = dirOf(b.id), projects = projectsOf(b.claude);
+  await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(home(), p)}/MEMORY.md` }))));
+  await put(`${dir}/.claude/settings.json`, settingsFor(b.id, projects));
+}
+
+/** Clears a bot's conversation in its own terminal, as /clear typed there: the same address, so
+ *  what it started keeps running and still reports to it. Not running: a new one at its start. */
+export async function clear(id, cx) {
+  const term = terminalOf(id);
+  if (!term?.agentRuns) { await open(id, cx, true); return; }
+  await load();
+  const b = get(id);
+  if (!b) return;
+  await writeRules(b);
+  // Stopped first when it is busy: /clear waits otherwise.
+  if (term.status !== "idle" && term.status !== "done") await hc(["interrupt", term.address]).catch(() => {});
+  const r = await hc(["send", term.address, "/clear"]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
+  if (r.code !== 0) notify({ title: "Couldn't clear it", body: (r.stderr || r.stdout).trim().split("\n")[0], level: "error" });
+}
+
 /** Show a bot, starting its agent when it isn't running. `fresh`: a new conversation. */
 export async function open(id, cx, fresh = false) {
   const term = terminalOf(id);
@@ -280,12 +302,11 @@ export async function open(id, cx, fresh = false) {
       b.session = crypto.randomUUID();
       if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n"))) throw new Error("bot.json changed meanwhile. Try again.");
     }
-    const projects = projectsOf(b.claude);
-    await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(home(), p)}/MEMORY.md` }))));
-    await put(`${dir}/.claude/settings.json`, settingsFor(id, projects));
+    await writeRules(b);
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
-    // --name: its name in Claude's /resume and on the phone (Remote Control).
-    const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])];
+    // --name: its name in Claude's /resume and on the phone (Remote Control). --continue: its latest
+    // conversation, so one cleared in place (clear()) goes on from the clear, not from before it.
+    const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...(!fresh && (await hasConversation(dir)) ? ["--continue"] : ["--session-id", b.session])];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
     // Started like `hc run --bg --keep`, but at its tab's size: without one, a terminal is 200 columns
     // wide until its pane appears, and Claude's first screen, drawn at that width, comes out broken.
@@ -312,18 +333,25 @@ export async function tell(id, text) {
   return r.code === 0;
 }
 
-/** What still runs for a bot: its sub-agents, and the ones its open work names (they outlive it). */
-export function runningFor(id) {
-  const v = view(id);
-  if (!v) return [];
-  const named = new Set(v.items.filter((i) => i.state !== "done" && i.state !== "canceled").flatMap((i) => i.workers));
-  const all = new Map(v.agents.map((k) => [k.address, k]));
-  for (const k of terminals()) if (k.state === "live" && (named.has(k.name) || named.has(k.address))) all.set(k.address, k);
-  return [...all.values()].map((k) => k.name || k.address);
+/** What ends with a bot's terminal: its sub-agents at any depth, but for one started to outlive
+ *  its parent (and what hangs under that one). */
+export function stoppingWith(id) {
+  const term = terminalOf(id);
+  if (!term) return [];
+  const live = terminals().filter((k) => k.state === "live"), under = new Set([term.address]), out = [];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const k of live) {
+      if (!k.parent || !under.has(k.parent) || under.has(k.address) || k.die_with_parent === false) continue;
+      under.add(k.address); grew = true;
+      if (k.program?.agent) out.push(k.name || k.address);
+    }
+  }
+  return out;
 }
 
 /** Takes a bot away: ends its terminal and moves its folder to ~/.herdr-claude-bot/trash (never deleted).
- *  Its sub-agents keep running, and Claude keeps its auto memory where it was. Returns where the folder went. */
+ *  Its sub-agents end with it (stoppingWith), and Claude keeps its auto memory where it was. Returns where the folder went. */
 // ---- Removed bots ------------------------------------------------------------------------------
 
 /** Removed bots, newest first: [{ name (its folder in trash/), id, at, title, look, memories }]. */
