@@ -44,14 +44,15 @@ Run in two phases. Never do phase 2 in the same turn as phase 1.
      - <one line each>
 
      ## Update
-     Click "Update to <version>" at the bottom of the sidebar and paste the message to your
-     agent, or `git pull` and run `install.ps1` again.
+     Click "Update to <version>" at the bottom of the sidebar and paste the message to your agent, or `git pull` and run `install.ps1` again.
      ```
 
    - Bullets: what the user sees or can now do, not how it was built. Under ~70 characters,
      no trailing period, no commit hashes. Herdr's words: space, tab, sub-agent, main agent
      (never project, thread, delegate, lead). Merge small related commits into one bullet.
      The first 6 bullets are what the update dialog shows: put the ones that matter there.
+   - Each paragraph and each bullet on one line, never wrapped by hand: a GitHub release shows
+     every line break as one.
 4. Write it all to `<temp>/herdr-threads-release-v<version>.md`, where `<temp>` is the system
    temp folder (`$env:TEMP` on Windows, `/tmp` elsewhere). In this order:
    - **Proposed version** and one or two lines of why (major/minor/patch reasoning).
