@@ -500,7 +500,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   on the right Name, then the picker (44 px tiles, then the tile colours). Nothing changes until Save;
   Escape or Cancel leaves it as it was. The footer shows its folder (a click opens it). Renaming also
   renames its tab.
-- The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot, its name, and under it its state in
+- The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot (the rail's colours, `dim` when nothing runs), its name, and under it its state in
   the sidebar's colours ("Needs you" in `blocked`, "Working" and "Working · 2 sub-agents" in `working`,
   else `dim`: "Idle", "Not running"; on Memory also
   "· 4 new memories"). Then Tasks and Memory (the only Start is in Tasks), and "…": Open CLAUDE.md,

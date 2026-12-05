@@ -616,7 +616,7 @@ export default class Bots extends View {
     if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot-message-square", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
     const seg = (id, label) => div().id(`seg-${id}`).h(26).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
-    const off = v.status === "off", color = v.status === "blocked" ? t.blocked : v.status === "working" ? t.working : t.dim;
+    const off = v.status === "off", color = v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim;
     // A new conversation the "…" menu asked for, once.
     const fresh = shared("herdr-claude-bot.fresh");
     if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.clear(v.id, cx); cx.notify(); }); }
