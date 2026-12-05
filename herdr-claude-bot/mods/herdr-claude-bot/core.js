@@ -232,6 +232,15 @@ export function archivable(items, times, now) {
     && times.has(base(i.file)) && now - times.get(base(i.file)) > ARCHIVE_AFTER).map((i) => i.file);
 }
 
+/** What a bot is told when a conversation starts, is cleared or compacted (its SessionStart hook
+ *  prints this): its open work items, by file. */
+export function openWorkText(items) {
+  const open = items.filter((i) => i.status === "working" || i.status === "needs_you" || i.status === "waiting")
+    .sort((a, b) => base(a.file).localeCompare(base(b.file)));
+  if (!open.length) return "No open work items in work/.\n";
+  return `Open work items in work/ (read an item's file before you go on with it):\n${open.map((i) => `- ${base(i.file)}: ${i.title} (${i.status})`).join("\n")}\n`;
+}
+
 /** Whether a change the bots' folder watch saw can change what the lists show: not pictures and
  *  other binary files, not the bots' .claude/ (this mod and Claude write there), and not what is
  *  under a work/ folder's own folders (reports, archive/). */

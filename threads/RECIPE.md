@@ -472,7 +472,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
   lets it read its projects and their memory and run the hc and read-only git commands it works
   with; what it asks before is Claude Code's own call (no ask list or rule from the mod). Hooks:
-  `SessionStart` (startup, resume, compact, clear) reminds it to read its open work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
+  `SessionStart` (startup, compact, clear; a resumed conversation has it already) prints its open
+  work items (file, title, status; working, needs_you, waiting), which the mod keeps in
+  `.claude/open-work.txt` whenever it reads `work/` (`cat`: Git Bash on Windows, sh elsewhere); `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The mod reads `bots/` again when its folder watch sees a change that matters there (not
   pictures, not a bot's `.claude/`, not what is in `work/`'s own folders), else every 5 minutes;

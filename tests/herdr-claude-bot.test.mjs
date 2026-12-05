@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -154,6 +154,11 @@ ok("long-finished items go to the archive, the newest number stays", () => {
   assert.deepEqual(archivable(items, times, now), ["C:/b/work/001-a.md", "C:/b/work/002-b.md"]);
   // No time known: it stays.
   assert.deepEqual(archivable([w("001-a.md", "done"), w("002-b.md", "done")], new Map(), now), []);
+});
+ok("a new conversation is told its open work items", () => {
+  const items = [{ ...w("013-b.md", "waiting"), title: "B" }, { ...w("012-a.md", "working"), title: "A" }, { ...w("011-x.md", "done"), title: "X" }, { ...w("014-c.md", "needs_you"), title: "C" }, { ...w("015-d.md", "canceled"), title: "D" }];
+  assert.equal(openWorkText(items), "Open work items in work/ (read an item's file before you go on with it):\n- 012-a.md: A (working)\n- 013-b.md: B (waiting)\n- 014-c.md: C (needs_you)\n");
+  assert.equal(openWorkText([{ ...w("011-x.md", "done"), title: "X" }]), "No open work items in work/.\n");
 });
 ok("the bots' watch reads again only on changes that matter", () => {
   const r = "C:/Users/me/.herdr-claude-bot";

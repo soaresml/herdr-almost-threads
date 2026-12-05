@@ -5,7 +5,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, appHome, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading } from "./core.js";
+import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText } from "./core.js";
 
 export const SPACE = "herdr-claude-bots";
 export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
@@ -45,6 +45,8 @@ async function load() {
       if (item) items.push(item);
     }
     const memDir = memDirOf(id);
+    // What its next conversation is told (the SessionStart hook prints it).
+    await put(`${dirOf(id)}/.claude/open-work.txt`, openWorkText(items));
     // Its memory is read only while the Memory tab shows it (memory.js).
     out.push({ id, name: cfg.name, look: lookOf(cfg, id), session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
   }
@@ -247,7 +249,9 @@ export async function update(id, { name, avatar, color }) {
 // The bot's .claude/settings.json, written at each start (the person's own choices go to
 // settings.local.json, which Claude writes and this leaves alone): its projects readable and their
 // memory writable (what is only about one project goes there), its folder and the hc commands it works with allowed, and hooks
-// that keep its open work in mind when a conversation starts, resumes or is compacted.
+// that keep its open work in mind when a conversation starts, is cleared or compacted (a resumed one
+// has it already): the list of open items this mod keeps in .claude/open-work.txt, printed with
+// `cat` (Claude Code runs hooks in Git Bash on Windows, sh elsewhere; PowerShell has `cat` too).
 const shells = (rule) => [`Bash(${rule})`, `PowerShell(${rule})`];
 const settingsFor = (id, projects) => JSON.stringify({
   permissions: {
@@ -255,7 +259,7 @@ const settingsFor = (id, projects) => JSON.stringify({
     allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.flatMap((p) => [`Read(${memoryDir("~", p)}/**)`, `Edit(${memoryDir("~", p)}/**)`]), ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
   },
   hooks: {
-    SessionStart: [{ matcher: "startup|resume|compact|clear", hooks: [{ type: "command", command: "echo Read your open work files in work/ before you go on." }] }],
+    SessionStart: [{ matcher: "startup|compact|clear", hooks: [{ type: "command", command: `cat "${dirOf(id)}/.claude/open-work.txt"` }] }],
     PreCompact: [{ hooks: [{ type: "command", command: "echo Keep in the summary: every open work item's id, title and status, and the names of its sub-agents." }] }],
   },
 }, null, 2) + "\n";
