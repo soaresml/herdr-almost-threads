@@ -46,6 +46,9 @@ ok("memory head", () => {
   assert.deepEqual(h, { title: "likes kiwi", at: Date.parse("2026-12-02T17:19:40.244Z") });
   assert.deepEqual(memoryHead("---\nname: fruit\n---\n"), { title: "fruit", at: 0 });
   assert.deepEqual(memoryHead("no header"), { title: "", at: 0 });
+  // Quotes inside quotes come escaped: the title shows them plain.
+  assert.equal(memoryHead('---\ndescription: "what \\"bot 規則\\" means"\n---\n').title, 'what "bot 規則" means');
+  assert.equal(memoryHead("---\ndescription: 'it''s fine'\n---\n").title, "it's fine");
 });
 ok("ago", () => {
   const now = Date.parse("2026-12-04T12:00:00Z"), h = 3600000;

@@ -30,12 +30,18 @@ export function lookOf(cfg, id) {
 export const memoryDir = (home, dir) => `${home.replace(/\\/g, "/")}/.claude/projects/${dir.replace(/[^A-Za-z0-9]/g, "-")}/memory`;
 
 /** What the Memory tab shows of one memory file: its description (else its name) and when Claude last changed it. */
+/** A YAML scalar as written: "…" with its escapes undone (\" \\ \n), '…' with '' as ', else as is. */
+function unquote(s) {
+  if (/^".*"$/.test(s)) { try { return JSON.parse(s); } catch { return s.slice(1, -1).replace(/\\(["\\])/g, "$1"); } }
+  if (/^'.*'$/.test(s)) return s.slice(1, -1).replace(/''/g, "'");
+  return s;
+}
 export function memoryHead(text) {
   const t = (text ?? "").replace(/^﻿/, "").replace(/\r\n/g, "\n");
   const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(t);
   const field = (k) => {
     const v = m && new RegExp(`^\\s*${k}:[ \\t]*(.*)$`, "m").exec(m[1]);
-    return v ? v[1].trim().replace(/^(["'])(.*)\1$/, "$2") : "";
+    return v ? unquote(v[1].trim()) : "";
   };
   const at = Date.parse(field("modified"));
   return { title: field("description") || field("name"), at: Number.isFinite(at) ? at : 0 };
