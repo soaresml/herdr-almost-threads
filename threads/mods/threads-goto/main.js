@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, terminals, shared } from "herdr";
-import { threads, icon, programIcon, badge, ICON, openThread, folderLabel, machineOf } from "./model.js";
+import { threads, icon, programIcon, badge, ICON, openThread, folderLabel, machineOf, strays } from "./model.js";
 import { jumpTo, openFile } from "./actions.js";
 import { run } from "herdr";
 
@@ -50,10 +50,11 @@ export default class GoTo extends View {
     }
     const where = new Map();
     for (const th of ths) for (const a of th.agents) where.set(a.address, th);
+    const lost = new Set(strays().map((s) => s.address)); // no tab to name: "without a tab"
     for (const k of terminals()) {
       if (k.state !== "live") continue;
       const th = where.get(k.address) ?? ths.find((t) => t.subs.some((s) => s.address === k.address));
-      out.push({ kind: "agent", key: "a:" + k.address, k, th, text: `${k.name ?? ""} ${k.address} ${k.program?.name ?? ""} ${th?.title ?? ""}`, rank: k.program?.agent ? 2 : 1 });
+      out.push({ kind: "agent", key: "a:" + k.address, k, th, stray: lost.has(k.address), text: `${k.name ?? ""} ${k.address} ${k.program?.name ?? ""} ${th?.title ?? ""}`, rank: k.program?.agent ? 2 : 1 });
     }
     const files = new Map();
     for (const f of [...(shared("threads.file.recent") ?? []), ...(shared("threads.mentions") ?? [])]) {
@@ -95,7 +96,7 @@ export default class GoTo extends View {
       const k = x.k;
       pic = programIcon(k.program, 15, t.muted) ?? icon("terminal", 15, t.muted);
       title = k.name || k.template || k.program?.name || k.address;
-      sub = `${k.address}${x.th ? " · " + x.th.title : ""}${k.cwd ? " · " + folderLabel(k.cwd) : ""}`;
+      sub = `${k.address}${x.th ? " · " + x.th.title : x.stray ? " · without a tab" : ""}${k.cwd ? " · " + folderLabel(k.cwd) : ""}`;
       right = k.status === "working" ? svg(ICON("spinner")).size(11).text_color(t.working).spin(900)
         : k.status === "blocked" ? div().text_size(11).font_semibold().text_color(t.blocked).child("Needs you") : null;
     } else {

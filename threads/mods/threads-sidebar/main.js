@@ -8,11 +8,15 @@
 // (a click shows it; the list also follows the shown tab when that moves to another machine), each
 // other machine with its Approval count; everything listed is that machine's alone.
 // props.part === "brand": the top row (window drag, sidebar toggle).
+// Above the footer, only while there are any: "N without a tab", the agents whose parent ended and
+// whose tab is gone (strays.js); it opens threads-strays. This copy also keeps what that needs
+// (watchStrays): each sub-agent's home tab as a label, and which missing parents are really gone.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces } from "herdr";
+import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces, hc, terminals } from "herdr";
 import { VERSION, checkIfDue, available } from "./version.js";
-import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState } from "./model.js";
+import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState, placement, strays } from "./model.js";
+import { STRAYS, machineOfAddress } from "./strays.js";
 import { showPanel, panelShows, togglePanel } from "./actions.js";
 
 // A bot's face as herdr-claude-bot draws it: its picture on a tile of its colour (an older engine sends neither).
@@ -69,6 +73,10 @@ export default class Sidebar extends View {
     checkIfDue();
     cx.timer.every(3600000, () => { checkIfDue(); });
     if (checking()) return;
+    this.labeled = new Map(); // address -> the home tab written as its label
+    this.missingSeen = new Map(); // missing parent -> polls in a row it was missing
+    this.startedAt = Date.now();
+    cx.timer.every(3500, (cx) => this.watchStrays(cx));
     // Keys (keys.json "layout:threads"): threads-sidebar.next / prev / search.
     cx.spawn(async (cx) => {
       for (;;) {
@@ -501,6 +509,51 @@ export default class Sidebar extends View {
   /** New tab / New space from this list: on the machine it shows (only when there are several). */
   machineProps() { return machineList().length ? { machine: this.view ?? "" } : {}; }
 
+  /** Every 3.5 s (strays.js): writes each sub-agent's home tab as a label while its chain holds,
+   *  and confirms parents that went missing: absent twice in a row, then not live in hc ls --all
+   *  (not in the app's first 10 s; this computer's only: hc ls doesn't list other machines'). */
+  watchStrays(cx) {
+    if (window()?.visible === false || this.strayBusy) return;
+    const p = placement();
+    for (const [a, tab] of p.homes) {
+      if (this.labeled.get(a) === tab) continue;
+      this.labeled.set(a, tab);
+      hc(["label", a, `${STRAYS.label}=${tab}`]).catch(() => {});
+    }
+    const seen = new Map();
+    for (const a of p.missing) if (machineOfAddress(a) === null) seen.set(a, (this.missingSeen.get(a) ?? 0) + 1);
+    this.missingSeen = seen;
+    // What nothing points at any more is forgotten.
+    const gone = shared(STRAYS.gone) ?? {};
+    const parents = new Set(terminals().map((k) => k.parent).filter(Boolean));
+    const kept = Object.fromEntries(Object.entries(gone).filter(([a]) => parents.has(a)));
+    const write = (next) => { if (JSON.stringify(next) !== JSON.stringify(gone)) setShared(STRAYS.gone, next); };
+    const due = [...seen].filter(([, n]) => n >= 2).map(([a]) => a);
+    if (!due.length || Date.now() - this.startedAt < 10000) { write(kept); return; }
+    this.strayBusy = true;
+    cx.spawn(async () => {
+      try {
+        const ls = await hc(["ls", "--all", "--json"]);
+        if (ls.code === 0) {
+          const all = new Map((JSON.parse(ls.stdout).terminals ?? []).map((k) => [k.address, k]));
+          const next = { ...kept };
+          for (const a of due) { const k = all.get(a); if (k?.state !== "live") next[a] = k?.finished_ms ?? Date.now(); }
+          write(next);
+        }
+      } catch {}
+      this.strayBusy = false;
+    });
+  }
+
+  /** "N without a tab", above the footer while there are any: opens threads-strays' list. */
+  straysRow(t, n) {
+    return h_flex().flex_none().px(8).pb(4).child(h_flex().id("strays").flex_1().h(30).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+      .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Agents whose parent ended and whose tab is gone: look at them, or end them")
+      .on_click(() => openOverlay({ mod: STRAYS.mod, kind: "dialog", frame: "none", width: 520 }))
+      .child(icon("terminal", 13)).child(div().flex_1().child(STRAYS.line(n))));
+  }
+
   footer(t, names = [], all = []) {
     // With other machines, their switch is the footer's first row, full width so names fit.
     return v_flex().flex_none().border_t(1).border_color(t.border)
@@ -553,6 +606,7 @@ export default class Sidebar extends View {
     const body = names.length && !all.length && !this.query.trim() ? [this.emptyMachine(t)] : this.rows(t, all);
     // agent.next / agent.prev walk the threads as listed.
     setAgentOrder(this.visible.flatMap((th) => th.agents.map((a) => a.address)));
+    const lost = strays().length;
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(h_flex().flex_none().px(10).pb(6).gap(2).items_center()
         .child(h_flex().id("search").flex_1().min_w(0).h(32).px(8).gap(8).items_center().rounded(6)
@@ -575,6 +629,7 @@ export default class Sidebar extends View {
           // What follows the bots gets a name like theirs, so the two read as two parts.
           .child(h_flex().flex_none().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(grouped ? "Spaces" : "Tabs")))
         .children(body))
+      .when(lost > 0, (el) => el.child(this.straysRow(t, lost)))
       .child(this.footer(t, names, every));
   }
 }

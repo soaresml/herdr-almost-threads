@@ -4,6 +4,7 @@
 // its branch and where it runs. Read fresh on every render: Herdr's data is live.
 import { svg, image, div } from "gpui-kit";
 import { spaces, panes, agents, terminals, shared, home, machines } from "herdr";
+import { STRAYS, placeAll } from "./strays.js";
 
 // Machines. Every space lives on one: this computer (null) or another from `hc machine ls`.
 // Lists keep them apart, as Herdr's own sidebar does: never one machine's spaces among another's.
@@ -92,33 +93,42 @@ function plainTitle(first, program, tab) {
   return t && !isPath(t) ? t : program?.name || `Tab ${tab.index}`;
 }
 
+/** Where every terminal without a pane belongs (strays.js): the tab of its nearest ancestor with a
+ *  pane, else, once that chain is confirmed broken, its home tab; else a stray. */
+export function placement(ts = terminals(), ps = panes(), sp = spaces()) {
+  const paneTab = new Map();
+  for (const p of ps) if (p.terminal) paneTab.set(p.terminal, p.tab);
+  const tabs = new Map();
+  for (const s of sp) for (const tab of s.tabs ?? []) tabs.set(tab.id, `${s.name} / ${tab.name}`);
+  const down = new Set(machines().filter((m) => m.layout && m.layout !== "ready").map((m) => m.name));
+  return placeAll({
+    terms: ts.map((k) => ({ address: k.address, parent: k.parent ?? null, labels: k.labels ?? {}, agent: Boolean(k.program?.agent), state: k.state, finished_ms: k.finished_ms ?? null })),
+    paneTab, tabs, gone: shared(STRAYS.gone) ?? {}, down,
+  });
+}
+
+/** The agents that lost their tab (threads-strays lists them), newest loss first, with their terminals. */
+export function strays(ts = terminals()) {
+  const term = new Map(ts.map((k) => [k.address, k]));
+  return placement(ts).strays.map((s) => ({ ...s, k: term.get(s.address) })).filter((s) => s.k);
+}
+
 /** Every tab as a thread, in space then tab order. */
 export function threads() {
   const sp = spaces(), ps = panes(), ag = agents(), ts = terminals();
   const term = new Map(ts.map((k) => [k.address, k]));
-  const paneTab = new Map();
-  for (const p of ps) if (p.terminal) paneTab.set(p.terminal, p.tab);
-  // The tab a terminal belongs to: its own pane's, else its nearest ancestor's.
-  const tabOf = (addr) => {
-    const seen = new Set();
-    for (let a = addr; a && !seen.has(a); a = term.get(a)?.parent) {
-      if (paneTab.has(a)) return paneTab.get(a);
-      seen.add(a);
-    }
-    return null;
-  };
-  // Sub-agents and terminals started under the tab's agents (live ones: terminals() has no others;
-  // the Agents tab finds the ended ones with hc ls --all).
+  // Sub-agents and terminals started under the tab's agents (live ones: the Agents tab finds the
+  // ended ones with hc ls --all), and those whose parent ended, back in their home tab (orphan).
+  const where = placement(ts, ps, sp).subs;
   const subsByTab = new Map();
   for (const k of ts) {
-    if (paneTab.has(k.address) || !k.parent || k.state !== "live") continue;
-    const tab = tabOf(k.parent);
-    if (!tab) continue;
-    if (!subsByTab.has(tab)) subsByTab.set(tab, []);
-    subsByTab.get(tab).push({
+    const at = k.state === "live" ? where.get(k.address) : null;
+    if (!at) continue;
+    if (!subsByTab.has(at.tab)) subsByTab.set(at.tab, []);
+    subsByTab.get(at.tab).push({
       address: k.address, parent: k.parent, name: k.name || k.template || null,
       status: kidStatus(k.status), program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
-      title: k.report?.title ?? null, argv: k.argv ?? null,
+      title: k.report?.title ?? null, argv: k.argv ?? null, orphan: at.orphan, missing: at.missing,
     });
   }
   const out = [];
@@ -168,6 +178,8 @@ export function agentTree(th, ended = []) {
     // Nearest listed ancestor (a plain shell between them doesn't count).
     let p = n.parent; const seen = new Set();
     while (p && !known.has(p) && !seen.has(p)) { seen.add(p); p = term.get(p)?.parent; }
+    // One whose parent ended (back in its home tab) hangs on the tab's main agent.
+    if (!(p && known.has(p)) && n.missing && th.lead && th.lead.address !== n.address) p = th.lead.address;
     if (p && known.has(p) && p !== n.address) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(n); } else tops.push(n);
   }
   const rows = [];

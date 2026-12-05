@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Threads Strays",
+  "overlay": { "kind": "dialog", "frame": "none", "width": 520 },
+  "palette": [
+    { "title": "Threads: Agents without a tab", "command": "mod.open", "args": { "name": "threads-strays" }, "words": "strays orphans lost sub-agents background parent ended" }
+  ]
+}

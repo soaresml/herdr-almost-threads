@@ -105,6 +105,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   a second passes), with no slide that once; leaving the list puts it back. Every offset comes
   from the drag or the drop alone, so none can outlive them. Not while searching (the list is
   partial).
+- **N without a tab** (`threads-strays`), only while there are any: over the footer, 8 px in, a
+  30 px row like Recently removed (7 px corners, 12.5 px `dim`, `terminal` 13 px, "2 without a
+  tab"); a click opens the Strays list (see "Strays"). With none, the sidebar is as before.
 - **Footer**, 44 px: Settings and Add machine, and at its right end the version button.
   - **Version button**, 26 px, 8 px in, 7 px corners, 12 px medium `dim`: "Threads 0.1.0";
     a 12 px `chevron-up` after it, always (at 70 % at rest: it reads as a menu, not a label);
@@ -205,6 +208,9 @@ Right of that:
     breaks, never runs past the last one, and has no seam; a see-through theme would show a
     border merely covered below. Each other branch is the card's own, fixed in size.
     A click on one looks at it (see "Looking at an agent").
+    One whose parent ended is back in its home tab (see "Strays"): a card on the main agent's
+    rail like any other (counted in "started n", Agents n, the sidebar and the details card),
+    whose address reads "t1mf · parent ended" (tooltip: "Its parent, t1mc, has ended").
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
@@ -400,6 +406,39 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   Files and Changes likewise read, run git and watch their folder only while their panel tab
   shows and the window is awake; hidden, they note what they missed and read it on showing.
 
+### Strays
+
+`threads/shared/strays.js` (no imports; `node tests/strays.test.mjs`) places every live terminal
+without a pane, for every mod (model.js `placement`, `threads`, `strays`):
+
+- In the tab of its nearest ancestor with a pane, as before. While it is, threads-sidebar writes
+  that tab's id on it as the label `threads-strays.tab` (once per terminal and tab).
+- Its chain broken: an ancestor that ended is on record (`terminals()` keeps it until `hc rm`)
+  and counts at once; one with no record counts only once confirmed gone. threads-sidebar checks
+  every 3.5 s (window awake): missing twice in a row, then not live in `hc ls --all`; not in the
+  app's first 10 s, and only for this computer (`hc ls` doesn't list other machines'). The
+  confirmed ones are shared `threads-strays.gone` ({ address: when }), forgotten once nothing
+  points at them. A machine that isn't ready is left as it was.
+- Then it goes to its home: its label's tab (or its nearest ancestor's) if that tab is still
+  there, else the tab its Herdr `where` label names when exactly one tab has that name. In it,
+  it hangs on the main agent's rail and says "parent ended" (above).
+- With no home it is a stray. Only agents are listed (a server, a command or a shell left
+  running was started with `--outlive-parent` on purpose; what was started outside Herdr has no
+  parent and is never one); an agent under another listed one is counted as "+n under it".
+  Terminals Herdr shows itself (`herdr.tab` label) and loops in the parents are left alone.
+
+The list (`threads-strays`, a 520 px dialog like Recently removed; also "Threads: Agents without a
+tab" in the palette): a 48 px title bar ("Without a tab", `terminal`, ×), then one 54 px row per
+stray, newest loss first: a 30 px `raised` tile with its program icon, its name (13 px medium) and
+in `dim` its address, "its parent t1mc ended 4m ago" or "its tab was closed 2h ago", "+n under
+it", then its folder (last: a long one would cut off the rest); its status (Working with the spinner, Needs you in `blocked`, Idle in `dim`); a
+28 px trash (`dim`, `blocked` on a 12% tint on hover). A click peeks at it (`jumpTo`, which shows
+its home tab first when it has one); the trash ends it at once (`hc kill`, then `hc rm` once it
+has finished; no question: the list holds only agents nobody can reach any more). While the
+pointer is on the list it holds still: an ended one leaves its gap, so the next click can't
+land on the row that moved up; it closes when the last one is gone. Go to marks a stray
+"· without a tab".
+
 ## Bots
 
 `herdr-claude-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
@@ -569,6 +608,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   Working with a duration; a pinned agent's tab sits under Pinned; a settled tab under Settled.
 - Sub-agents started with `hc run --parent` show as a tree in Agents, with their last line; the
   eye button shows the live terminal in a panel tab, and the bar's × closes it.
+- A sub-agent started with `--outlive-parent` whose parent is killed stays on its tab's main agent
+  with "parent ended"; with its tab closed too, the sidebar shows "1 without a tab", whose list
+  peeks at it and ends it from the trash.
 - The New tab dialog lists the installed agents and starts a tab running the one picked.
 - An agent printing `src\db\schema.sql:10`, `review-orders` (a sub-agent's name), a GitHub URL and
   `PR #131` gives four Mentions rows; clicking the file opens it in Files with line 10 lit.

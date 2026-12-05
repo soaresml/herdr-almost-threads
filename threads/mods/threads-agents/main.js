@@ -6,6 +6,8 @@
 // their own column, as tall as they are, under the parent's icon; a dot on the rail and a short
 // branch reach each one's first row. Colour is only for status. On this tab's main agent,
 // "started 4" folds what it started (a sub-agent's few are plain on its rail).
+// One whose parent ended, back in its home tab (strays.js), hangs on the main agent and says
+// "parent ended" by its address.
 // A click looks at it, as everywhere (actions.js jumpTo): an agent with a pane gets focus, one
 // without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
@@ -208,7 +210,9 @@ export default class Agents extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).font_medium()
         .text_size(depth === 0 ? 13.5 : slim ? 12.5 : 13).when(depth === 0, (el) => el.font_semibold()).child(label))
       .when(Boolean(chip), (el) => el.child(chip))
-      .when(!slim, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(shortAddress(r.address))))
+      .when(!slim, (el) => el.child(div().id(`addr-${r.address}`).flex_none().text_size(11).text_color(t.dim)
+        .when(Boolean(r.orphan), (el) => el.tooltip(`Its parent, ${shortAddress(r.missing)}, has ended`))
+        .child(r.orphan ? `${shortAddress(r.address)} · parent ended` : shortAddress(r.address))))
       .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(s.color)
         .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
         .child(s.text))

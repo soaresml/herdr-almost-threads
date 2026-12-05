@@ -1,7 +1,9 @@
 // What the threads mods do to the window: jump to an agent, watch one in the side panel, open a
-// file in the Files tab, put text in an agent's prompt. Only "herdr" imports, so a link handler
-// (link.js, which runs without a view) can use it too. Synced into each mod by install.ps1.
+// file in the Files tab, put text in an agent's prompt. Only "herdr" imports (and strays.js, which
+// has none), so a link handler (link.js, which runs without a view) can use it too. Synced into
+// each mod by install.ps1.
 import { spaces, panes, terminals, layout, run, shared, setShared, exec, window, notify, openOverlay } from "herdr";
+import { STRAYS } from "./strays.js";
 
 export function find(node, id) {
   if (node?.id === id) return node;
@@ -132,13 +134,16 @@ export function jumpTo(address) {
     notify({ title: "Not running", body: `${address} has ended.`, level: "info", timeout: 2500 });
     return null;
   }
-  // Over the tab it belongs to: the nearest ancestor with a pane.
+  // Over the tab it belongs to: the nearest ancestor with a pane, else (its parent ended) its home.
   const seen = new Set();
+  let shown = false;
   for (let a = term.get(address)?.parent; a && !seen.has(a); a = term.get(a)?.parent) {
     seen.add(a);
     const p = panes().find((x) => x.terminal === a);
-    if (p) { showTab(p.tab); break; }
+    if (p) { showTab(p.tab); shown = true; break; }
   }
+  const home = term.get(address)?.labels?.[STRAYS.label];
+  if (!shown && home && spaces().some((s) => s.tabs.some((t) => t.id === home))) showTab(home);
   peek(address);
   return "peek";
 }
