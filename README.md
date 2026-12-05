@@ -46,7 +46,7 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   moves it into the side panel or closes it.
 - **Nothing lost in the background.** A sub-agent whose parent ended stays in its tab, marked
   "parent ended". One whose tab is gone too shows up at the bottom of the sidebar ("1 without a
-  tab"): look at it or end it from there.
+  tab"), and so does a server, command or shell left that way: look at it or end it from there.
 - **New tab / New sub-agent** (`Ctrl+Shift+T`). A plain Terminal, or an agent (Shift+click
   several: one tab each) with flags, Claude's Code Mode, or a new worktree. You tell the agent
   what to do in its own input once it opens.

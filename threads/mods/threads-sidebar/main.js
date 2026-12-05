@@ -8,8 +8,8 @@
 // (a click shows it; the list also follows the shown tab when that moves to another machine), each
 // other machine with its Approval count; everything listed is that machine's alone.
 // props.part === "brand": the top row (window drag, sidebar toggle).
-// Above the footer, only while there are any: "N without a tab", the agents whose parent ended and
-// whose tab is gone (strays.js); it opens threads-strays. This copy also keeps what that needs
+// Above the footer, only while there are any: "N without a tab", the terminals (agents or not) whose
+// parent ended and whose tab is gone (strays.js); it opens threads-strays. This copy also keeps what that needs
 // (watchStrays): each sub-agent's home tab as a label, and which missing parents are really gone.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -549,7 +549,7 @@ export default class Sidebar extends View {
   straysRow(t, n) {
     return h_flex().flex_none().px(8).pb(4).child(h_flex().id("strays").flex_1().h(30).px(8).gap(8).items_center().rounded(7).cursor_pointer()
       .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Agents whose parent ended and whose tab is gone: look at them, or end them")
+      .tooltip("Agents and terminals whose parent ended and whose tab is gone: look at them, or end them")
       .on_click(() => openOverlay({ mod: STRAYS.mod, kind: "dialog", frame: "none", width: 520 }))
       .child(icon("terminal", 13)).child(div().flex_1().child(STRAYS.line(n))));
   }

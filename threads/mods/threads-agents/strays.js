@@ -1,11 +1,11 @@
-// Strays: where each terminal without a pane belongs, and which agents have lost their tab.
+// Strays: where each terminal without a pane belongs, and which have lost their tab.
 // No imports (node tests/strays.test.mjs): model.js feeds it Herdr's data.
 //
 // A terminal without a pane belongs to the tab of its nearest ancestor with a pane. When that
 // chain breaks (an ancestor ended, or was removed with hc rm), it goes back to its home: the tab
 // it was last seen in (written as a label while the chain held), else the tab its Herdr "where"
 // label names, when exactly one tab has that name. With neither, it is a stray: listed by
-// threads-strays when it is an agent. An ancestor that ended is on record (certain); one with no
+// threads-strays, agent or not (one that never had a parent is never a stray). An ancestor that ended is on record (certain); one with no
 // record at all counts only once confirmed gone (`gone`, kept by threads-sidebar: missing twice
 // in a row, then not in hc ls --all as live), so a reconnect, a core restart or an app start
 // doesn't scatter anything.
@@ -35,7 +35,7 @@ export const machineOfAddress = (a) => (a && a.includes("/") ? a.slice(0, a.last
  *         is the one that ended, so it says "parent ended")
  *   homes: Map address -> tab: home labels to write (placed through a live chain, label differs)
  *   missing: Set of ancestors not live and not yet confirmed gone (to check)
- *   strays: [{ address, missing, since, reason: "parent" | "tab", under }] newest loss first
+ *   strays: [{ address, agent, missing, since, reason: "parent" | "tab", under }] newest loss first
  */
 export function placeAll({ terms, paneTab, tabs, gone = {}, down = new Set(), label = STRAYS.label }) {
   const all = new Map(), live = new Map();
@@ -88,20 +88,19 @@ export function placeAll({ terms, paneTab, tabs, gone = {}, down = new Set(), la
     lost.set(k.address, { k, chain, missing: gap, since, reason: labelled.length ? "tab" : "parent" });
   }
 
-  // Listed: agents among the lost with no listed agent above them; those below one count as "under".
+  // Listed: every lost one (agent, server, command or shell) with no lost agent above it (an agent
+  // speaks for what it started; one under a lost server is still listed itself). "under": the lost
+  // ones below a listed one, which end with it.
   const strays = [];
   const listed = new Map();
   for (const [address, s] of lost) {
-    if (!s.k.agent) continue;
     if (s.chain.slice(1).some((c) => lost.get(c.address)?.k.agent)) continue;
-    const row = { address, missing: s.missing, since: s.since, reason: s.reason, under: 0 };
+    const row = { address, agent: Boolean(s.k.agent), missing: s.missing, since: s.since, reason: s.reason, under: 0 };
     listed.set(address, row);
     strays.push(row);
   }
   for (const s of lost.values()) {
-    if (listed.has(s.k.address)) continue;
-    const top = [...s.chain.slice(1)].reverse().find((c) => listed.has(c.address));
-    if (top) listed.get(top.address).under++;
+    for (const c of s.chain.slice(1)) if (listed.has(c.address)) listed.get(c.address).under++;
   }
   strays.sort((a, b) => (b.since ?? 0) - (a.since ?? 0) || a.address.localeCompare(b.address));
   return { subs, homes, missing, strays };
@@ -111,4 +110,11 @@ export function placeAll({ terms, paneTab, tabs, gone = {}, down = new Set(), la
 export function strayReason(s, when) {
   const t = !when ? "" : when === "now" ? " just now" : ` ${when} ago`;
   return s.reason === "tab" ? `its tab was closed${t}` : `its parent ${s.missing.slice(s.missing.lastIndexOf("/") + 1)} ended${t}`;
+}
+
+/** What a terminal runs, as one line ("npm run dev"): an argument with a space in quotes, cut
+ *  with "…" past `max` characters. "" without an argv. */
+export function commandLine(argv, max = 40) {
+  const line = (argv ?? []).map((a) => (/\s/.test(a) || a === "" ? `"${a}"` : a)).join(" ");
+  return line.length > max ? line.slice(0, max - 1).trimEnd() + "…" : line;
 }

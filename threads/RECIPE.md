@@ -422,19 +422,22 @@ without a pane, for every mod (model.js `placement`, `threads`, `strays`):
 - Then it goes to its home: its label's tab (or its nearest ancestor's) if that tab is still
   there, else the tab its Herdr `where` label names when exactly one tab has that name. In it,
   it hangs on the main agent's rail and says "parent ended" (above).
-- With no home it is a stray. Only agents are listed (a server, a command or a shell left
-  running was started with `--outlive-parent` on purpose; what was started outside Herdr has no
-  parent and is never one); an agent under another listed one is counted as "+n under it".
+- With no home it is a stray, agent or not: a server, a command or a shell is listed too, on
+  the same terms (it had a parent, that parent is certainly gone, no pane, no home). What never
+  had a parent (`--no-parent`, started outside Herdr) is never one. Anything under a listed agent
+  is counted as its "+n under it" instead of listed; an agent under a listed server is still
+  listed itself, and counted under the server too (it ends with it).
   Terminals Herdr shows itself (`herdr.tab` label) and loops in the parents are left alone.
 
 The list (`threads-strays`, a 520 px dialog like Recently removed; also "Threads: Agents without a
 tab" in the palette): a 48 px title bar ("Without a tab", `terminal`, ×), then one 54 px row per
-stray, newest loss first: a 30 px `raised` tile with its program icon, its name (13 px medium) and
-in `dim` its address, "its parent t1mc ended 4m ago" or "its tab was closed 2h ago", "+n under
-it", then its folder (last: a long one would cut off the rest); its status (Working with the spinner, Needs you in `blocked`, Idle in `dim`); a
+stray, newest loss first: a 30 px `raised` tile with its program icon (not an agent: `terminal`),
+its name (13 px medium) and in `dim` (not an agent: first what it runs, its argv on one line,
+cut at 40 characters with "…") its address, "its parent t1mc ended 4m ago" or "its tab was closed 2h ago", "+n under
+it", then its folder (last: a long one would cut off the rest); its status (Working with the spinner, Needs you in `blocked`, Idle in `dim`; none for one that isn't an agent and reports nothing); a
 28 px trash (`dim`, `blocked` on a 12% tint on hover). A click peeks at it (`jumpTo`, which shows
 its home tab first when it has one); the trash ends it at once (`hc kill`, then `hc rm` once it
-has finished; no question: the list holds only agents nobody can reach any more). While the
+has finished; no question: the list holds only what nobody can reach any more). While the
 pointer is on the list it holds still: an ended one leaves its gap, so the next click can't
 land on the row that moved up; it closes when the last one is gone. Go to marks a stray
 "· without a tab".

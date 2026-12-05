@@ -1,6 +1,6 @@
 // Tests for threads/shared/strays.js (no Herdr needed): node tests/strays.test.mjs
 import assert from "node:assert/strict";
-import { placeAll, strayReason, machineOfAddress, STRAYS } from "../threads/shared/strays.js";
+import { placeAll, strayReason, commandLine, machineOfAddress, STRAYS } from "../threads/shared/strays.js";
 
 let n = 0, failed = 0;
 function ok(name, fn) {
@@ -52,7 +52,7 @@ ok("a child without its own label goes home with its ancestor's", () => {
 });
 ok("whole chain gone, no home: a stray, with what hangs under it counted", () => {
   const r = world([t("t2", "t0"), t("t3", "t2"), t("t4", "t3", { agent: false })], { t0: 9 });
-  assert.deepEqual(r.strays, [{ address: "t2", missing: "t0", since: 9, reason: "parent", under: 2 }]);
+  assert.deepEqual(r.strays, [{ address: "t2", agent: true, missing: "t0", since: 9, reason: "parent", under: 2 }]);
   assert.equal(r.subs.size, 0);
 });
 ok("home tab closed: a stray that says its tab was closed", () => {
@@ -72,13 +72,31 @@ ok("a loop in the parents: no tab, no stray, no hang", () => {
   assert.equal(r.strays.length, 0);
   assert.equal(r.missing.size, 0);
 });
-ok("not agents: servers, commands and shells are never listed", () => {
+ok("not agents: a server, a command or a shell whose parent ended is listed too, marked", () => {
   const r = world([t("t2", "t0", { agent: false })], { t0: 1 });
+  assert.deepEqual(r.strays, [{ address: "t2", agent: false, missing: "t0", since: 1, reason: "parent", under: 0 }]);
+});
+ok("not agents: waits for the gap like an agent does", () => {
+  const r = world([t("t2", "t0", { agent: false })]);
+  assert.equal(r.strays.length, 0);
+  assert.deepEqual([...r.missing], ["t0"]);
+});
+ok("not agents with a pane, or never with a parent (--no-parent, outside Herdr): never listed", () => {
+  const r = world([t("t2", "t0", { agent: false }), t("t3", null, { agent: false }), t("t4", null, { agent: false, labels: { [L]: "Z" } })], { t0: 1 }, { panes: [["t2", "A"]] });
+  assert.equal(r.strays.length + r.subs.size + r.missing.size, 0);
+});
+ok("not agents with a home tab go home, not into the list", () => {
+  const r = world([t("t2", "t0", { agent: false, labels: { [L]: "B" } })], { t0: 1 });
+  assert.equal(r.subs.get("t2").tab, "B");
   assert.equal(r.strays.length, 0);
 });
-ok("an agent under a lost server is listed itself", () => {
+ok("an agent under a lost server is listed itself; the server counts it under it", () => {
   const r = world([t("t2", "t0", { agent: false }), t("t3", "t2")], { t0: 1 });
-  assert.deepEqual(r.strays.map((s) => s.address), ["t3"]);
+  assert.deepEqual(r.strays.map((s) => [s.address, s.agent, s.under]), [["t2", false, 1], ["t3", true, 0]]);
+});
+ok("a server under a lost agent counts under it, not listed", () => {
+  const r = world([t("t2", "t0"), t("t3", "t2", { agent: false })], { t0: 1 });
+  assert.deepEqual(r.strays.map((s) => [s.address, s.under]), [["t2", 1]]);
 });
 ok("started outside Herdr (no parent): never a stray", () => {
   const r = world([t("t2"), t("t3", null, { labels: { [L]: "Z" } })], {});
@@ -125,6 +143,12 @@ ok("what each row says", () => {
   assert.equal(strayReason({ reason: "parent", missing: "box/t1mc" }, "4m"), "its parent t1mc ended 4m ago");
   assert.equal(strayReason({ reason: "tab", missing: "t1" }, "now"), "its tab was closed just now");
   assert.equal(strayReason({ reason: "parent", missing: "t1" }, ""), "its parent t1 ended");
+});
+ok("what a terminal runs, as one line", () => {
+  assert.equal(commandLine(["npm", "run", "dev"]), "npm run dev");
+  assert.equal(commandLine(["node", "my server.js"]), 'node "my server.js"');
+  assert.equal(commandLine(null), "");
+  assert.equal(commandLine(["python", "-m", "http.server", "8000", "--directory", "C:/a/long/folder"], 24), "python -m http.server 8\u2026");
 });
 
 console.log(`\n${n - failed}/${n} passed`);

@@ -1,6 +1,7 @@
-// Threads Strays: the agents whose parent ended and whose tab is gone (strays.js decides which:
-// live agents without a pane, their chain broken, no home tab; never servers, commands, shells or
-// what was started outside Herdr). A dialog opened by the sidebar's "N without a tab". One list,
+// Threads Strays: the terminals whose parent ended and whose tab is gone (strays.js decides which:
+// live ones without a pane, their chain broken, no home tab: agents, and servers, commands and
+// shells, shown by a terminal icon and what they run; never one that had no parent, like what was
+// started outside Herdr). A dialog opened by the sidebar's "N without a tab". One list,
 // the newest loss first. A click peeks at one (actions.js jumpTo); the trash ends it and removes
 // it at once (no question: the list holds only what nobody can reach any more). While the pointer
 // is on the list it holds still: an ended one leaves a gap, so the next click can't land on the
@@ -10,7 +11,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay, hc, notify } from "herdr";
 import { strays, icon, programIcon, folderLabel, ago, unwatch, ICON } from "./model.js";
 import { jumpTo } from "./actions.js";
-import { STRAYS, strayReason } from "./strays.js";
+import { STRAYS, strayReason, commandLine } from "./strays.js";
 
 const ROW = 54, GAP = 2;
 const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
@@ -60,21 +61,23 @@ export default class Strays extends View {
   rows() { return strays().filter((s) => !this.ending.has(s.address)); }
 
   row(t, s) {
-    const k = s.k, st = (STATUS[k.status] ?? STATUS.idle)(t);
+    const k = s.k;
+    // Not an agent: a terminal icon, what it runs first, and a status only if it reports one.
+    const st = s.agent || k.status ? (STATUS[k.status] ?? STATUS.idle)(t) : null;
     const name = k.name || k.template || k.program?.name || shortAddress(k.address);
     // Why it is here before its folder: a long folder would cut it off.
-    const sub = [shortAddress(k.address), strayReason(s, ago(s.since)), s.under ? `+${s.under} under it` : "", folderLabel(k.cwd)].filter(Boolean).join(" · ");
+    const sub = [s.agent ? "" : commandLine(k.argv), shortAddress(k.address), strayReason(s, ago(s.since)), s.under ? `+${s.under} under it` : "", folderLabel(k.cwd)].filter(Boolean).join(" · ");
     return h_flex().id(`st-${k.address}`).flex_none().h(ROW).px(8).gap(10).items_center().rounded(8).cursor_pointer()
       .hover((el) => el.bg(t.hover)).tooltip("Peek at it (Esc closes)")
       .on_click(() => { this.close(); jumpTo(k.address); })
       .child(h_flex().size(30).flex_none().rounded(8).items_center().justify_center().bg(t.raised)
-        .child(programIcon(k.program, 15, t.muted) ?? icon("bot", 15, t.muted)))
+        .child(s.agent ? programIcon(k.program, 15, t.muted) ?? icon("bot", 15, t.muted) : icon("terminal", 15, t.muted)))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(name))
         .child(div().truncate().text_size(12).text_color(t.dim).child(sub)))
-      .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(st.color)
+      .when(Boolean(st), (el) => el.child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(st.color)
         .when(Boolean(st.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
-        .child(st.text))
+        .child(st.text)))
       .child(div().id(`st-end-${k.address}`).size(28).flex_none().flex().items_center().justify_center().rounded(7).cursor_pointer()
         .text_color(t.dim).hover((el) => el.bg(t.blocked + "1f").text_color(t.blocked)).tooltip("End it and remove it")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -103,6 +106,6 @@ export default class Strays extends View {
           cx.notify();
         })
         .children(n ? list.map((s) => (s.gap ? div().flex_none().h(ROW) : this.row(t, s)))
-          : [div().px(8).py(10).text_size(13).text_color(t.dim).child("Nothing here: every agent has its tab.")]));
+          : [div().px(8).py(10).text_size(13).text_color(t.dim).child("Nothing here: every terminal has its tab.")]));
   }
 }
