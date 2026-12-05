@@ -7,14 +7,14 @@
 // Reads each agent's screen and history (`hc read --lines`) while this tab shows.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, hc, exec, run, home, readTextFile, layout, terminals, setShared, checking, window } from "herdr";
+import { theme, hc, exec, run, home, readTextFile, layout, terminals, shared, setShared, checking, window } from "herdr";
 import * as fs from "fs/promises";
 import { threads, currentThread, icon, programIcon, ICON, find } from "./model.js";
 import { jumpTo, openInPanel, openFile, openInEditor, openUrl, insertText, mentionText } from "./actions.js";
 import { extractRefs, resolvePath, rootsIn } from "./refs.js";
 import { transcriptText } from "./transcript.js";
 
-const HISTORY = 2000;
+const HISTORY = 500;
 const base = (p) => (p ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
 const rel = (p, cwd) => {
   const n = (s) => (s ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -31,15 +31,14 @@ const SECTIONS = [
 export default class Mentions extends View {
   init(_props, cx) {
     this.refs = []; this.scanned = null; this.busy = false; this.query = ""; this.closed = new Set();
-    this.exists = new Map(); this.dirs = new Map(); this.tx = new Map();
+    this.exists = new Map(); this.dirs = new Map(); this.tx = new Map(); this.src = new Map();
     this.search = InputState.new({ value: "", placeholder: "Filter mentions" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value().trim().toLowerCase(); cx.notify(); });
     if (checking()) return;
     cx.spawn(async (cx) => {
       for (;;) {
         // Hidden window (screen asleep): read once per thread, then wait.
-        const fresh = currentThread(threads())?.id !== this.thread;
-        if (this.shown() && (window()?.visible !== false || fresh)) { try { await this.scan(cx); this.err = null; } catch (e) { this.err = String(e?.stack ?? e); cx.notify(); } }
+        if (this.shown() && (window()?.visible !== false || currentThread(threads())?.id !== this.thread)) { try { await this.scan(cx); this.err = null; } catch (e) { this.err = String(e?.stack ?? e); cx.notify(); } }
         await cx.sleep(this.shown() ? 4000 : 1000);
       }
     });
@@ -92,25 +91,29 @@ export default class Mentions extends View {
         const term = byAddr.get(addr);
         if (!term) continue;
         const r = await hc(["read", addr, "--lines", String(HISTORY)]);
-        // Claude Code keeps almost no scrollback: add what its transcript says (read again when
-        // its state changes, or every 30 s while it works). Screen last, so it counts as newest.
+        // Claude Code keeps almost no scrollback: add what its transcript says (read again only
+        // when its turn or state changes; the screen covers the turn in progress). Screen last,
+        // so it counts as newest.
         let said = "";
         if (term.program?.key === "claude" || /claude/i.test(term.program?.name ?? "") || /claude/i.test(term.agent ?? "")) {
           const key = `${term.status}|${term.turn ?? ""}`;
           const old = this.tx.get(addr);
-          if (old && old.key === key && !(term.status === "working" && Date.now() - old.at > 30000)) said = old.text;
-          else { said = await transcriptText(addr); this.tx.set(addr, { key, at: Date.now(), text: said }); }
+          if (old && old.key === key) said = old.text;
+          else { said = await transcriptText(addr); this.tx.set(addr, { key, text: said }); }
         }
         const text = said + "\n" + (r?.stdout ?? "");
         const cwd = term.cwd ?? th.cwd;
         const remote = term.machine && term.machine !== "local" ? term.machine : null;
-        let roots = null;
-        for (const ref of extractRefs(text)) {
+        // The same text as last time: keep what was found in it instead of scanning it again.
+        let src = this.src.get(addr);
+        if (src?.text !== text) { src = { text, refs: extractRefs(text), roots: null, names: null, named: [] }; this.src.set(addr, src); }
+        let roots = src.roots;
+        for (const ref of src.refs) {
           if (ref.kind === "file") {
             let path = resolvePath(ref.path, cwd, home());
             // Relative and not in the terminal's folder: try the folders the output works in.
             if (!remote && !/^([A-Za-z]:)?[\\/]|^~/.test(ref.path) && !(await this.isFile(path))) {
-              roots ??= [...new Set([...rootsIn(text, home()), ...(th.space?.folder ? [th.space.folder.replace(/\\/g, "/")] : [])])].slice(0, 12);
+              roots ??= src.roots = [...new Set([...rootsIn(text, home()), ...(th.space?.folder ? [th.space.folder.replace(/\\/g, "/")] : [])])].slice(0, 12);
               for (const root of roots) {
                 const p = resolvePath(ref.path, root, home());
                 if (await this.isFile(p)) { path = p; break; }
@@ -138,10 +141,15 @@ export default class Mentions extends View {
           }
         }
         // Terminals named with `hc run --name` count when the name shows up.
-        for (const n of names) {
-          if (n.address === addr || seen.has("a:" + n.address)) continue;
-          const re = new RegExp(`(^|[^\\w-])${n.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w-])`);
-          if (re.test(text)) { seen.add("a:" + n.address); out.push({ kind: "address", address: n.address, from: addr, key: "a:" + n.address }); }
+        const nameKey = names.map((n) => n.address + "=" + n.name).join("|");
+        if (src.names !== nameKey) {
+          src.names = nameKey;
+          src.named = names.filter((n) => n.address !== addr && new RegExp(`(^|[^\\w-])${n.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w-])`).test(text)).map((n) => n.address);
+        }
+        for (const a of src.named) {
+          if (seen.has("a:" + a)) continue;
+          seen.add("a:" + a);
+          out.push({ kind: "address", address: a, from: addr, key: "a:" + a });
         }
         await cx.sleep(0);
       }
@@ -150,8 +158,11 @@ export default class Mentions extends View {
       this.refs = out.filter((r) => !(r.kind === "file" && !r.line && withLine.has(r.path.toLowerCase())));
       this.scanned = Date.now();
       this.thread = th.id;
-      // Go to (threads-goto) lists these files too.
-      setShared("threads.mentions", out.filter((r) => r.kind === "file").slice(0, 40).map((r) => ({ path: r.path, line: r.line ?? null, on: r.on ?? null, from: r.from })));
+      for (const a of [...this.src.keys()]) if (!sources.includes(a)) this.src.delete(a);
+      // Go to (threads-goto) lists these files too. Written only when they changed: every write
+      // redraws every mod and rewrites shared.json.
+      const files = out.filter((r) => r.kind === "file").slice(0, 40).map((r) => ({ path: r.path, line: r.line ?? null, on: r.on ?? null, from: r.from }));
+      if (JSON.stringify(files) !== JSON.stringify(shared("threads.mentions") ?? null)) setShared("threads.mentions", files);
     } finally {
       this.busy = false;
       cx.notify();
@@ -255,7 +266,7 @@ export default class Mentions extends View {
           .child(Input.new(this.search).flex_1().min_w(0).h(28).text_size(13).text_color(t.foreground)))
         .child(this.busy
           ? div().size(24).flex().items_center().justify_center().child(svg(ICON("spinner")).size(12).text_color(t.dim).spin(900))
-          : this.btn(t, "m-refresh", "refresh-cw", "Read again", (_e, cx) => cx.spawn(async (cx) => this.scan(cx)))))
+          : this.btn(t, "m-refresh", "refresh-cw", "Read again", (_e, cx) => { this.tx.clear(); this.src.clear(); cx.spawn(async (cx) => this.scan(cx)); })))
       .child(sections.length ? list : empty);
   }
 }

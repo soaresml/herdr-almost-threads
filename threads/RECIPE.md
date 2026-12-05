@@ -385,18 +385,19 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   folder opens in the tree; other folders, paths Herdr couldn't resolve and other layouts go on
   to Herdr's opener.
   Ctrl+click on a live address peeks at it (Herdr's own).
-- Mentions reads `hc read <terminal> --lines 2000` for the tab's agents, sub-agents and shells
+- Mentions reads `hc read <terminal> --lines 500` for the tab's agents, sub-agents and shells
   every 4 s while it shows (once per tab while the window is hidden). Claude Code redraws in
   place and keeps almost no scrollback, so for a Claude agent it also reads the last 400 KB of
   its session transcript (`hc get` pid -> `~/.claude/sessions/<pid>.json` -> the `.jsonl` under
   `~/.claude/projects`): its replies, and the exact paths its Read/Edit/Write calls used. That is
-  read again when the agent's state changes, or every 30 s while it works.
+  read again only when the agent's turn or state changes (the screen shows the turn under way).
+  A source whose text is the same as last time isn't searched again.
 - A relative path that isn't in the terminal's folder is tried against the folders the output
   itself names (absolute paths, `cd` targets, `/c/...` Git Bash paths, and their parents), then
   the space's folder: agents often print paths relative to the space, not where they started. Paths may be relative,
   `~/`, absolute, with `\` or `/`, Chinese names, `:line`, `:line:col`, `:a-b` or `#L12`; a path
   counts only if that file exists (folder listings, cached 30 s). The files go to shared
-  `threads.mentions` for Go to.
+  `threads.mentions` for Go to, written only when they change (every write redraws every mod).
 - Putting text in a prompt goes through the clipboard and `terminal.paste` (mods can't type);
   the clipboard comes back after 0.6 s. Nothing is sent: Enter stays the person's.
 - Ctrl+Shift+M shows Mentions (again: hides the panel). The command lives in `threads-header`:
