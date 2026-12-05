@@ -1,4 +1,4 @@
-# Threads New Tab
+# Threads New Tab & Space
 
 A New tab and New space dialog for any Herdr layout, from the Threads layout. New tab: pick a
 space, then a plain Terminal or an agent: Claude Code, Codex, any agent Herdr knows, with
@@ -6,7 +6,7 @@ flags, Claude's Code Mode or a new Git worktree; Shift+click several agents to s
 each. You tell the agent what to do in its own input, once it opens. New space: always a new space, on the machine you pick,
 in any folder (also one another space already works in). Every field is optional.
 
-![Threads New Tab](preview.png)
+![Threads New Tab & Space](preview.png)
 
 ## What you see
 

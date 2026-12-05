@@ -6,13 +6,15 @@
                                                     there: save them with 'get threads.file.recent'
                                                     first and put them back with 'set')
     python preview/herdr_do.py new <space-id>       New tab in a space, Claude Code and Codex picked
+    python preview/herdr_do.py space <query>        New space on this computer, <query> typed in its
+                                                    folder search
     python preview/herdr_do.py restore              put back what 'new' patched (runs install.ps1)
     python preview/herdr_do.py close                close every overlay
     python preview/herdr_do.py get <key>            a shared value (JSON), to put it back afterwards
     python preview/herdr_do.py set <key> <json>     put one back
 
-'new' patches the installed threads-new so it opens with two agents picked (Shift+click is not
-kept anywhere); 'restore' reinstalls the layout, which undoes it. The repository is not changed.
+'new' and 'space' patch the installed threads-new so it opens with two agents picked (Shift+click
+is not kept anywhere) or a search typed; 'restore' reinstalls the layout, which undoes it. The repository is not changed.
 """
 import json
 import shutil
@@ -55,7 +57,9 @@ def patch_new():
     p = HERDR / "mods" / "threads-new" / "main.js"
     b = p.read_text(encoding="utf-8")
     for old, new in [("this.agent = last.agent ?? TERMINAL;", "this.agent = props()?.demoAgent ?? last.agent ?? TERMINAL;"),
-                     ("this.extra = new Set();", "this.extra = new Set(props()?.demoExtra ?? []);")]:
+                     ("this.extra = new Set();", "this.extra = new Set(props()?.demoExtra ?? []);"),
+                     ('if (this.mode === "space") this.addProject(cx);',
+                      'if (this.mode === "space") this.addProject(cx);\n    if (p.demoQuery) cx.timer.after(800, (cx) => { this.folder.set_value(p.demoQuery); this.folderChanged(cx); cx.notify(); });')]:
         if new not in b:
             if b.count(old) != 1:
                 raise SystemExit(f"threads-new changed: can't find {old!r}; update herdr_do.py")
@@ -80,6 +84,11 @@ def main(a):
         patch_new()
         sh("herdr-app", "check", str(HERDR / "mods" / "threads-new"))
         props = json.dumps({"space": a[1], "demoAgent": "claude", "demoExtra": ["codex"]})
+        run_js(f'openOverlay({{ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: {props} }});')
+    elif cmd == "space":
+        patch_new()
+        sh("herdr-app", "check", str(HERDR / "mods" / "threads-new"))
+        props = json.dumps({"add": True, "machine": "", "demoQuery": a[1]})
         run_js(f'openOverlay({{ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: {props} }});')
     elif cmd == "restore":
         subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(REPO / "install.ps1")], check=True)

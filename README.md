@@ -12,7 +12,7 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | [**threads**](threads) | The layout: a thread list on the left, a header with the tab's state and sub-agents, a side panel for sub-agents, Files and Mentions, and a New tab dialog. Includes all its mods. |
 | [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
 | [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
-| [**threads-new**](threads-new) | The layout's New tab dialog, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
+| [**threads-new**](threads-new) | The layout's New tab and New space dialogs, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
 
 Made for Windows. macOS and Linux should mostly work but are untested.
 
@@ -129,11 +129,11 @@ The Files of the layout, for whatever layout you use. Nothing else of Threads is
 Install: copy `threads-files/mods/threads-files` into `~/.config/herdr-app/mods/`, or ask your
 agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/threads-files".
 
-## threads-new
+## Threads New Tab & Space
 
-![Threads New Tab](threads-new/preview.png)
+![Threads New Tab & Space](threads-new/preview.png)
 
-The New tab dialog of the layout, for whatever layout you use.
+The layout's New tab and New space dialogs, for whatever layout you use (`threads-new`).
 
 - **Terminal first, then any agent Herdr knows.** Shift+click several agents to start one tab
   each. No message box: you type into the agent itself, with its own commands and `@` files.

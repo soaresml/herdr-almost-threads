@@ -116,16 +116,24 @@ herdr-app do layout.switch '{"name":"threads"}'
 
 ## threads-new/preview.png
 
-New tab in acme-store with Claude Code and Codex both picked ("2 tabs, one each").
+Two dialogs side by side (`demo.py up` first, for the acme-store space): New tab in acme-store
+with Claude Code and Codex both picked ("2 tabs, one each"), and New space with "acme" typed in its
+folder search, acme-store's row marked "1 space".
 
 ```powershell
 python preview/herdr_do.py new <acme-store's space id>   # in ~/threads-demo/.preview.json: lead.space
 herdr-app shot $env:TEMP\new.png
-python preview/render.py new $env:TEMP\new.png --crop 550,383,1250,742
+python preview/herdr_do.py close
+python preview/herdr_do.py space acme                # New space, "acme" typed
+herdr-app shot $env:TEMP\space.png
+python preview/render.py new $env:TEMP\new.png --crop 550,383,1250,742 `
+  --shot2 $env:TEMP\space.png --crop2 550,268,1250,857
 python preview/herdr_do.py restore
 ```
 
-The dialog's height follows its content: find its box in the shot again when it changes.
+A dialog's height follows its content: find each box in its shot again when it changes. The
+poster lays them out with `layout=pair` (`poster/index.html`): the New tab above the points on
+the left, New space on the right.
 
 ## Files
 

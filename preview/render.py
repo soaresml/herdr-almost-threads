@@ -3,13 +3,13 @@
     python preview/render.py main  <shot.png> --paint x0,y0,x1,y1 [--paint ...]
                                [--card <shot with the card.png> --card-box x0,y0,x1,y1]
     python preview/render.py files <shot.png> --crop x0,y0,x1,y1
-    python preview/render.py new   <shot.png> --crop x0,y0,x1,y1
+    python preview/render.py new   <newtab.png> --crop x0,y0,x1,y1 --shot2 <newspace.png> --crop2 x0,y0,x1,y1
     python preview/render.py bot   <tasks.png> --crop x0,y0,x1,y1 --shot2 <memory.png> --crop2 x0,y0,x1,y1
     python preview/render.py ... --out <file>   elsewhere than the preview it is for
 
 --paint fills a box with the sidebar's colour (your own spaces); --crop keeps only the box (a
 dialog). 'bot' lays two crops (the Bots panel's Tasks and Memory) side by side in a Claude-like
-poster (poster/claude.html). --card lifts the Details card (its box, border included, in a second shot taken with it
+poster (poster/claude.html); 'new' lays two (New tab and New space) side by side, points under them. --card lifts the Details card (its box, border included, in a second shot taken with it
 open) out of the window, onto the empty painted part of the sidebar. Boxes are in the shot's pixels. Needs Pillow, and Chrome or Edge to lay the poster out.
 """
 import argparse
@@ -36,12 +36,12 @@ PRESETS = {
         "theme": "light", "layout": "pair", "kind": "A mod for Herdr App, built on Claude Code",
         "title": "Herdr *Claude Bot*", "sub": "A Claude Code that keeps going: it hands work to any agent, checks it, and remembers.",
         "box1": "300,300,460", "cap1": "Tasks", "box2": "840,300,460", "cap2": "Memory"}},
-    "new": {"out": REPO / "threads-new" / "preview.png", "split": True, "query": {
-        "layout": "split", "r": 14, "fade": "0", "kind": "A mod for any layout", "t1": "Threads", "t2": "New Tab",
-        "sub": "A terminal or any agent, in the space you pick.",
-        "points": "**Terminal first.** A tab is a terminal before it is an agent.|"
-                  "**Shift+click several agents** to get a tab for each.|"
-                  "**Claude stays fullscreen** even if a tab closes at once."}},
+    "new": {"out": REPO / "threads-new" / "preview.png", "query": {
+        "layout": "pair", "kind": "A mod for any layout", "t1": "Threads", "t2": "New Tab & Space",
+        "sub": "A terminal or any agent, in a space you pick or make.", "pw": 680, "ptop": 286, "ptsy": 692,
+        "points": "**Shift+click several agents** for a tab each|"
+                  "**Search or paste a path** for a new space|"
+                  "**Claude stays fullscreen** even if a tab closes at once"}},
 }
 
 
@@ -82,7 +82,7 @@ def main():
     shutil.copy(HERE / "poster" / p.get("poster", "index.html"), work / "index.html")
     im.save(work / "shot.png")
     q = {"img": "shot.png", **p["query"]}
-    if a.preset == "bot":  # claude.html takes img1 and img2
+    if a.preset in ("bot", "new"):  # two crops: img1 and img2
         q = {**p["query"], "img1": "shot.png"}
         if a.shot2:
             Image.open(a.shot2).convert("RGB").crop(a.crop2).save(work / "shot2.png")

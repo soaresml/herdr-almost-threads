@@ -93,6 +93,18 @@
   .card kbd { font: 500 12.5px/1 inherit; font-family: inherit; color: #a1a1aa;
     border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px; padding: 4px 7px; }
   body.split .points { display: grid; }
+  /* Pair: two dialogs side by side under the copy, tops aligned, the points in a row under them. */
+  .duo { display: none; position: absolute; left: 0; right: 0; justify-content: center; align-items: flex-start; gap: 52px; }
+  .duo img { display: block; border-radius: 14px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 40px 80px -22px rgba(0,0,0,.8), 0 16px 36px -12px rgba(0,0,0,.6); }
+  body.pair .window, body.pair .fade { display: none; }
+  body.pair .duo { display: flex; }
+  body.pair h1 { font-size: 64px; margin-top: 16px; }
+  body.pair .sub { margin-top: 12px; }
+  body.pair .points { display: grid; gap: 16px; list-style: none; padding: 0; margin: 0; position: absolute; text-align: left; }
+  body.pair .points li { display: flex; gap: 12px; align-items: baseline; font-size: 20px; line-height: 1.4; color: #d4d4d8; }
+  body.pair .points li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #71717a; transform: translateY(-3px); }
+  body.pair .points b { font-weight: 600; color: #fafafa; }
 </style>
 </head>
 <body>
@@ -103,6 +115,7 @@
     <ul class="points" id="points"></ul>
   </div>
   <div class="window"><img id="img" src="shot.png"></div>
+  <div class="duo" id="duo"><img id="img1"><img id="img2"></div>
   <div class="fade"></div>
   <div class="card" id="card"><img id="cardimg"><div class="label"><span id="cardname"></span><kbd id="cardkey"></kbd></div></div>
 <script>
@@ -119,6 +132,15 @@
     win.style.left = (1600 - 72 - w) + "px"; win.style.top = Math.round((1000 - h) / 2) + "px";
     // Glow behind the product, not the middle.
     document.body.style.background = "radial-gradient(760px 620px at " + (1600 - 72 - w / 2) + "px 520px, rgba(120,130,170,.17), transparent 70%), #09090b";
+  }
+  // pair: img1 and img2 side by side, each `pw` px wide, from `ptop`; the points under the first
+  // (the shorter one), from `ptsy`.
+  if (q.get("layout") === "pair") {
+    document.body.classList.add("pair");
+    document.getElementById("duo").style.top = (q.get("ptop") || 250) + "px";
+    for (const k of ["img1", "img2"]) { const i = document.getElementById(k); i.src = q.get(k); i.style.width = (q.get("pw") || 620) + "px"; }
+    const pts = document.getElementById("points"), pw = +(q.get("pw") || 620);
+    pts.style.top = (q.get("ptsy") || 640) + "px"; pts.style.left = Math.round((1600 - 2 * pw - 52) / 2 + 6) + "px";
   }
   // points: items split by "|", **bold** at the start of an item.
   for (const p of (q.get("points") || "").split("|").filter(Boolean)) {
