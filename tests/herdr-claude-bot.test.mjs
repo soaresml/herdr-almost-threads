@@ -196,6 +196,11 @@ ok("the bots' list follows what runs whatever a read does", () => {
   assert.deepEqual(tickPlan({ ...read, stale: now - 100 }), { publish: true, load: true, watch: false });
   // A read whose copy closed never ends: after STUCK_READ it no longer holds the next.
   assert.equal(tickPlan({ ...read, readingSince: now - STUCK_READ - 1, stale: now - 100 }).load, true);
+  // Sooner when that copy stopped ticking (a layout reloaded by an install closes the copies while the
+  // module stays): read again once it has been quiet for WATCH_LOST, not before.
+  assert.equal(tickPlan({ ...read, readingSince: now - 3000, reader: now - 2000, stale: now - 100 }).load, false);
+  assert.equal(tickPlan({ ...read, readingSince: now - 15000, reader: now - WATCH_LOST - 1, stale: now - 100 }).load, true);
+  assert.equal(tickPlan({ ...read, readingSince: now - 15000, reader: Infinity, stale: now - 100 }).load, false);
   // Nothing read yet: nothing to publish.
   assert.deepEqual(tickPlan({ now, bots: 0 }), { publish: false, load: true, watch: false });
 });

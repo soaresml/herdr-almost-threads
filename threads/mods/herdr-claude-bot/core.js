@@ -267,13 +267,16 @@ export function worthReading(path, root) {
 /** What one tick of the bots' engine does (bots.js `tick`). `publish`: the list other mods show, from
  *  what was read and what runs now, at every tick once anything was read, whatever a read does (one
  *  that failed or never ended held that list as it was). `load`: read the files again on a change,
- *  when another copy asked (`stale`), else now and then; a read that has run for STUCK_READ was left
- *  by a copy that closed meanwhile and no longer holds the next. `watch`: watch the folder from this
+ *  when another copy asked (`stale`), else now and then. A read is awaited in the copy that started it,
+ *  and a copy that closes (a layout or mod reloaded, a panel gone) drops what it awaits while the
+ *  module and its "reading" stay: so a read whose copy stopped ticking for WATCH_LOST (`reader`: when it
+ *  last ticked, Infinity when it is this copy), or that has run for STUCK_READ, no longer holds the
+ *  next. `watch`: watch the folder from this
  *  copy when no copy does, or when the one that does stopped ticking (closed without saying so).
  *  `watcher`: null, Infinity when it is this copy, else when it last ticked. */
 export const STUCK_READ = 60000, WATCH_LOST = 10000;
-export function tickPlan({ now, force = false, dirty = false, stale = 0, loadedAt = 0, readingSince = 0, bots = 0, watcher = null }) {
-  const reading = readingSince > 0 && now - readingSince < STUCK_READ;
+export function tickPlan({ now, force = false, dirty = false, stale = 0, loadedAt = 0, readingSince = 0, reader = Infinity, bots = 0, watcher = null }) {
+  const reading = readingSince > 0 && now - readingSince < STUCK_READ && !(now - reader > WATCH_LOST);
   const due = dirty || force || stale > loadedAt || now - loadedAt > (watcher !== null ? 300000 : 30000);
   return { publish: loadedAt > 0, load: due && !reading, watch: bots > 0 && (watcher === null || now - watcher > WATCH_LOST) };
 }

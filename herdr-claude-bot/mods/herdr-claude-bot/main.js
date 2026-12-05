@@ -613,6 +613,8 @@ export default class Bots extends View {
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
     if (!checking()) this.syncMemory(v, cx);
+    // Nothing read yet (the module just loaded): blank, not "No bots yet".
+    if (!v && !B.ready()) return div().size_full().bg(t.canvas);
     if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot-message-square", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
     const seg = (id, label) => div().id(`seg-${id}`).h(26).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);

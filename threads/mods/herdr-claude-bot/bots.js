@@ -15,10 +15,12 @@ const termName = (id) => termNameOf(id, get(id)?.cfg);
 const win = () => window()?.platform === "windows";
 
 let bots = []; // [{ id, name, look, session, cfg, claude, items, memDir }]
-let loadedAt = 0, loadedSig = "", archivedAt = 0, readingSince = 0, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
+let loadedAt = 0, loadedSig = "", archivedAt = 0, readingSince = 0, reader = null, everRead = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
 export const isStarting = (id) => starting.has(id);
+/** Whether the bots' folder was read at all yet (a reloaded module knows none before). */
+export const ready = () => everRead;
 
 const read = (p) => readTextFile(p).catch(() => null);
 /** Writes a file whole; false when it changed meanwhile. */
@@ -50,7 +52,7 @@ async function load() {
     // Its memory is read only while the Memory tab shows it (memory.js).
     out.push({ id, name: cfg.name, look: lookOf(cfg, id), session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
   }
-  bots = out;
+  bots = out; everRead = true;
   // The other copies redraw when this changes, so only when what was read did.
   const sig = JSON.stringify(out);
   if (sig !== loadedSig) { loadedSig = sig; setShared("herdr-claude-bot.rev", Date.now()); }
@@ -109,18 +111,20 @@ export async function tick(owner, cx, force = false) {
   if (!force && Date.now() - lastTick < 1500) return;
   lastTick = Date.now();
   if (window()?.visible === false && !force) return;
-  const plan = tickPlan({ now: Date.now(), force, dirty, stale: shared("herdr-claude-bot.stale") ?? 0, loadedAt, readingSince, bots: bots.length,
+  const plan = tickPlan({ now: Date.now(), force, dirty, stale: shared("herdr-claude-bot.stale") ?? 0, loadedAt, readingSince,
+    reader: !reader || reader === owner ? Infinity : reader.tickedAt ?? 0, bots: bots.length,
     watcher: !watcher ? null : watcher === owner ? Infinity : watcher.tickedAt ?? 0 });
   if (plan.watch) { if (watcher) release(watcher); watch(owner, cx); }
   if (plan.publish) publish();
   if (!plan.load) return;
   const mine = readingSince = Date.now();
-  dirty = false;
+  reader = owner; dirty = false;
   try {
-    if (Date.now() - archivedAt > 6 * 3600 * 1000) { archivedAt = Date.now(); await archive().catch(() => {}); }
     await load(); loadedAt = Date.now();
-  } catch {} finally { if (readingSince === mine) readingSince = 0; }
-  if (loadedAt) publish();
+    publish();
+    // After the read, so the lists never wait for it (its program call is the slowest step).
+    if (Date.now() - archivedAt > 6 * 3600 * 1000) { archivedAt = Date.now(); await archive().catch(() => {}); }
+  } catch {} finally { if (readingSince === mine) { readingSince = 0; reader = null; } }
 }
 
 /** The list other mods show, now: any copy may call it as it draws (no read). */
@@ -191,7 +195,11 @@ function watch(owner, cx) {
     if (watcher === owner) watcher = null;
   });
 }
-export const release = (owner) => { if (watcher === owner) { watcher = null; const w = watchCall; watchCall = null; w?.cancel?.(); } };
+export const release = (owner) => {
+  if (watcher === owner) { watcher = null; const w = watchCall; watchCall = null; w?.cancel?.(); }
+  // Its read ends with it: the next copy's tick reads again.
+  if (reader === owner) { reader = null; readingSince = 0; }
+};
 export const changed = () => { dirty = true; lastTick = 0; setShared("herdr-claude-bot.stale", Date.now()); };
 
 /** A bot another mod asked to show, once; null when there is none. */
@@ -342,6 +350,8 @@ async function writeRules(b) {
 /** Clears a bot's conversation in its own terminal, as /clear typed there: the same address, so
  *  what it started keeps running and still reports to it. Not running: a new one at its start. */
 export async function clear(id, cx) {
+  // A reloaded module knows no bot yet: its terminal's name is in its bot.json.
+  if (!get(id)) await load();
   const term = terminalOf(id);
   if (!term?.agentRuns) { await open(id, cx, true); return; }
   await load();
@@ -356,6 +366,9 @@ export async function clear(id, cx) {
 
 /** Show a bot, starting its agent when it isn't running. `fresh`: a new conversation. */
 export async function open(id, cx, fresh = false) {
+  // A reloaded module knows no bot yet: its terminal's name is in its bot.json, and without it a
+  // running bot looks stopped and a second one would be started.
+  if (!get(id)) await load();
   const term = terminalOf(id);
   if (term?.agentRuns && !fresh) { reveal(term.address, 10, cx); return; }
   if (starting.has(id)) return;

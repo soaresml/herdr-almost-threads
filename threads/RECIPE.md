@@ -480,8 +480,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   pictures, not a bot's `.claude/`, not what is in `work/`'s own folders), else every 5 minutes;
   the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
   mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
-  read does: a read left running by a copy that closed holds the next one for a minute at most, and
-  the folder watch moves to another copy when its own stops ticking. Only `work/`'s
+  read does. A read belongs to the copy that started it: one whose copy closed (an install reloads
+  the layout) is dropped once that copy stops ticking for 10 s (a minute at most), and the folder
+  watch moves the same way. The first read comes before the 6-hourly archive; until it ends the Bot
+  tab stays blank (not "No bots yet"), and showing or clearing a bot reads the folder first. Only `work/`'s
   own `.md` files are work items. Every 6 hours, a done or canceled item nobody changed for 30
   days moves to `work/archive/` (never read, never deleted), so Finished holds the recent ones;
   the item with the highest number stays, so the bot's numbering goes on from it.
