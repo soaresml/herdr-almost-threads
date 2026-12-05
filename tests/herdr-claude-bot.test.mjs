@@ -62,7 +62,8 @@ ok("newest across sources", () => {
 ok("rules stay short and name the work folder", () => {
   const r = RULES("C:/h/.herdr-claude-bot/bots/b1", [{ project: "C:/code/x", index: "C:/h/.claude/projects/C--code-x/memory/MEMORY.md" }]);
   assert.ok(r.includes("C:/h/.herdr-claude-bot/bots/b1/work/"));
-  assert.ok(r.includes("When you hand work to a sub-agent") && !r.includes("## Log") && !r.includes("done_means"));
+  assert.ok(r.includes("for each piece of work you hand out") && !r.includes("## Log") && !r.includes("done_means"));
+  assert.ok(r.includes('hc send <name> "<task>"') && !r.includes("limit of sub-agents"));
   assert.ok(r.includes("-- claude ") && r.includes("-- codex "));
   assert.ok(r.includes("  C:/code/x: C:/h/.claude/projects/C--code-x/memory/MEMORY.md"));
   assert.ok(r.includes("A sub-agent's report is only for checking its work, never for any memory"));
