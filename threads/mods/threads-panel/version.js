@@ -3,7 +3,7 @@
 // github-release skill (.claude/skills/github-release) changes it before tagging.
 import { exec, shared, setShared } from "herdr";
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.1.0";
 export const REPO = "Hon-Lu/herdr-threads";
 export const releaseUrl = (v) => `https://github.com/${REPO}/releases/tag/v${v}`;
 const EVERY = 6 * 3600 * 1000; // the automatic check, at most this often
