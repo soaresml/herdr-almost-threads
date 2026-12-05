@@ -20,6 +20,8 @@ these):
   the Files tab draws its own Preview / Split / Code switch and image zoom bar (`../viewer.js`),
   so `modes()` and `zoomControls()` go unused.
 - `system.js`: the image cache is `.cache/threads-files` (each mod sweeps its own cache of files
-  older than an hour, which would take the other's shown images); `sh`'s `$0` is `threads-files`.
+  older than an hour, which would take the other's shown images); `sh`'s `$0` is `threads-files`;
+  `SH_TIMES` passes `stat` its format quoted (`stat $o "$f"`: unquoted, the tab in it split the
+  format and the names were lost, so macOS and Linux showed no modified times).
 
 To update: copy the five files again from herdr-huntaway, then redo the changes above.

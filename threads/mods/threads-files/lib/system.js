@@ -268,10 +268,10 @@ const PS_TIMES = paths => `foreach ($p in @(${paths.map(psq).join(",")})) {
   } catch {}
 }`;
 // GNU stat takes -c, BSD stat -f; each folder in a subshell so a failing one doesn't stop the rest.
-const SH_TIMES = `if stat -c %Y . >/dev/null 2>&1; then f='-c %Y000\t%n'; else f='-f %m000\t%N'; fi
+const SH_TIMES = `if stat -c %Y . >/dev/null 2>&1; then o=-c f='%Y000\t%n'; else o=-f f='%m000\t%N'; fi
 for d in "$@"; do printf 'D\t%s\n' "$d"; (cd "$d" 2>/dev/null || exit; set --
 for p in * .[!.]* ..?*; do [ -f "$p" ] && set -- "$@" "$p"; done
-[ $# -gt 0 ] && stat $f -- "$@") 2>/dev/null; done`;
+[ $# -gt 0 ] && stat $o "$f" -- "$@") 2>/dev/null; done`;
 
 /**
  * When the files in these folders were last changed, as Map(folder -> Map(name -> ms since
