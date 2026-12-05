@@ -1,4 +1,4 @@
-# Herdr Claude Bot
+# Claude Bot
 
 Long-running Claude Code bots for any Herdr layout. Each bot is a Claude Code session in its own
 folder in `~/.herdr-claude-bot`: its `CLAUDE.md` says who it is, Claude's own auto memory is its
