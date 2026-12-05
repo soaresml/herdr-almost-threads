@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -155,6 +155,18 @@ ok("long-finished items go to the archive, the newest number stays", () => {
   assert.deepEqual(archivable(items, times, now), ["C:/b/work/001-a.md", "C:/b/work/002-b.md"]);
   // No time known: it stays.
   assert.deepEqual(archivable([w("001-a.md", "done"), w("002-b.md", "done")], new Map(), now), []);
+});
+ok("a memory without modified gets its file's time, asked once", () => {
+  const known = { "a.md": memoryHead("---\nname: a\nmodified: 2026-12-01T10:00:00Z\n---\nx"), "b.md": memoryHead("---\nname: b\n---\nx"), "c.md": memoryHead("---\nname: c\n---\nx") };
+  assert.deepEqual(timeless(known), ["b.md", "c.md"]);
+  fileTimed(known, timeless(known), new Map([["a.md", 1], ["b.md", 5000]]));
+  assert.equal(known["a.md"].at, Date.parse("2026-12-01T10:00:00Z"));
+  assert.equal(known["b.md"].at, 5000);
+  assert.equal(known["c.md"].at, 0);
+  // Not asked again until the file is read again (its entry is new then).
+  assert.deepEqual(timeless(known), []);
+  // Then it counts among the newest memories.
+  assert.deepEqual(newest([{ label: "B", items: Object.values(known) }], 5).map((i) => i.title), ["a", "b"]);
 });
 ok("a new conversation is told its open work items", () => {
   const items = [{ ...w("013-b.md", "waiting"), title: "B" }, { ...w("012-a.md", "working"), title: "A" }, { ...w("011-x.md", "done"), title: "X" }, { ...w("014-c.md", "needs_you"), title: "C" }, { ...w("015-d.md", "canceled"), title: "D" }];

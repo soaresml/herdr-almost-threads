@@ -567,7 +567,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   settings let it write its projects' memory folders), its own way of working in its own.
 - The Memory tab reads nothing while closed. When it opens, it lists each folder and reads only the
   files it hasn't seen; each file's description and `modified` time stay in
-  `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. While it shows, a folder watch rereads only
+  `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. A memory Claude Code hasn't dated yet
+  (no `modified`) takes its file's time, asked with one PowerShell or `stat` call for the folder
+  when such a file was just read. While it shows, a folder watch rereads only
   the files that changed (a memory folder Claude hasn't made yet: the folder above it is watched until it appears).
 - No schedules and nothing that runs by itself but a sub-agent's note when it ends. Codex is a
   sub-agent only: its Windows sandbox can't run `hc`.

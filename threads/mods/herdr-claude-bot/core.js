@@ -69,6 +69,16 @@ export function memoryHead(text) {
   return { title: field("description") || field("name"), at: Number.isFinite(at) ? at : 0 };
 }
 
+/** The memories of one folder (name -> { title, at }) whose header has no time (Claude Code adds
+ *  `modified` later) and whose file time wasn't asked yet. */
+export const timeless = (known) => Object.keys(known).filter((n) => !known[n].at && !known[n].byFile);
+/** Gives those the time their file last changed (`times`: name -> ms); asked once per reading of
+ *  the file, found or not. */
+export function fileTimed(known, names, times) {
+  for (const n of names) if (known[n]) known[n] = { ...known[n], at: times.get(n) ?? 0, byFile: true };
+  return known;
+}
+
 // ---- Removed bots (trash/<code>-<time>) ------------------------------------------------------
 
 const slashes = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");

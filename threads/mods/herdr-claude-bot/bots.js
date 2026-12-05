@@ -121,8 +121,9 @@ export async function tick(owner, cx, force = false) {
 }
 
 /** When the files in some folders were last changed: Map(folder -> Map(name -> ms)). One program
- *  call for all; folders it can't read are left out. */
-async function fileTimes(dirs) {
+ *  call for all; folders it can't read are left out. Folders are keyed in lower case with /;
+ *  on macOS and Linux only .md files are listed. */
+export async function fileTimes(dirs) {
   const out = new Map();
   if (!dirs.length) return out;
   const r = win()

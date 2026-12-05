@@ -4,7 +4,8 @@
 // It also keeps when the person last looked at each bot's memory ("new" counts from there).
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
-import { memoryHead } from "./core.js";
+import { memoryHead, timeless, fileTimed } from "./core.js";
+import { fileTimes } from "./bots.js";
 
 const FILE = () => `${appHome().replace(/\\/g, "/")}/data/herdr-claude-bot/memory.json`;
 let cache = null, saved = null; // { dirs: { [dir]: { [name]: { title, at } } }, seen: { [botId]: time } }
@@ -48,6 +49,10 @@ export async function scan(dir, changed = null) {
     const h = await head(dir, n);
     if (h) known[n] = h; else delete known[n];
   }
+  // A memory Claude hasn't dated yet: when its file changed, one program call for the folder,
+  // and only for files read just now (or never asked).
+  const undated = timeless(known);
+  if (undated.length) fileTimed(known, undated, (await fileTimes([dir]).catch(() => new Map())).get(low) ?? new Map());
   if (!names.length) delete cache.dirs[dir];
   await save();
 }
