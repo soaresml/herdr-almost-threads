@@ -22,7 +22,18 @@ const key = () => JSON.stringify(location());
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
-const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
+// Folders of build output and dependencies (threads-files' list; .git's objects and logs too):
+// a change only there reads nothing again. The root itself means everything changed.
+const SKIP = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", "out", "target", ".next", ".nuxt", ".turbo",
+  ".cache", "__pycache__", ".venv", "venv", ".gradle", ".idea", "vendor", "coverage", ".pytest_cache", ".mypy_cache", "bin", "obj"]);
+function skippedChange(root, path) {
+  const r = root.replace(/\\/g, "/").replace(/\/+$/, ""), p = path.replace(/\\/g, "/");
+  if (!p.toLowerCase().startsWith(r.toLowerCase() + "/")) return false;
+  const parts = p.slice(r.length + 1).split("/");
+  if (parts[0] === ".git") return parts[1] === "objects" || parts[1] === "logs";
+  return parts.some((n) => SKIP.has(n));
+}
+const countLines =(text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 
 // Text draws a tab as nothing: pad each to the next 4-column stop.
 const untab = (text) => text.replace(/[^\t]*\t/g, (s) => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
@@ -54,7 +65,8 @@ export default class Changes extends View {
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.refresh(cx);
-    cx.timer.every(10000, (cx) => this.refresh(cx));
+    // Read again every 10 s, or every minute while the folder watch follows the changes.
+    cx.timer.every(10000, (cx) => { if (!shown() || !this.watched || Date.now() - (this.readAt ?? 0) > 60000) this.refresh(cx); });
   }
 
   watch(root, cx) {
@@ -65,11 +77,14 @@ export default class Changes extends View {
         while (this.watched === root) {
           const w = watchFolder(root);
           this.watchCall = w;
-          try { await w; } finally { if (this.watchCall === w) this.watchCall = null; }
+          let paths;
+          try { paths = await w; } finally { if (this.watchCall === w) this.watchCall = null; }
           if (this.watched !== root) break;
           // Hidden: let the watch go; showing again reads and watches anew.
           if (!shown()) { this.watched = null; this.stale = true; break; }
-          this.refresh(cx);
+          if (paths.length && paths.every((p) => skippedChange(root, p))) continue;
+          // One read for the changes of the next 300 ms (an agent writes many files at once).
+          if (!this.soon) { this.soon = true; cx.timer.after(300, (cx) => { this.soon = false; this.refresh(cx, true); }); }
         }
       } catch { this.watched = null; }
     });
@@ -79,11 +94,12 @@ export default class Changes extends View {
   unwatch() { this.watched = null; const w = this.watchCall; this.watchCall = null; w?.cancel?.(); }
   close() { this.unwatch(); }
 
-  refresh(cx) {
+  /** `again`: a change was seen, so a read already under way is followed by another. */
+  refresh(cx, again = false) {
     // Hidden: let the folder go; showing again reads and watches anew.
     if (!shown()) { this.stale = true; if (this.watchCall) this.unwatch(); return; }
-    if (this.loading || this.busy) return;
-    this.stale = false;
+    if (this.loading || this.busy) { if (again) this.again = true; return; }
+    this.stale = false; this.again = false; this.readAt = Date.now();
     const { cwd, on } = location(), context = key();
     if (context !== this.context) {
       this.context = context; this.root = null; this.files = []; this.open = null;
@@ -131,7 +147,10 @@ export default class Changes extends View {
           catch { if (key() === context) this.setLines(["Cannot preview this diff (too large or unreadable)"]); }
         }
       } catch (e) { if (key() === context) this.error = String(e); }
-      finally { this.loading = false; cx.notify(); }
+      finally {
+        this.loading = false; cx.notify();
+        if (this.again && !this.soon) { this.soon = true; cx.timer.after(300, (cx) => { this.soon = false; this.refresh(cx, true); }); }
+      }
     });
   }
 

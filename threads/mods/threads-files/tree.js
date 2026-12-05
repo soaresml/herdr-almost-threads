@@ -24,6 +24,11 @@ const isHidden = name => name.startsWith(".") || name.startsWith("$") || name.to
 const hiddenPath = rel => rel.split("/").some(isHidden);
 const PRIORITY = { C: 6, D: 5, M: 4, R: 3, A: 2, U: 1 };
 const SNAPS = 8; // folders whose last listing is kept, to show at once when switched back to
+// Folders of build output and dependencies (lib/system.js SKIP, which search leaves out): a change
+// in one doesn't read git again. threads-changes/main.js has the same list.
+const SKIP = new Set(["node_modules", ".git", ".hg", ".svn", "dist", "build", "out", "target", ".next", ".nuxt", ".turbo",
+  ".cache", "__pycache__", ".venv", "venv", ".gradle", ".idea", "vendor", "coverage", ".pytest_cache", ".mypy_cache", "bin", "obj"]);
+const skippedChange = rel => rel.split("/").some(n => SKIP.has(n));
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** When a file changed, short: `14:05` today, `Nov 3` this year, `Nov 2025` before. */
@@ -206,7 +211,9 @@ export class Tree {
 
   // ---- loading -------------------------------------------------------------------
 
-  load(paths, cx, { quiet = false } = {}) {
+  /** Lists folders. Their files' times are read again for `times`: "all", or the folders a watched
+   *  change was in (a Set); either way also for each folder whose listing changed. */
+  load(paths, cx, { quiet = false, times = "all" } = {}) {
     const ctx = this.ctx;
     if (!ctx || !paths.length) return;
     const unique = [...new Set(paths)];
@@ -217,24 +224,28 @@ export class Tree {
       try { result = await listFolders(unique, ctx.on); }
       catch (e) { result = new Map(unique.map(p => [p, { entries: [], error: String(e?.message ?? e) }])); }
       if (this.ctx !== ctx) return;
+      const timed = [];
+      const names = d => d?.entries?.map(e => (e.dir ? "/" : "") + e.name).join("\n") ?? null;
       for (const [p, v] of result) {
         if (p !== ctx.root && !this.open.has(p)) { this.dirs.delete(p); continue; }
         if (v.error && p !== ctx.root && /no longer exists/.test(v.error)) { this.open.delete(p); this.dirs.delete(p); continue; }
-        const entries = v.entries.sort(compareEntries);
-        this.dirs.set(p, { entries: entries.slice(0, MAX_PER_FOLDER), more: entries.length > MAX_PER_FOLDER, error: v.error ?? null, loading: false });
+        const entries = v.entries.sort(compareEntries), was = this.dirs.get(p);
+        const next = { entries: entries.slice(0, MAX_PER_FOLDER), more: entries.length > MAX_PER_FOLDER, error: v.error ?? null, loading: false };
+        if (times === "all" || times?.has(p) || !this.times.has(p) || names(was) !== names(next)) timed.push(p);
+        this.dirs.set(p, next);
       }
       this.changed(); cx.notify();
-      this.loadTimes([...result.keys()].filter(p => this.dirs.has(p)), cx);
+      this.loadTimes(timed, cx);
     });
   }
 
   /** Modified times, read apart from the listing (they need PowerShell or `stat`): at most one
-   *  read every 3 s, for whatever folders asked meanwhile. */
+   *  read every 10 s, for whatever folders asked meanwhile. */
   loadTimes(paths, cx) {
     for (const p of paths) (this.timesWanted ??= new Set()).add(p);
     if (this.timesBusy || !this.timesWanted?.size) return;
     this.timesBusy = true;
-    cx.timer.after(Math.max(50, (this.timesAt ?? 0) + 3000 - Date.now()), cx => {
+    cx.timer.after(Math.max(50, (this.timesAt ?? 0) + 10000 - Date.now()), cx => {
       const ctx = this.ctx, paths = [...(this.timesWanted ?? [])].filter(p => ctx && (p === ctx.root || this.open.has(p)));
       this.timesWanted = null;
       if (!paths.length) { this.timesBusy = false; return; }
@@ -259,9 +270,9 @@ export class Tree {
     this.changed(); this.remember(); cx.notify();
   }
 
-  refresh(cx, { quiet = false } = {}) {
+  refresh(cx, { quiet = false, times = "all" } = {}) {
     if (!this.ctx) return;
-    this.load([this.ctx.root, ...[...this.open].filter(p => this.dirs.has(p))], cx, { quiet });
+    this.load([this.ctx.root, ...[...this.open].filter(p => this.dirs.has(p))], cx, { quiet, times });
     this.refreshGit(cx);
     if (this.index) this.index.stale = true;
     if (this.query) this.runSearch(cx);
@@ -298,18 +309,21 @@ export class Tree {
     const paths = [...(this.pending ?? [])]; this.pending = null;
     if (this.ctx !== ctx || !paths.length) return;
     if (!onScreen()) { this.unread = true; return; }
-    const reload = new Set();
+    const reload = new Set(), touched = new Set();
     let git = false, everything = false, files = false;
     for (const p of paths) {
       if (key(p, ctx.on) === key(ctx.root, ctx.on)) { everything = true; continue; }
       const rel = relative(ctx.root, p, ctx.on);
       if (/(^|\/)\.git(\/|$)/.test(rel)) { if (!/\/(objects|logs)\//.test(rel)) git = true; continue; }
-      git = true; files = true;
+      files = true;
+      // Build output and dependencies (node_modules, dist, ...): a shown folder lists again, git waits.
+      const skipped = skippedChange(rel);
+      if (!skipped) git = true;
       const parent = dirname(p);
-      if (this.dirs.has(parent)) reload.add(parent);
+      if (this.dirs.has(parent)) { reload.add(parent); if (!skipped) touched.add(parent); }
     }
-    if (everything) { this.refresh(cx, { quiet: true }); return; }
-    if (reload.size) this.load([...reload], cx, { quiet: true });
+    if (everything) { this.refresh(cx, { quiet: true, times: null }); return; }
+    if (reload.size) this.load([...reload], cx, { quiet: true, times: touched });
     if (files && this.index) this.index.stale = true;
     if (git) this.refreshGit(cx);
   }

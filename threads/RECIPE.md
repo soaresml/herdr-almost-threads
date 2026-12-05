@@ -407,6 +407,11 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   agents; any other once, and again when its status changes) only runs while the window is visible and that view is shown.
   Files and Changes likewise read, run git and watch their folder only while their panel tab
   shows and the window is awake; hidden, they note what they missed and read it on showing.
+  Changes reads once for the watch's changes of the next 300 ms, and every minute besides while
+  the watch works (every 10 s when it can't). A change only under build output or dependencies
+  (Files' search list: `node_modules`, `dist`, `build`, ...; in `.git`, its objects and logs) runs
+  no git in either. Files reads modified times for a shown folder when its files changed, at most
+  every 10 s.
 
 ### Strays
 

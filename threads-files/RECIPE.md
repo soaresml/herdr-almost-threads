@@ -79,6 +79,9 @@ the ANSI colors, `accent` for the open file.
 - It runs programs: `git` for status and search, the system's opener for Open with its app,
   `code` for VS Code. It reads files anywhere you browse, and writes only when you save, rename,
   create or delete.
+- A change the folder watch sees only under build output or dependencies (`node_modules`, `dist`,
+  `build`, ...: the folders search leaves out) runs no git. Modified times (PowerShell or `stat`)
+  are read for a shown folder when its files changed, at most every 10 s.
 - Mods can't import from another folder: `model.js`, `actions.js` and `icons/` are copies.
 - To use it as a block, a layout needs `"content": { "mod": "threads-files" }`; Herdr's own layouts
   can't be edited, so clone one first (`herdr-app do layout.clone --name main --as my-layout`).
