@@ -687,8 +687,8 @@ export default class Bots extends View {
       wrong ? div().text_size(11.5).text_color(t.blocked).child(bad)
         : h_flex().gap(8).items_center().min_w(0)
           .child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded(12).bg(t.raised).text_size(11.5).text_color(t.foreground)
-            .tooltip("Its name on your phone (Remote Control) and in Claude’s /resume")
-            .child(icon("smartphone", 11)).child(div().max_w(200).truncate().child(name || "Name")))
+            .tooltip("Its name on your phone (Herdr)")
+            .child(icon("smartphone", 11)).child(div().max_w(200).truncate().child(`Bots · ${handle || "…"}`)))
           .child(div().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(`~/.herdr-claude-bot/bots/${handle || "…"}`)),
     ];
     const left = v_flex().flex_1().min_w(0)
