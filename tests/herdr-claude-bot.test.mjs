@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -78,6 +78,10 @@ ok("memory body", () => {
 ok("removed bots: names", () => {
   assert.deepEqual(removedOf("rpu83h-1796387469018"), { id: "rpu83h", at: 1796387469018 });
   for (const bad of ["", "README.txt", "rpu83h", "rpu83h-", "RPU83H-1796387469018", "rpu83h-12", "../x-1796387469018", "rpu83h-1796387469018/x", null]) assert.equal(removedOf(bad), null, String(bad));
+  // A handle, hyphens and all; and one ending in digits.
+  assert.deepEqual(removedOf("ot-lead-1796387469018"), { id: "ot-lead", at: 1796387469018 });
+  assert.deepEqual(removedOf("ab-1234567890-1796387469018"), { id: "ab-1234567890", at: 1796387469018 });
+  for (const bad of ["ot--lead-1796387469018", "ot-lead--1796387469018", "Ot-lead-1796387469018", "-ot-1796387469018"]) assert.equal(removedOf(bad), null, bad);
 });
 ok("removed bots: what a delete may touch", () => {
   const h = "C:\\Users\\me", rt = "C:/Users/me/.herdr-claude-bot";
@@ -91,6 +95,9 @@ ok("removed bots: what a delete may touch", () => {
   assert.equal(purgeTargets("", rt, "ab12cd-1796387469018"), null);
   const ok2 = (p) => deletable(p, h, rt);
   assert.ok(ok2("C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018"));
+  assert.ok(ok2("C:/Users/me/.herdr-claude-bot/trash/ot-lead-1796387469018"));
+  assert.ok(ok2("C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-ot-lead"));
+  assert.equal(purgeTargets(h, rt, "ot-lead-1796387469018").claude, "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-ot-lead");
   assert.ok(ok2("C:\\Users\\me\\.claude\\projects\\C--Users-me--herdr-claude-bot-bots-ab12cd"));
   for (const bad of ["", "C:/Users/me", "C:/Users/me/.herdr-claude-bot", "C:/Users/me/.herdr-claude-bot/trash", "C:/Users/me/.herdr-claude-bot/trash/",
     "C:/Users/me/.herdr-claude-bot/bots/ab12cd", "C:/Users/me/.herdr-claude-bot/trash/ab12cd-1796387469018/..", "C:/Users/me/.herdr-claude-bot/trash/../bots",
@@ -109,5 +116,33 @@ ok("folder codes", () => {
   for (let k = 0; k < 200; k++) assert.match(shortId(), /^[a-hjkmnp-z2-9]{6}$/);
   let x = 0; const seq = () => (x = (x + 0.37) % 1);
   assert.equal(shortId(seq).length, 6);
+});
+ok("handles", () => {
+  for (const good of ["ot-lead", "ab", "a1", "docs-bot-2", "x".repeat(24)]) { assert.equal(handleError(good), null, good); assert.ok(isHandle(good), good); }
+  const err = (h, ...a) => handleError(h, ...a);
+  assert.equal(err(""), "Give it a handle.");
+  assert.equal(err("OT_Lead"), "Use lowercase letters, numbers and - only.");
+  assert.equal(err("ot lead"), "Use lowercase letters, numbers and - only.");
+  assert.equal(err("專案"), "Use lowercase letters, numbers and - only.");
+  assert.equal(err("1bot"), "Start with a letter.");
+  assert.equal(err("-bot"), "Start with a letter.");
+  assert.equal(err("a"), "2–24 characters.");
+  assert.equal(err("x".repeat(25)), "2–24 characters.");
+  assert.equal(err("ot--lead"), "No two - in a row.");
+  assert.equal(err("ot-"), "Don’t end with -.");
+  // Not another bot's folder, removed or not, nor an older bot's terminal name, nor a live terminal's.
+  assert.equal(err("rpu83h", ["rpu83h", "bot-rpu83h"]), "Already used by another bot.");
+  assert.equal(err("bot-rpu83h", ["rpu83h", "bot-rpu83h"]), "Already used by another bot.");
+  assert.equal(err("t1mc", [], ["t1mc", "dev"]), "A running terminal has this name.");
+  for (const bad of ["", "a", "ot--lead", "ot-", "1bot", "OT"]) assert.ok(!isHandle(bad), bad);
+});
+ok("terminal names, old and new", () => {
+  // Made before handles: no handle in bot.json, so bot-<code>.
+  assert.equal(termNameOf("rpu83h", { name: "專案 Agent" }), "bot-rpu83h");
+  assert.equal(termNameOf("rpu83h", null), "bot-rpu83h");
+  // Made with one: the handle itself.
+  assert.equal(termNameOf("ot-lead", { name: "專案 Agent", handle: "ot-lead" }), "ot-lead");
+  // A folder renamed by hand no longer matches its handle: the old form, never another bot's name.
+  assert.equal(termNameOf("ot-lead2", { handle: "ot-lead" }), "bot-ot-lead2");
 });
 console.log(`\n${n} passed`);

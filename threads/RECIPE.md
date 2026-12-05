@@ -55,14 +55,20 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   which keep running; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
   While any are removed, a last 30 px row in `dim` (trash icon, "Recently removed", the count) opens
   the Recently removed dialog (520 px, a 48 px title bar): each removed bot with its face, when, and
-  how many memories it has; Restore (refused when a bot with its code is in the list); a red trash
+  how many memories it has; Restore (refused when a bot with its handle is in the list); a red trash
   icon that turns into "Delete forever?" for 4 s, and deletes on a second click. Deleting sends its
   folder, and Claude's folder for it (memory and conversations) unless another bot kept or removed
-  has its code, to the system's Recycle Bin, never deleting outright; every path is checked first
-  (core.js `deletable`). New bots never get a removed bot's code. The dialog closes when none are left.
+  has its handle, to the system's Recycle Bin, never deleting outright; every path is checked first
+  (core.js `deletable`). A new bot can't take a removed bot's handle. The dialog closes when none are left.
 - **New bot** dialog (780 px, `popover`, 12 px corners, a 48 px title bar like the other dialogs).
   On the left, at the top, its 56 px face (a picture picked at random) and its name as the title (a
-  19 px field with a line under it, `accent` while typing), with the bot's folder in mono under it.
+  19 px field with a line under it, `accent` while typing). Under them "Handle" (with a lock and
+  "can’t change later" in `muted` 11.5 px at its right), a 32 px mono field on `surface` (`accent`
+  while typing), then a line: a 24 px pill on `raised` (`smartphone` icon and the bot's name, as the
+  phone's Remote Control list shows it) and the folder, `~/.herdr-claude-bot/bots/<handle>`, in mono
+  `dim`. A handle that won't do turns the field `blocked` and the line says why (core.js
+  `handleError`: lowercase letters, digits and -, a letter first, 2–24, no `--`, no - at the end,
+  not another bot's, removed or not, nor a running terminal's name).
   A click on the face opens the picker over the form (it doesn't push it down): 16 pictures as 38 px
   tiles, then 7 tile colours; picking a picture, a click outside or Escape closes it. Then "What it is
   for" (3 to 6 lines), "Projects" (this computer's Herdr spaces as 30 px chips with the sidebar's
@@ -70,7 +76,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   "Up to − n + sub-agents at once" (1 to 9). Labels are 12.5 px in `muted`, not capitals. On the
   right, 320 px on `surface`: the CLAUDE.md the bot starts with, as it will be written, with the part
   being filled in lit (2 px `accent` line, `accent` at 12%). Footer: "Ctrl+Enter makes it", Cancel,
-  Make and start (faint until it has a name).
+  Make and start (faint, and Ctrl+Enter does nothing, until it has a name and a handle that will do).
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
   program's icon (14 px; `terminal` for a shell), the title (13.5 px, cut with …: the tab's name
   if someone named it, else the main agent's terminal title, which Claude Code sets to the task,
@@ -398,7 +404,8 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 
 `herdr-claude-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
 only draws its list and gives the bot a panel tab (Bot, with Tasks and Memory inside). A bot is a real Claude Code terminal (`hc run
---keep`, named `bot-<id>`, resumed by its session id) working in its folder, with sub-agents in the
+--keep`, named after its handle (`bot-<code>` for a bot made before handles), resumed by its
+session id, and started with `--name` and its name, which the phone's Remote Control list and `/resume` show) working in its folder, with sub-agents in the
 projects. It leans on what Claude Code does itself instead of doing it again.
 
 - `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
@@ -421,9 +428,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
   replace the files and keep everyone's pick) and `color`. Without them, or with a number the set no
   longer has, it gets one picked from its id, the same every time.
-- Its folder is a 6-character code made when the New bot dialog opens (letters and digits without
-  i, l, o, 0, 1), never its name: Claude keeps a bot's memory and conversations by its folder's path,
-  so the folder never changes. The name is only in `bot.json`.
+- Its folder is its handle, picked in the New bot dialog, never its name: Claude keeps a bot's
+  memory and conversations by its folder's path, so the handle never changes. `bot.json` has the
+  name (any language, changeable) and `handle`. A bot made before handles keeps its 6-character
+  code as its folder and `bot-<code>` as its terminal (core.js `termNameOf`); nothing is moved.
 - **Edit** (600 px; the menu's Edit…, or a click on the face and name in the Bot tab's header): on the
   left a 200 px preview on `surface` (its 96 px face, its name, and its row as the sidebar shows it);
   on the right Name, then the picker (44 px tiles, then the tile colours). Nothing changes until Save;

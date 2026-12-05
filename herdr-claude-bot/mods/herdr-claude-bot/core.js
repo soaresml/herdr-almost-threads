@@ -2,10 +2,32 @@
 // A bot is a Claude Code session in its own folder: CLAUDE.md says who it is, .claude/rules/ holds
 // how it works (written by this mod), and Claude's own auto memory is its memory.
 
-/** A new bot's folder name: 6 random letters and digits. It never changes, since Claude keeps the
- *  bot's memory and conversations by its folder's path; the name the person sees is in bot.json. */
+/** 6 random letters and digits: what older bots' folders are named (`bot-<code>` their terminals),
+ *  and a name for a passing file. */
 const CODE = "abcdefghjkmnpqrstuvwxyz23456789"; // no i, l, o, 0, 1: easy to read back
 export const shortId = (rand = Math.random) => Array.from({ length: 6 }, () => CODE[Math.floor(rand() * CODE.length)]).join("");
+
+/** A bot's handle, picked in the New bot dialog: its folder's name and its terminal's. It never
+ *  changes, since Claude keeps the bot's memory and conversations by its folder's path; the name the
+ *  person sees (any language, changeable) is in bot.json. */
+const HANDLE = "[a-z][a-z0-9-]{1,23}", OLD = "[a-z0-9]{6}";
+export const isHandle = (h) => new RegExp(`^${HANDLE}$`).test(h ?? "") && !/--|-$/.test(h);
+/** What is wrong with a handle, or null when it will do. `taken`: other bots' folders and terminal
+ *  names, removed ones' too; `terms`: the names and addresses of live terminals. */
+export function handleError(h, taken = [], terms = []) {
+  if (!h) return "Give it a handle.";
+  if (/[^a-z0-9-]/.test(h)) return "Use lowercase letters, numbers and - only.";
+  if (!/^[a-z]/.test(h)) return "Start with a letter.";
+  if (h.length < 2 || h.length > 24) return "2–24 characters.";
+  if (h.includes("--")) return "No two - in a row.";
+  if (h.endsWith("-")) return "Don’t end with -.";
+  if (taken.includes(h)) return "Already used by another bot.";
+  if (terms.includes(h)) return "A running terminal has this name.";
+  return null;
+}
+/** A bot's terminal name: its handle, or `bot-<code>` for a bot made before handles (its bot.json
+ *  has no `handle`). */
+export const termNameOf = (id, cfg) => (cfg?.handle && cfg.handle === id ? id : `bot-${id}`);
 
 /** A folder and terminal name from what a person typed: a-z 0-9 -, at most 24. */
 export const slug = (s) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "");
@@ -54,8 +76,8 @@ const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A removed bot's folder name in trash/: its code and when it was removed; null when it isn't one. */
 export function removedOf(name) {
-  const m = /^([a-z0-9]{6})-(\d{10,16})$/.exec(name ?? "");
-  return m ? { id: m[1], at: Number(m[2]) } : null;
+  const m = new RegExp(`^(${HANDLE}|${OLD})-(\\d{10,16})$`).exec(name ?? "");
+  return m && (isHandle(m[1]) || new RegExp(`^${OLD}$`).test(m[1])) ? { id: m[1], at: Number(m[2]) } : null;
 }
 
 /** What deleting a removed bot may delete, or null when anything about it looks wrong: its folder
@@ -73,8 +95,9 @@ export function purgeTargets(home, root, name, others = []) {
 export function deletable(path, home, root) {
   const p = slashes(path), h = slashes(home), rt = slashes(root);
   if (!p || !h || !rt || p.split("/").includes("..")) return false;
-  return new RegExp(`^${escRe(rt)}/trash/[a-z0-9]{6}-\\d{10,16}$`).test(p)
-    || new RegExp(`^${escRe(h)}/\\.claude/projects/[A-Za-z0-9-]*-herdr-claude-bot-bots-[a-z0-9]{6}$`).test(p);
+  const id = (s) => isHandle(s) || new RegExp(`^${OLD}$`).test(s);
+  const trash = new RegExp(`^${escRe(rt)}/trash/([^/]+)$`).exec(p), claude = new RegExp(`^${escRe(h)}/\\.claude/projects/[A-Za-z0-9-]*-herdr-claude-bot-bots-([a-z0-9-]+)$`).exec(p);
+  return Boolean(trash && removedOf(trash[1])) || Boolean(claude && id(claude[1]));
 }
 
 /** A memory file's text without its header, as plain lines (no ** or [[ ]]), and its type. */

@@ -8,7 +8,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui
 import { home, theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, readTextFile } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
-import { base, shortId, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES } from "./core.js";
+import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES } from "./core.js";
 
 const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
 const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
@@ -171,12 +171,15 @@ export default class Bots extends View {
       this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
       this.purpose.set_auto_grow(3, 6);
       this.projects = []; this.limit = 3;
+      // Its handle: its folder and terminal name, checked against those taken as it is typed.
+      this.handleIn = InputState.new({ placeholder: "e.g. docs-bot" });
+      this.taken = { taken: [], terms: [] };
+      if (!checking()) cx.spawn(async (cx) => { this.taken = await B.takenHandles(); cx.notify(); });
       // A picture picked at random, to change with a click on it.
-      this.code = shortId();
       this.look = { avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: TILES[Math.floor(Math.random() * TILES.length)] };
       // The part of CLAUDE.md being filled in lights up on the right.
       this.lit = "name";
-      for (const [state, key] of [[this.name, "name"], [this.purpose, "purpose"]]) {
+      for (const [state, key] of [[this.name, "name"], [this.handleIn, "handle"], [this.purpose, "purpose"]]) {
         state.on("focus", (_e, cx) => { this.lit = key; cx.notify(); });
         state.on("change", (_e, cx) => cx.notify());
       }
@@ -642,12 +645,14 @@ export default class Bots extends View {
   dialog(t) {
     const close = () => closeOverlay(props().overlay);
     const name = this.name.value().trim(), purpose = this.purpose.value().trim();
+    const handle = this.handleIn.value().trim(), bad = handleError(handle, this.taken.taken, this.taken.terms);
+    const ready = Boolean(name) && !bad;
     const make = (_e, cx) => {
-      if (this.busy || !this.name.value().trim()) return;
+      if (this.busy || !ready) return;
       this.busy = true; this.error = null; cx.notify();
       cx.spawn(async (cx) => {
         try {
-          const id = await B.create({ name: this.name.value(), purpose: this.purpose.value(), projects: this.projects, limit: this.limit, ...this.look, want: this.code });
+          const id = await B.create({ name: this.name.value(), handle, purpose: this.purpose.value(), projects: this.projects, limit: this.limit, ...this.look });
           setShared("herdr-claude-bot.open", { id, at: Date.now() });
           close();
         } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
@@ -670,16 +675,32 @@ export default class Bots extends View {
         .when(on, (el) => el.child(div().size(14).rounded(7).bg(t.accent).flex().items_center().justify_center().child(icon("check", 9, t.background))))
         .child(badge(c.name)).child(div().max_w(180).truncate().child(c.name));
     };
+    // Wrong (and not empty): the field turns red and says why, in place of where it will be.
+    const wrong = handle && bad;
+    const handleField = [
+      h_flex().mt(6).gap(8).items_center()
+        .child(div().flex_1().text_size(12.5).font_medium().text_color(t.muted).child("Handle"))
+        .child(h_flex().gap(5).items_center().text_size(11.5).text_color(t.muted).child(icon("lock", 11)).child("can’t change later")),
+      h_flex().h(32).px(10).items_center().rounded(7).border_1().bg(t.surface)
+        .border_color(wrong ? t.blocked : this.lit === "handle" ? t.accent : t.border)
+        .child(Input.new(this.handleIn).flex_1().h(30).text_size(13).font_family(mono()).text_color(t.foreground)),
+      wrong ? div().text_size(11.5).text_color(t.blocked).child(bad)
+        : h_flex().gap(8).items_center().min_w(0)
+          .child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded(12).bg(t.raised).text_size(11.5).text_color(t.foreground)
+            .tooltip("Its name on your phone (Remote Control) and in Claude’s /resume")
+            .child(icon("smartphone", 11)).child(div().max_w(200).truncate().child(name || "Name")))
+          .child(div().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(`~/.herdr-claude-bot/bots/${handle || "…"}`)),
+    ];
     const left = v_flex().flex_1().min_w(0)
-      // Its face and its name, with the folder it gets under the name.
+      // Its face and its name.
       .child(h_flex().px(16).pt(18).pb(6).gap(14).items_center()
         .child(div().id("nb-face").relative().cursor_pointer().tooltip("Pick its picture").on_click((_e, cx) => { this.picking = true; cx.notify(); })
           .child(face(this.look, 56)).child(div().absolute().right(-4).bottom(-4).size(18).rounded(9).bg(t.raised).border_1().border_color(t.border).flex().items_center().justify_center().child(icon("pencil", 10, t.foreground))))
         .child(v_flex().flex_1().min_w(0).gap(5)
           .child(div().border_b(1).border_color(this.lit === "name" ? t.accent : t.border)
-            .child(Input.new(this.name).w_full().h(30).text_size(19).font_semibold().text_color(t.foreground)))
-          .child(div().truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(`~/.herdr-claude-bot/bots/${this.code}`))))
+            .child(Input.new(this.name).w_full().h(30).text_size(19).font_semibold().text_color(t.foreground)))))
       .child(v_flex().px(16).pt(6).pb(14).gap(8)
+        .children(handleField)
         .child(label("What it is for"))
         .child(div().px(10).py(6).rounded(7).border_1().border_color(this.lit === "purpose" ? t.accent : t.border).bg(t.surface)
           .child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
@@ -708,11 +729,11 @@ export default class Bots extends View {
       .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium()
         .child(icon("bot-message-square", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
       .child(h_flex().items_start().child(left).child(this.preview(t, name, purpose)))
-      // 7: Make is faint until it has a name; the left says how to make it from the keyboard.
+      // 7: Make is faint until it has a name and a handle; the left says how to make it from the keyboard.
       .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Ctrl+Enter makes it"))
         .child(this.button(t, "cancel", "Cancel", close))
-        .child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true).when(!name, (el) => el.opacity(0.4).cursor_default())))
+        .child(this.button(t, "make", this.busy ? "Making…" : "Make and start", make, true).when(!ready, (el) => el.opacity(0.4).cursor_default())))
       .when(Boolean(this.picking), (el) => el.child(pop));
   }
 

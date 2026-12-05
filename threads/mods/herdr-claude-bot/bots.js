@@ -5,12 +5,13 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, appHome, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, shortId, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
+import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
 
 export const SPACE = "herdr-claude-bots";
 export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
 export const dirOf = (id) => `${root()}/bots/${id}`;
-const termName = (id) => `bot-${id}`;
+// Its handle; `bot-<code>` for a bot made before handles.
+const termName = (id) => termNameOf(id, get(id)?.cfg);
 const win = () => window()?.platform === "windows";
 
 let bots = []; // [{ id, name, look, session, cfg, claude, items, memDir }]
@@ -134,17 +135,25 @@ export function shownBot() {
 
 // ---- Making and starting ------------------------------------------------------------------
 
-/** Makes a bot. Its folder is `want` (the code the dialog showed) unless that is taken, else a new code. */
-export async function create({ name, purpose, projects, limit = 3, avatar, color, want }) {
-  const shown = name.trim();
-  // Not a removed bot's code either: Claude keeps a bot's memory by its folder, so the two would share it.
-  const taken = new Set([...await names(`${root()}/bots`), ...(await names(`${root()}/trash`)).map((n) => removedOf(n)?.id).filter(Boolean)]);
-  let id = /^[a-z0-9]{6}$/.test(want ?? "") ? want : shortId();
-  while (taken.has(id)) id = shortId();
+/** What a new bot's handle may not be: { taken: the folders of the bots and of the removed ones (Claude
+ *  keeps a bot's memory by its folder, so two would share it) and the older bots' terminal names,
+ *  terms: the names and addresses of live terminals }. */
+export async function takenHandles() {
+  const ids = [...await names(`${root()}/bots`), ...(await names(`${root()}/trash`)).map((n) => removedOf(n)?.id).filter(Boolean)];
+  const live = terminals().filter((k) => k.state === "live");
+  return { taken: [...ids, ...ids.map((id) => `bot-${id}`)], terms: [...live.map((k) => k.name).filter(Boolean), ...live.map((k) => k.address)] };
+}
+
+/** Makes a bot in a folder named after its handle; throws when the handle won't do. */
+export async function create({ name, handle, purpose, projects, limit = 3, avatar, color }) {
+  const shown = name.trim(), id = (handle ?? "").trim();
+  const { taken, terms } = await takenHandles();
+  const bad = handleError(id, taken, terms);
+  if (bad) throw new Error(bad);
   const dir = dirOf(id);
   await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }));
   await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n");
-  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, session: crypto.randomUUID(), ...lookOf({ avatar, color }, id) }, null, 2) + "\n");
+  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, handle: id, session: crypto.randomUUID(), ...lookOf({ avatar, color }, id) }, null, 2) + "\n");
   changed();
   return id;
 }
@@ -265,7 +274,8 @@ export async function open(id, cx, fresh = false) {
     await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(home(), p)}/MEMORY.md` }))));
     await put(`${dir}/.claude/settings.json`, settingsFor(id, projects));
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
-    const argv = ["claude", "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])];
+    // --name: its name in Claude's /resume and on the phone (Remote Control).
+    const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...((await hasSession(b.session)) ? ["--resume", b.session] : ["--session-id", b.session])];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
     // Started like `hc run --bg --keep`, but at its tab's size: without one, a terminal is 200 columns
     // wide until its pane appears, and Claude's first screen, drawn at that width, comes out broken.

@@ -13,6 +13,7 @@ what Claude remembers about the bot and each project. Codex sub-agents keep thei
   own list keeps `{ "part": "engine" }` in a 1 px block that is always shown, reads
   `shared("herdr-claude-bot.bots")` and sets `shared("herdr-claude-bot.open")` to `{ id, at }` to show a bot.
 - Remove a bot: right-click it. Its folder moves to `~/.herdr-claude-bot/trash`; nothing is deleted.
-- New bot: the + in the list. Claude asks once whether to trust the bot's folder.
+- New bot: the + in the list. Its handle (lowercase, fixed for good) names its folder and terminal;
+  its name, in any language, can change. Claude asks once whether to trust the bot's folder.
 
 Needs Claude Code; Codex is optional, as a sub-agent.
