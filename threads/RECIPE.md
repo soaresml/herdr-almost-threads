@@ -169,8 +169,8 @@ Right of that:
 - **Details card**, floating at the top right of the tab, 300 px: machine with two 24 px
   buttons at the top right, Open in VS Code (`vscode`) and × that closes the card (the header's
   button brings it back), folder (`folder` icon, opens Files), branch with ↑↓, Changes `+71 −2` (opens
-  Changes), the pull request when `gh` knows one (GitHub remotes only; asked when the tab, its
-  status or branch changes, else at most every 5 minutes), sub-agents (`4 sub-agents · +3 · 1 terminal`:
+  Changes), the pull request when `gh` knows one (GitHub remotes only; asked when the tab or its
+  branch changes, else at most every 5 minutes), sub-agents (`4 sub-agents · +3 · 1 terminal`:
   the ones the tab's agents started, plus the ones those started; `1 working`, opens Agents), how long it has worked or when it last changed. The
   folder, Changes and sub-agents rows toggle: a second click closes the panel, and the row is
   `raised` while its tab shows. Under the sub-agents row, each live sub-agent and terminal the tab's agents started
@@ -402,7 +402,8 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   the clipboard comes back after 0.6 s. Nothing is sent: Enter stays the person's.
 - Ctrl+Shift+M shows Mentions (again: hides the panel). The command lives in `threads-header`:
   the panel's own strip isn't loaded while the panel is hidden, so it can't answer keys then.
-- Polling (git in the details card every 20 s, terminal last lines every 3.5 s for working
+- Polling (git in the details card every 20 s while Herdr is the window in front, and on a
+  status change at most every 5 s; terminal last lines every 3.5 s for working
   agents; any other once, and again when its status changes) only runs while the window is visible and that view is shown.
   Files and Changes likewise read, run git and watch their folder only while their panel tab
   shows and the window is awake; hidden, they note what they missed and read it on showing.

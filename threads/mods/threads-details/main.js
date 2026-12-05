@@ -22,7 +22,7 @@ export default class Details extends View {
     this.busy = new Set();
     this.last = {}; // cwd -> when looked
     this.pr = {}; // cwd -> { host: on GitHub, key, at, pr }: the last pull request asked
-    this.seen = null; // thread id + status, to look again when it changes
+    this.seen = null; this.seenStatus = null; // thread id + folder (and + status), to look again when it changes
     if (checking()) return;
     // Ctrl+Shift+D (keys.json "layout:threads": threads-details.toggle).
     cx.spawn(async (cx) => {
@@ -31,13 +31,28 @@ export default class Details extends View {
         cx.notify();
       }
     });
-    cx.timer.every(20000, (cx) => { if (window()?.visible !== false && shared("threads.details") !== false) { const th = currentThread(); if (th?.cwd) this.look(th, cx, true); } });
+    // Again every 20 s, only while Herdr is the window in front (changes come from what you do there).
+    cx.timer.every(20000, (cx) => { if (window()?.active && window()?.visible !== false && shared("threads.details") !== false) { const th = currentThread(); if (th?.cwd) this.look(th, cx, true); } });
   }
 
+  /** Reads the tab's git (and pull request). Not forced: at most every 5 s, the last call coming
+   *  through when that time is up. */
   look(th, cx, force) {
     const cwd = th.cwd, on = th.space.machine ?? null;
     if (!cwd || this.busy.has(cwd)) return;
-    if (!force && Date.now() - (this.last[cwd] ?? 0) < 5000) return;
+    const wait = 5000 - (Date.now() - (this.last[cwd] ?? 0));
+    if (!force && wait > 0) {
+      if (!this.later) {
+        this.later = true;
+        cx.spawn(async (cx) => {
+          await cx.sleep(wait);
+          this.later = false;
+          const now = currentThread();
+          if (now?.cwd && shared("threads.details") !== false) this.look(now, cx, false);
+        });
+      }
+      return;
+    }
     this.busy.add(cwd);
     this.last[cwd] = Date.now();
     cx.spawn(async (cx) => {
@@ -56,10 +71,10 @@ export default class Details extends View {
           info.files++; info.add += Number(a) || 0; info.del += Number(d) || 0;
         }
         info.files += untracked.stdout.split("\n").filter(Boolean).length;
-        // The pull request: GitHub only (gh), asked when the tab, its status or branch changes and
-        // at most every 5 minutes otherwise; GitLab and others never run gh.
+        // The pull request: GitHub only (gh), asked when the tab or its branch changes and at most
+        // every 5 minutes otherwise; GitLab and others never run gh.
         const want = info.repo && th.branch && th.branch !== "main" && th.branch !== "master";
-        const prKey = `${th.id}:${th.status}:${th.branch}`;
+        const prKey = `${th.id}:${th.branch}`;
         const old = this.pr[cwd];
         if (want && old && old.key === prKey && Date.now() - old.at < PR_EVERY) info.pr = old.pr;
         else if (want) {
@@ -147,8 +162,10 @@ export default class Details extends View {
     if (shared("threads.details") === false) return div();
     const th = currentThread(threads());
     if (!th) return div();
-    const key = `${th.id}:${th.status}:${th.cwd}`;
-    if (key !== this.seen) { this.seen = key; this.look(th, cx, true); }
+    // Another tab or folder: read it now. Only its agents' status changed: within the 5 s limit.
+    const key = `${th.id}:${th.cwd}`, status = `${key}:${th.status}`;
+    if (key !== this.seen) { this.seen = key; this.seenStatus = status; this.look(th, cx, true); }
+    else if (status !== this.seenStatus) { this.seenStatus = status; this.look(th, cx, false); }
     const g = th.cwd ? this.git[th.cwd] : null;
     const subs = th.subs.filter((k) => k.agent);
     const working = subs.filter((k) => k.status === "working").length;
