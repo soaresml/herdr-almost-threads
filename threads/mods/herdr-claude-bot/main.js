@@ -496,8 +496,8 @@ export default class Bots extends View {
       // No state column: everything starts on one line. New since the tab was last looked at: a
       // dot before the title, only then.
       .child(this.rowTop(t, null, [
-        h_flex().items_start().gap(6)
-          .when(isNew, (el) => el.child(div().h(18).flex_none().flex().items_center().child(div().size(7).rounded(4).bg(t.done))))
+        h_flex().items_start().gap(8)
+          .when(isNew, (el) => el.child(div().h(18).flex_none().flex().items_center().child(div().size(6).rounded(3).bg(t.done))))
           .child(div().flex_1().min_w(0).when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text)),
         div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub),
       ], this.atButton(t, key, mention(i.file))))

@@ -447,7 +447,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   - The column (work items only; memories have none, so their title, text and file name share one
     start): the 12 px spinner while working, else an 8 px dot in the state's colour (`blocked`
     for needs you, stalled and no result; `done`; `dim` canceled), a ring of `muted` while
-    waiting. A new memory has a 7 px `done` dot before its title, 6 px from it. A work item's second line:
+    waiting. A new memory has a 6 px `done` dot before its title, 8 px from it, centred on its first line. A work item's second line:
     the state's word in its colour, then " · project · Work 3 · what is going on" in `dim` (done
     and canceled: no more than "Done · project · Work 3"; canceled titles in `muted`).
   - Needs you: red-edged cards (`surface`, 11 px inside so the 1 px edge keeps the column and the
