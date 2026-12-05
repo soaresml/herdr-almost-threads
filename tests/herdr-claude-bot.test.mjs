@@ -67,7 +67,8 @@ ok("rules stay short and name the work folder", () => {
   assert.ok(r.includes("-- claude ") && r.includes("-- codex "));
   assert.ok(r.includes("  C:/code/x: C:/h/.claude/projects/C--code-x/memory/MEMORY.md"));
   assert.ok(r.includes("A sub-agent's report is only for checking its work, never for any memory"));
-  assert.ok(r.includes("goes in that project's memory") && !r.includes("Never write a project's memory"));
+  assert.ok(r.includes("in that project's memory instead") && !r.includes("Never write a project's memory"));
+  assert.ok(r.includes("live only in work/") && r.includes("each time one of its sub-agents finishes"));
   assert.ok(r.split("\n").length <= 50);
 });
 ok("memory body", () => {
