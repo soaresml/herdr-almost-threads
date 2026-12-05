@@ -630,7 +630,7 @@ export default class Bots extends View {
           .child(div().relative().child(face(v.look, 30)).child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(color)))
           .child(v_flex().min_w(0)
             .child(div().truncate().text_size(13).font_semibold().child(v.name))
-            .child(div().truncate().text_size(12).text_color(v.status === "blocked" ? t.blocked : t.dim)
+            .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim)
               .child(unseen ? `${state} · ${unseen} new memor${unseen === 1 ? "y" : "ies"}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks")).child(seg("memory", "Memory"))
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))

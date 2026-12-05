@@ -501,7 +501,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   Escape or Cancel leaves it as it was. The footer shows its folder (a click opens it). Renaming also
   renames its tab.
 - The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot, its name, and under it its state in
-  `dim` ("Idle", "Working · 2 sub-agents", "Needs you" in `blocked`, "Not running"; on Memory also
+  the sidebar's colours ("Needs you" in `blocked`, "Working" and "Working · 2 sub-agents" in `working`,
+  else `dim`: "Idle", "Not running"; on Memory also
   "· 4 new memories"). Then Tasks and Memory (the only Start is in Tasks), and "…": Open CLAUDE.md,
   Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
   like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
