@@ -65,15 +65,17 @@ python preview/herdr_do.py grouped false
 herdr-app do layout.show '{"id":"panel"}'
 herdr-app do layout.resize '{"id":"panel","px":420}'
 herdr-app shot $env:TEMP\main.png
-python preview/clean.py $env:TEMP\main.png $env:TEMP\main-clean.png `
-  --digit 306,745,323,770 316,1085,322,1110 --cut 778,849 --cut 592,663 --cut 206,265
+python preview/clean.py $env:TEMP\main.png $env:TEMP\main-clean.png --side 325 `
+  --cut 648,790 --cut 205,323
 python preview/render.py main $env:TEMP\main-clean.png
 ```
 
 Listed by tab, your own tabs and bots sit among the demo's: `clean.py` cuts each of your rows out
 (bottom first) and, when a section's count counted one of them, swaps the digit for one taken
-from the same shot (the footer's version has a 1). The numbers above fit that shoot only: read
-your rows from the shot each time (a bot row is 59 px, a tab row 71 px in a 1800 x 1125 shot).
+from the same shot (the footer's version has a 1; `--digit 306,745,323,770 316,1085,322,1110` was
+one such swap). The numbers above fit that shoot only: read your rows from the shot each time (a
+bot row is 59 px, a tab row 71 px in a 1800 x 1125 shot), and `--side`, the sidebar's width up to
+its border (it moves the band under a cut; wider, it smears the terminal's left edge).
 Keep the mouse off the window (place it with `window.ps1`): a hover shows in the shot.
 Check the result: the main agent's card should show what Claude said last.
 
@@ -85,16 +87,17 @@ projects' rows under them.
 
 ```powershell
 # demo.py up and demo_bot.py up as above; show Store Lead and its panel (Bot tab)
-herdr-app shot $env:TEMP	asks.png               # Tasks, work item 3 open
+herdr-app shot $env:TEMP\tasks.png               # Tasks, work item 3 open
 herdr-app shot $env:TEMP\memory.png              # Memory, nothing open
-python preview/render.py bot $env:TEMP	asks.png --crop 1278,62,1798,900 `
+python preview/render.py bot $env:TEMP\tasks.png --crop 1278,62,1798,900 `
   --shot2 $env:TEMP\memory.png --crop2 1278,62,1798,900
 ```
 
-Opening an item and the "new" badges need clicks: shoot with a temporary patch of the installed
-mod (in `workPanel`, after `syncMemory`) that reads a shared value and sets `this.taskOpen`,
-`this.tab`, and `this.seenAt` (a time before the demo memories, so they count as new), then
-reinstall. The crops are the panel's box; only the panel is shown, so nothing else is cleaned.
+Opening an item and the "new" marks need clicks: shoot with a temporary patch of the installed
+mod (in `workPanel`, just before `syncMemory`, which reads the memory only once it sees the Memory
+tab) that reads a shared value (`herdr_do.py set zz.preview ...`) and sets `this.tab`,
+`this.taskOpen` (the file of the item with that id) and `this.seenAt` (2026-12-04 09:00 UTC: the
+three newest demo memories count as new), then `herdr_do.py restore`. The crops are the panel's box; only the panel is shown, so nothing else is cleaned.
 
 ## threads-files/preview.png
 
