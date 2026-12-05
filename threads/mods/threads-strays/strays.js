@@ -112,6 +112,22 @@ export function strayReason(s, when) {
   return s.reason === "tab" ? `its tab was closed${t}` : `its parent ${s.missing.slice(s.missing.lastIndexOf("/") + 1)} ended${t}`;
 }
 
+/** The list as threads-strays shows it.
+ *  rows: strays.js's list now (with its terminals)
+ *  held: Map address -> row as it was at its trash press: shown in its place while it is being
+ *        ended and folds away, even once a read no longer has it
+ *  done: addresses ended and folded away: kept out should a later read still have them
+ *  order: the addresses at the last trash press: those keep their places; new ones after them */
+export function listRows(rows, { held = new Map(), done = new Set(), order = null } = {}) {
+  const list = rows.filter((s) => !done.has(s.address));
+  const have = new Set(list.map((s) => s.address));
+  for (const [a, s] of held) if (!have.has(a) && !done.has(a)) list.push(s);
+  if (!order) return list;
+  const at = new Map(order.map((a, i) => [a, i]));
+  const known = list.filter((s) => at.has(s.address)).sort((a, b) => at.get(a.address) - at.get(b.address));
+  return known.concat(list.filter((s) => !at.has(s.address)));
+}
+
 /** What a terminal runs, as one line ("npm run dev"): an argument with a space in quotes, cut
  *  with "…" past `max` characters. "" without an argv. */
 export function commandLine(argv, max = 40) {

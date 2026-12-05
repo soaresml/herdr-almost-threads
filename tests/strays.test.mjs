@@ -1,6 +1,6 @@
 // Tests for threads/shared/strays.js (no Herdr needed): node tests/strays.test.mjs
 import assert from "node:assert/strict";
-import { placeAll, strayReason, commandLine, machineOfAddress, STRAYS } from "../threads/shared/strays.js";
+import { placeAll, strayReason, commandLine, listRows, machineOfAddress, STRAYS } from "../threads/shared/strays.js";
 
 let n = 0, failed = 0;
 function ok(name, fn) {
@@ -143,6 +143,24 @@ ok("what each row says", () => {
   assert.equal(strayReason({ reason: "parent", missing: "box/t1mc" }, "4m"), "its parent t1mc ended 4m ago");
   assert.equal(strayReason({ reason: "tab", missing: "t1" }, "now"), "its tab was closed just now");
   assert.equal(strayReason({ reason: "parent", missing: "t1" }, ""), "its parent t1 ended");
+});
+ok("the list: one being ended keeps its place, even once a read no longer has it", () => {
+  const a = { address: "t2" }, b = { address: "t3" }, c = { address: "t4" };
+  const held = new Map([["t3", b]]);
+  assert.deepEqual(listRows([a, b, c], { held }).map((s) => s.address), ["t2", "t3", "t4"]);
+  assert.deepEqual(listRows([a, c], { held, order: ["t2", "t3", "t4"] }).map((s) => s.address), ["t2", "t3", "t4"]);
+});
+ok("the list: once folded it stays out, even if a later read still has it", () => {
+  const rows = [{ address: "t2" }, { address: "t3" }];
+  assert.deepEqual(listRows(rows, { done: new Set(["t3"]) }).map((s) => s.address), ["t2"]);
+});
+ok("the list: the others keep their order from the press; new ones come after them", () => {
+  const rows = [{ address: "t9" }, { address: "t4" }, { address: "t2" }]; // t9 is new, t4 moved up
+  assert.deepEqual(listRows(rows, { order: ["t2", "t3", "t4"], done: new Set(["t3"]) }).map((s) => s.address), ["t2", "t4", "t9"]);
+});
+ok("the list: with nothing pressed it is strays.js's own", () => {
+  const rows = [{ address: "t3" }, { address: "t2" }];
+  assert.deepEqual(listRows(rows), rows);
 });
 ok("what a terminal runs, as one line", () => {
   assert.equal(commandLine(["npm", "run", "dev"]), "npm run dev");

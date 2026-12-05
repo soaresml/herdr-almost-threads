@@ -429,17 +429,19 @@ without a pane, for every mod (model.js `placement`, `threads`, `strays`):
   listed itself, and counted under the server too (it ends with it).
   Terminals Herdr shows itself (`herdr.tab` label) and loops in the parents are left alone.
 
-The list (`threads-strays`, a 520 px dialog like Recently removed; also "Threads: Agents without a
-tab" in the palette): a 48 px title bar ("Without a tab", `terminal`, ×), then one 54 px row per
+The list (`threads-strays`, a 520 px dialog like Recently removed; also "Threads: Without a tab" in
+the palette): a 48 px title bar ("Without a tab", `terminal`, ×), then one 54 px row per
 stray, newest loss first: a 30 px `raised` tile with its program icon (not an agent: `terminal`),
 its name (13 px medium) and in `dim` (not an agent: first what it runs, its argv on one line,
 cut at 40 characters with "…") its address, "its parent t1mc ended 4m ago" or "its tab was closed 2h ago", "+n under
 it", then its folder (last: a long one would cut off the rest); its status (Working with the spinner, Needs you in `blocked`, Idle in `dim`; none for one that isn't an agent and reports nothing); a
 28 px trash (`dim`, `blocked` on a 12% tint on hover). A click peeks at it (`jumpTo`, which shows
 its home tab first when it has one); the trash ends it at once (`hc kill`, then `hc rm` once it
-has finished; no question: the list holds only what nobody can reach any more). While the
-pointer is on the list it holds still: an ended one leaves its gap, so the next click can't
-land on the row that moved up; it closes when the last one is gone. Go to marks a stray
+has finished; no question: the list holds only what nobody can reach any more). Meanwhile its
+row stays where it is, at 45% opacity, not clickable, the spinner (14 px, `dim`) in its trash's
+place, and no other row moves; once done it folds away (height and opacity to 0, 180 ms
+ease-out, the list's height with it) and stays out even if a later read still has it. Failing,
+it comes back as it was and a notification says why. It closes when the last one is gone. Go to marks a stray
 "· without a tab".
 
 ## Bots
