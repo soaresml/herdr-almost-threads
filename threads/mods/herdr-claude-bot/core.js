@@ -221,6 +221,30 @@ export function stateOf(item, live, botWorking) {
 const ORDER = { needs_you: 0, stalled: 1, unchecked: 2, working: 3, waiting: 4, done: 5, canceled: 6 };
 export const sortWork = (items) => [...items].sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.id) - Number(a.id));
 
+/** Finished work items (done or canceled) no one changed for 30 days: their files move to
+ *  work/archive/, which nothing reads. `times`: file name -> last changed (ms). The item with the
+ *  highest number stays, so a bot looking at work/ for the next number never starts over. */
+export const ARCHIVE_AFTER = 30 * 24 * 3600 * 1000;
+export function archivable(items, times, now) {
+  const num = (i) => Number(/^(\d+)/.exec(base(i.file))?.[1] ?? -1);
+  const top = Math.max(-1, ...items.map(num));
+  return items.filter((i) => (i.status === "done" || i.status === "canceled") && num(i) !== top
+    && times.has(base(i.file)) && now - times.get(base(i.file)) > ARCHIVE_AFTER).map((i) => i.file);
+}
+
+/** Whether a change the bots' folder watch saw can change what the lists show: not pictures and
+ *  other binary files, not the bots' .claude/ (this mod and Claude write there), and not what is
+ *  under a work/ folder's own folders (reports, archive/). */
+export function worthReading(path, root) {
+  const p = slashes(path), r = slashes(root);
+  if (/\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|zip|gz|mp4|webm|mov)$/i.test(p)) return false;
+  if (!p.toLowerCase().startsWith(r.toLowerCase() + "/")) return true;
+  const rest = p.slice(r.length + 1).split("/");
+  if (rest[0] !== "bots" || rest.length < 3) return true;
+  if (rest[2] === ".claude") return false;
+  return !(rest[2] === "work" && rest.length > 4);
+}
+
 /** The bot's sub-agents no item names, open or not (one kept for later work stays its item's). */
 export const untracked = (subs, items) => {
   const named = new Set(items.flatMap((i) => i.workers));

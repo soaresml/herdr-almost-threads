@@ -468,6 +468,12 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   with; what it asks before is Claude Code's own call (no ask list or rule from the mod). Hooks:
   `SessionStart` (startup, resume, compact, clear) reminds it to read its open work; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
+- The mod reads `bots/` again when its folder watch sees a change that matters there (not
+  pictures, not a bot's `.claude/`, not what is in `work/`'s own folders), else every 5 minutes;
+  the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. Only `work/`'s
+  own `.md` files are work items. Every 6 hours, a done or canceled item nobody changed for 30
+  days moves to `work/archive/` (never read, never deleted), so Finished holds the recent ones;
+  the item with the highest number stays, so the bot's numbering goes on from it.
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
   Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
   names is Untracked. An answer is typed into the bot with `hc send`.

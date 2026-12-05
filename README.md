@@ -100,7 +100,8 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
 
 - **Tasks.** What needs you comes first, with its answers as buttons. Then the work in progress:
   click one to see its result and its sub-agents, and click a sub-agent to look at it. Work that
-  is stuck says why, with a button to ask the bot about it. The @
+  is stuck says why, with a button to ask the bot about it. Work finished over 30 days ago moves
+  to the bot's `work/archive/`. The @
   on any task, sub-agent or memory puts it in the bot's input, to say what to do with it.
 - **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
 - **Memory.** What Claude just learned, for the bot and for each of its projects, with what is

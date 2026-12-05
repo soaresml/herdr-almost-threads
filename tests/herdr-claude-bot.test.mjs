@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading } from "../threads/mods/herdr-claude-bot/core.js";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -144,5 +144,28 @@ ok("terminal names, old and new", () => {
   assert.equal(termNameOf("ot-lead", { name: "專案 Agent", handle: "ot-lead" }), "ot-lead");
   // A folder renamed by hand no longer matches its handle: the old form, never another bot's name.
   assert.equal(termNameOf("ot-lead2", { handle: "ot-lead" }), "bot-ot-lead2");
+});
+
+const DAY = 24 * 3600 * 1000, now = 100 * DAY;
+const w = (file, status) => ({ file: `C:/b/work/${file}`, status });
+ok("long-finished items go to the archive, the newest number stays", () => {
+  const items = [w("001-a.md", "done"), w("002-b.md", "canceled"), w("003-c.md", "working"), w("004-d.md", "done"), w("005-e.md", "done")];
+  const times = new Map([["001-a.md", now - 31 * DAY], ["002-b.md", now - 40 * DAY], ["003-c.md", now - 90 * DAY], ["004-d.md", now - 29 * DAY], ["005-e.md", now - 60 * DAY]]);
+  assert.deepEqual(archivable(items, times, now), ["C:/b/work/001-a.md", "C:/b/work/002-b.md"]);
+  // No time known: it stays.
+  assert.deepEqual(archivable([w("001-a.md", "done"), w("002-b.md", "done")], new Map(), now), []);
+});
+ok("the bots' watch reads again only on changes that matter", () => {
+  const r = "C:/Users/me/.herdr-claude-bot";
+  assert.equal(worthReading(`${r}/bots/x/work/012-a.md`, r), true);
+  assert.equal(worthReading(`${r}\\bots\\x\\work\\012-a.md`, r), true);
+  assert.equal(worthReading(`${r}/bots/x/bot.json`, r), true);
+  assert.equal(worthReading(`${r}/bots/x/CLAUDE.md`, r), true);
+  assert.equal(worthReading(`${r}/bots/new-bot`, r), true);
+  assert.equal(worthReading(`${r}/bots`, r), true);
+  assert.equal(worthReading(`${r}/bots/x/work/shot.png`, r), false);
+  assert.equal(worthReading(`${r}/bots/x/work/files/017-report.md`, r), false);
+  assert.equal(worthReading(`${r}/bots/x/work/archive/001-a.md`, r), false);
+  assert.equal(worthReading(`${r}/bots/x/.claude/settings.local.json`, r), false);
 });
 console.log(`\n${n} passed`);

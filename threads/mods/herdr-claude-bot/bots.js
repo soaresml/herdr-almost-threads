@@ -1,11 +1,11 @@
 // Bots: reading ~/.herdr-claude-bot, starting a bot's Claude, and what other mods may see of it.
 // Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, note, tab }] for any
 // layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
-// "herdr-claude-bot.rev" redraws the copies. A copy may not see another's module state: each reads
+// "herdr-claude-bot.rev" redraws the copies (set when what was read changed). A copy may not see another's module state: each reads
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { home, appHome, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS } from "./core.js";
+import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading } from "./core.js";
 
 export const SPACE = "herdr-claude-bots";
 export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
@@ -15,7 +15,7 @@ const termName = (id) => termNameOf(id, get(id)?.cfg);
 const win = () => window()?.platform === "windows";
 
 let bots = []; // [{ id, name, look, session, cfg, claude, items, memDir }]
-let loadedAt = 0, loading = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
+let loadedAt = 0, loadedSig = "", archivedAt = 0, loading = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
 export const isStarting = (id) => starting.has(id);
@@ -38,6 +38,7 @@ async function load() {
     let cfg = null;
     try { cfg = JSON.parse((await read(`${dirOf(id)}/bot.json`)) ?? "null"); } catch {}
     if (!cfg?.name) continue;
+    // Only work/'s own files: its folders (reports, archive/) hold no items.
     const items = [];
     for (const n of (await names(`${dirOf(id)}/work`)).filter((n) => n.endsWith(".md"))) {
       const item = parseWork(await read(`${dirOf(id)}/work/${n}`), `${dirOf(id)}/work/${n}`);
@@ -48,6 +49,9 @@ async function load() {
     out.push({ id, name: cfg.name, look: lookOf(cfg, id), session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
   }
   bots = out;
+  // The other copies redraw when this changes, so only when what was read did.
+  const sig = JSON.stringify(out);
+  if (sig !== loadedSig) { loadedSig = sig; setShared("herdr-claude-bot.rev", Date.now()); }
   // How many removed bots there are, for the lists' "Recently removed" (shown while there are any).
   const removed = (await names(`${root()}/trash`)).filter((n) => removedOf(n)).length;
   if ((shared("herdr-claude-bot.removed") ?? 0) !== removed) setShared("herdr-claude-bot.removed", removed);
@@ -103,24 +107,76 @@ export async function tick(owner, cx, force = false) {
   lastTick = Date.now();
   if (window()?.visible === false && !force) return;
   if (!watcher && bots.length) watch(owner, cx);
-  if ((dirty || force || (shared("herdr-claude-bot.stale") ?? 0) > loadedAt || Date.now() - loadedAt > 30000) && !loading) {
+  // Read again on a change the watch saw, else now and then in case it missed one.
+  if ((dirty || force || (shared("herdr-claude-bot.stale") ?? 0) > loadedAt || Date.now() - loadedAt > (watcher ? 300000 : 30000)) && !loading) {
     loading = true; dirty = false;
-    try { await load(); loadedAt = Date.now(); setShared("herdr-claude-bot.rev", Date.now()); } finally { loading = false; }
+    try {
+      if (Date.now() - archivedAt > 6 * 3600 * 1000) { archivedAt = Date.now(); await archive().catch(() => {}); }
+      await load(); loadedAt = Date.now();
+    } finally { loading = false; }
   }
   if (loadedAt) publish();
 }
+
+/** When the files in some folders were last changed: Map(folder -> Map(name -> ms)). One program
+ *  call for all; folders it can't read are left out. */
+async function fileTimes(dirs) {
+  const out = new Map();
+  if (!dirs.length) return out;
+  const r = win()
+    ? await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding=[Text.Encoding]::UTF8;foreach($d in @(${dirs.map((d) => "'" + d.replace(/\//g, "\\").replace(/'/g, "''") + "'").join(",")})){"D\`t$d";Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue|%{"$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$($_.Name)"}}`]).catch(() => null)
+    : await exec("sh", ["-c", `for d in "$@"; do printf 'D\\t%s\\n' "$d"; (cd "$d" || exit; if stat -c %Y . >/dev/null; then stat -c "%Y000\t%n" -- *.md; else stat -f "%m000\t%N" -- *.md; fi) 2>/dev/null; done`, "sh", ...dirs]).catch(() => null);
+  let cur = null;
+  for (const line of (r?.stdout ?? "").split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab < 0) continue;
+    const head = line.slice(0, tab), rest = line.slice(tab + 1);
+    if (head === "D") { cur = new Map(); out.set(rest.replace(/\\/g, "/").toLowerCase(), cur); }
+    else if (cur && /^\d+$/.test(head)) cur.set(rest, Number(head));
+  }
+  return out;
+}
+
+/** Moves each bot's long-finished work items to work/archive/ (archivable), never deleting one. */
+async function archive() {
+  const ids = (await names(`${root()}/bots`)).sort(), all = [];
+  for (const id of ids) {
+    const items = [];
+    for (const n of (await names(`${dirOf(id)}/work`)).filter((n) => n.endsWith(".md"))) {
+      const item = parseWork(await read(`${dirOf(id)}/work/${n}`), `${dirOf(id)}/work/${n}`);
+      if (item) items.push(item);
+    }
+    if (items.some((i) => i.status === "done" || i.status === "canceled")) all.push({ id, items });
+  }
+  const times = await fileTimes(all.map((b) => `${dirOf(b.id)}/work`));
+  for (const b of all) {
+    const t = times.get(`${dirOf(b.id)}/work`.toLowerCase());
+    if (!t) continue;
+    for (const file of archivable(b.items, t, Date.now())) {
+      const text = await read(file), to = `${dirOf(b.id)}/work/archive/${file.split("/").pop()}`;
+      if (text === null) continue;
+      await fs.mkdir(`${dirOf(b.id)}/work/archive`, { recursive: true }).catch(() => {});
+      try { await writeTextFile(to, text, null); } catch { continue; }
+      // Changed meanwhile: keep both, the archived copy is the older one.
+      if ((await read(file)) === text) await fs.unlink(file).catch(() => {});
+    }
+  }
+}
+
 // The bots' folder stays watched while any copy shows them (the lists and the sidebar need it);
 // the copy that watches lets it go when it closes, and another takes over at its next tick.
+// Only bots/ (removing, restoring and deleting say so themselves), and only changes that matter.
 let watchCall = null;
 function watch(owner, cx) {
   watcher = owner;
   cx.spawn(async () => {
     try {
       while (watcher === owner) {
-        const w = watchFolder(root());
+        const w = watchFolder(`${root()}/bots`);
         watchCall = w;
-        try { await w; } finally { if (watchCall === w) watchCall = null; }
-        if (watcher === owner) dirty = true;
+        let paths;
+        try { paths = await w; } finally { if (watchCall === w) watchCall = null; }
+        if (watcher === owner && (!paths?.length || paths.some((p) => worthReading(p, root())))) dirty = true;
       }
     } catch {}
     if (watcher === owner) watcher = null;
