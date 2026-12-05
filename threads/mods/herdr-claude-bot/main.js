@@ -312,10 +312,10 @@ export default class Bots extends View {
       .when(!still, (el) => el.cursor_pointer().when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover))));
   }
 
-  /** A row's first line: the 16 px column at its left (a state, a "new" dot, or nothing), its
-   *  title and second line, then what goes at its right (the @ last). */
+  /** A row's first line: the 16 px column at its left with its state (work items; `mark` null:
+   *  no column, as memories have), its title and second line, then what goes at its right (the @). */
   rowTop(t, mark, main, ...right) {
-    return h_flex().w_full().gap(8).items_start().child(mark ?? div().w(16).flex_none()).child(v_flex().flex_1().min_w(0).children(main)).children(right);
+    return h_flex().w_full().gap(8).items_start().when(Boolean(mark), (el) => el.child(mark)).child(v_flex().flex_1().min_w(0).children(main)).children(right);
   }
 
   /** A row's text that may run long: up to 12 lines, then "Read the rest ↗", which opens `path`. */
@@ -477,7 +477,7 @@ export default class Bots extends View {
   }
 
   newBadge(t, n) {
-    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(n > 1 ? `${n} new` : "new");
+    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(`${n} new`);
   }
 
   /** One memory. A click opens it in place as a card (its text, its file's name under it), a second
@@ -493,9 +493,12 @@ export default class Bots extends View {
         if (!open) cx.spawn(async (cx) => { this.bodies.set(i.file, memoryBody(await readTextFile(i.file).catch(() => null))); cx.notify(); });
         cx.notify();
       })
-      // New since the tab was last looked at: a dot in the column the work items' states take.
-      .child(this.rowTop(t, isNew ? this.stateIcon(t, "new", "done") : null, [
-        div().when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text),
+      // No state column: everything starts on one line. New since the tab was last looked at: a
+      // dot before the title, only then.
+      .child(this.rowTop(t, null, [
+        h_flex().items_start().gap(6)
+          .when(isNew, (el) => el.child(div().h(18).flex_none().flex().items_center().child(div().size(7).rounded(4).bg(t.done))))
+          .child(div().flex_1().min_w(0).when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text)),
         div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub),
       ], this.atButton(t, key, mention(i.file))))
       .when(open, (el) => el.children(this.memText(t, key, i, b)));

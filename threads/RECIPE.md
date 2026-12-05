@@ -439,14 +439,15 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - Tasks are its work items, under 12 px `dim` labels like Memory's. Work items and memories are
   drawn by the same code: a row (12/11 px padding, radius 10; `row`) that opens in place into a
   `raised` card (no divider, its parts 10 px apart under section names, 10.5 px semibold capitals
-  in `dim`; `section`), its first line a 16 px column at the left, the title (13 px medium) and a
+  in `dim`; `section`), its first line (work items) a 16 px column at the left, the title (13 px medium) and a
   second line, then the @ (`rowTop`); a row with nothing to open has no hover and no pointer.
   Long text shows 12 lines, then "Read the rest ↗" (`bodyText`), a file link like a memory's
   name (`fileLink`: 11 px mono `dim`, `muted` and underlined under the pointer). Empty lists show
   a 20 px icon and a line, centred (`empty`).
-  - The column: the 12 px spinner while working, else an 8 px dot in the state's colour (`blocked`
+  - The column (work items only; memories have none, so their title, text and file name share one
+    start): the 12 px spinner while working, else an 8 px dot in the state's colour (`blocked`
     for needs you, stalled and no result; `done`; `dim` canceled), a ring of `muted` while
-    waiting; for a memory, a `done` dot while it is new, else nothing. A work item's second line:
+    waiting. A new memory has a 7 px `done` dot before its title, 6 px from it. A work item's second line:
     the state's word in its colour, then " · project · Work 3 · what is going on" in `dim` (done
     and canceled: no more than "Done · project · Work 3"; canceled titles in `muted`).
   - Needs you: red-edged cards (`surface`, 11 px inside so the 1 px edge keeps the column and the
@@ -481,8 +482,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
-  and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
-  lines of its text (cut with … past that), and the column's dot when it is new. Projects with none share one line. A row
+  and a "4 new" badge for those since the tab was last opened ("1 new" for one). A memory line shows up to two
+  lines of its text (cut with … past that), with the dot before it when it is new. Projects with none share one line. A row
   opens its list (newest first, with a search, `MEMORY.md` at the top). A click opens a memory in
   place as a card like a work item's (one at a time): its text without the file's header, `**` and
   `[[ ]]` dropped, up to 12 lines (then Read the rest ↗), its type after where it is from,
