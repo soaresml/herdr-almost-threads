@@ -431,43 +431,63 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   renames its tab.
 - The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot, its name, and under it its state in
   `dim` ("Idle", "Working · 2 sub-agents", "Needs you" in `blocked`, "Not running"; on Memory also
-  "· 4 new memories"). Then Tasks and Memory, Start while it isn't running, and "…": Open CLAUDE.md,
+  "· 4 new memories"). Then Tasks and Memory (the only Start is in Tasks), and "…": Open CLAUDE.md,
   Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
   like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
   work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
   closing a dialog ends what it started.
-- Tasks are its work items, under 12 px `dim` labels like Memory's. Needs you: the only cards (red
-  edge): title, who asks, the question, its answers as buttons (the first, the bot's pick, solid),
-  Reply…. In progress: rows like memory lines (12/11 px padding, radius 10; left of the title a
-  16 px column with the state: the 12 px spinner while working, else an 8 px dot in the state's
-  colour (`blocked` for needs you, stalled and no result; `done`; `dim` canceled), a ring of `muted`
-  while waiting; title 13 px medium; under it the state's word in its colour, then " · project ·
-  Work 3 · what is going on" in `dim`; Stalled adds Ask the bot to look), then the bot's own
-  sub-agents no item names, open or finished (one kept for later work stays its item's) (the same: their state's mark and word, then "Running, but in no work
-  item"; a click shows it). Nothing else sits at the right but the @. Finished N folds the done
-  and canceled. A click on a working item with one live agent shows that agent (tooltip "Look at
-  <name>"), as there is nothing to pick; on any other item it opens the row in place as a `raised` card, no divider, its parts 10 px apart
-  under section names (10.5 px semibold capitals, `dim`): Result (or Waiting for): its text, up to
-  12 lines (then "… the rest is in its file"); then Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state,
-  "name · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
-  through shared "threads.peek.soon", else Herdr's; ended: a note).
-  Every kind of row and card (Needs you cards, work items in any state, those sub-agents, memories
-  and Just learned) has an @ at its right, always shown, in a 24 px column at the same place:
-  a 24 px square, radius 7, `accent` at 12% behind (20% under the pointer, 30% pressed), the 14 px
-  at-sign icon in `accent`, centred, tooltip "Mention in chat"; 3 px above a row's top so it
-  centres on the title's first line, open or not (in a Needs you card, the last thing in its
-  title line, after who asks; the card's right padding is 11 px so its border keeps the @ in the
-  rows' column). A click puts `[Work 3] ` (a work item), `[<name>] ` (a sub-agent) or
-  `@<file> ` (a memory) in the bot's input; nothing opens or closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
+- Tasks are its work items, under 12 px `dim` labels like Memory's. Work items and memories are
+  drawn by the same code: a row (12/11 px padding, radius 10; `row`) that opens in place into a
+  `raised` card (no divider, its parts 10 px apart under section names, 10.5 px semibold capitals
+  in `dim`; `section`), its first line a 16 px column at the left, the title (13 px medium) and a
+  second line, then the @ (`rowTop`); a row with nothing to open has no hover and no pointer.
+  Long text shows 12 lines, then "Read the rest ↗" (`bodyText`), a file link like a memory's
+  name (`fileLink`: 11 px mono `dim`, `muted` and underlined under the pointer). Empty lists show
+  a 20 px icon and a line, centred (`empty`).
+  - The column: the 12 px spinner while working, else an 8 px dot in the state's colour (`blocked`
+    for needs you, stalled and no result; `done`; `dim` canceled), a ring of `muted` while
+    waiting; for a memory, a `done` dot while it is new, else nothing. A work item's second line:
+    the state's word in its colour, then " · project · Work 3 · what is going on" in `dim` (done
+    and canceled: no more than "Done · project · Work 3"; canceled titles in `muted`).
+  - Needs you: red-edged cards (`surface`, 11 px inside so the 1 px edge keeps the column and the
+    @ in the rows' places): "Needs you · project · Work 3", then, 24 px in, the question and its
+    answers as buttons (the first, the bot's pick, solid) and Reply…. Reply… swaps the answers for
+    a 32 px field with a faint `corner-down-left` mark at its right (not a button: Enter sends)
+    and a ✕ beside it that puts the answers back, as Esc in the field does. With no question a
+    sub-agent waits for an approval: "<agent> is waiting for you to approve an action." and a
+    solid "Look at <agent>" that shows it.
+  - In progress: the rows (Stalled adds Ask the bot to look while closed), then the bot's own
+    sub-agents no item names, open or finished (one kept for later work stays its item's): their
+    state's mark and word, then "Running, but in no work item"; a click shows it. Finished N folds
+    the done and canceled.
+  - A click on a working item with one live agent shows that agent (tooltip "Look at <name>"),
+    as there is nothing to pick; any other opens it: Why (stalled: "No agent is working on this,
+    and the bot hasn't said what it waits for."; no result: "The bot marked it done without
+    writing what was done or how it was checked.") with its button under it (Ask the bot to look
+    / Ask the bot for the result, which tell the bot so), Result or Waiting for, then
+    Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state, "name
+    · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
+    through shared "threads.peek.soon", else Herdr's; ended: a note). Done with no result and no
+    sub-agents opens nothing.
+  - The bot not running: with nothing else to show, a power icon, "The bot isn’t running." and a
+    solid "Start the bot" in the middle; with work, a banner over it (like the approval one, a
+    `border` edge) with the same button.
+  - Every kind of row and card (Needs you cards, work items, those sub-agents, memories) has an @
+    at its right, always there, in a 24 px column: a 24 px square, radius 7, the 14 px at-sign
+    icon, tooltip "Mention in chat", 3 px above the row's top so it centres on the title's first
+    line. Grey (`selected` behind, `muted`) until the pointer is on its row, then `accent` on
+    `accent` at 12% (20% under the pointer on it, 30% pressed). A click puts `[Work 3] ` (a work
+    item), `[<name>] ` (a sub-agent) or `@<file> ` (a memory) in the bot's input; nothing opens or
+    closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
   and a "4 new" badge for those since the tab was last opened. A memory line shows up to two
-  lines of its text (cut with … past that), and a "new" badge at its end when it is new. Projects with none share one line. A row
+  lines of its text (cut with … past that), and the column's dot when it is new. Projects with none share one line. A row
   opens its list (newest first, with a search, `MEMORY.md` at the top). A click opens a memory in
   place as a card like a work item's (one at a time): its text without the file's header, `**` and
-  `[[ ]]` dropped, up to 12 lines (then "… the rest is in the file"), its type after where it is from,
-  and under it the file's name in 11 px mono `dim`, a link: under the pointer `muted`, underlined
-  and with " ↗"; a click opens the file. A second click on the row closes it. The @ puts `@<file> ` in the bot's input without Enter (clipboard and
+  `[[ ]]` dropped, up to 12 lines (then Read the rest ↗), its type after where it is from,
+  and under it the file's name, a link (" ↗" under the pointer) that opens it. A description in
+  quotes comes with its escapes undone (`\"` shows as `"`). A second click on the row closes it. The @ puts `@<file> ` in the bot's input without Enter (clipboard and
   `terminal.paste`, the clipboard put back), at once while Claude runs (working too: it queues
   typing); it waits, with a notice, only while the bot asks for approval or until a bot that isn't
   running has started. You say what to do with it. The bot keeps what is only about one project in that project's memory (its

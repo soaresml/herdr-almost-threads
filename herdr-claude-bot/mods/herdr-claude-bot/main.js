@@ -137,6 +137,11 @@ function lookAt(address, name) {
   else run("terminal.peek", { terminal: address });
 }
 
+/** Why a work item is stuck, what its button says, and what that asks the bot. */
+const STUCK = {
+  stalled: ["No agent is working on this, and the bot hasn't said what it waits for.", "Ask the bot to look", "nothing is running for this; check it and continue or say what it waits for"],
+  unchecked: ["The bot marked it done without writing what was done or how it was checked.", "Ask the bot for the result", "this is marked done without a result; write what was done and how it was checked in its Result"],
+};
 const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "dim"], done: ["Done", "done"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program. */
@@ -243,25 +248,39 @@ export default class Bots extends View {
     });
   }
 
-  /** Something the bot asks: the only card, red-edged, its question and answers right in it. */
+  /** Something the bot asks: a red-edged card laid out like the rows (its state column, title, and
+   *  "Needs you · project · Work 3"), then the question and its answers; Reply… swaps the answers
+   *  for a field (Enter sends, Esc or ✕ puts the answers back). With no question, a sub-agent waits
+   *  for an approval: a button shows it. */
   askCard(t, i) {
+    const key = `w-${i.file}`;
     const sent = this.answered?.file === i.file && Date.now() - this.answered.at < 60000;
-    const line = (text) => div().text_size(12.5).text_color(t.muted).child(text);
-    const who = i.workers.join(", ") || base(i.project);
-    // 11 px at the right: with the border, the @ lines up with the rows'.
-    return v_flex().id(`w-${i.file}`).flex_none().p(12).pr(11).gap(6).rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface)
-      .child(h_flex().gap(8).items_center().text_size(13)
-        .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).tooltip(i.title).child(i.title))
-        .when(Boolean(who), (el) => el.child(div().flex_none().max_w(160).truncate().text_size(12).text_color(t.dim).child(who)))
-        .child(this.atButton(t, `w-${i.file}`, `[Work ${i.id}] `, false)))
+    const replying = this.replyTo?.file === i.file, agent = i.workers[0];
+    const line = (text) => div().pl(24).text_size(12.5).line_height("19px").text_color(t.foreground).child(text);
+    const cancel = (cx) => { this.replyTo = null; this.reply.set_value(""); cx.notify(); };
+    // 11 px inside: with the 1 px border, the state column and the @ line up with the rows'.
+    return v_flex().id(key).flex_none().px(11).py(10).gap(9).rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface)
+      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
+      .child(h_flex().w_full().gap(8).items_start()
+        .child(this.stateIcon(t, "needs_you", "blocked"))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).tooltip(i.title).child(i.title))
+          .child(this.subLine(t, "Needs you", "blocked", [base(i.project), `Work ${i.id}`].filter(Boolean).join(" · "))))
+        .child(this.atButton(t, key, `[Work ${i.id}] `)))
       .when(sent, (el) => el.child(line("Sent. The bot is taking it from here.")))
-      .when(!sent, (el) => el
-        .child(line(i.question || "A sub-agent is waiting for approval. Open it under Agents."))
-        .when(Boolean(i.question), (el) => el.child(h_flex().gap(6).flex_wrap()
+      .when(!sent && !i.question, (el) => el.child(line(`${agent || "A sub-agent"} is waiting for you to approve an action.`))
+        .when(Boolean(agent), (el) => el.child(h_flex().pl(24).child(this.button(t, `lk-${i.file}`, `Look at ${agent}`, () => lookAt(workerOf(agent)?.address ?? agent, agent), true)))))
+      .when(!sent && Boolean(i.question), (el) => el.child(line(i.question))
+        .when(!replying, (el) => el.child(h_flex().pl(24).gap(6).flex_wrap()
           .children(i.options.map((o, n) => this.button(t, `o-${n}-${i.file}`, o, (_e, cx) => this.answer(i, o, cx), n === 0).tooltip(o)))
           .child(this.button(t, `r-${i.file}`, "Reply…", (_e, cx) => { this.replyTo = i; this.reply.focus(); cx.notify(); }))))
-        .when(this.replyTo?.file === i.file, (el) => el.child(h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.input).bg(t.canvas)
-          .child(Input.new(this.reply).flex_1().h(32).text_size(13).text_color(t.foreground)))));
+        // A faint Enter mark inside the field says how it is sent; it is not a button.
+        .when(replying, (el) => el.child(h_flex().pl(24).gap(6).items_center()
+          .on_key_down((e, cx) => { if (e.key === "escape") cancel(cx); })
+          .child(h_flex().flex_1().min_w(0).h(32).pl(10).pr(9).gap(6).items_center().rounded(7).border_1().border_color(t.input).bg(t.canvas)
+            .child(Input.new(this.reply).flex_1().h(30).text_size(12.5).text_color(t.foreground))
+            .child(svg(ICON("corner-down-left")).size(13).flex_none().text_color(t.dim).opacity(0.6)))
+          .child(this.small(t, `rx-${i.file}`, "x", "Cancel", (_e, cx) => cancel(cx))))));
   }
 
   /** A row's state, in a 16 px column left of its title: the spinner while working, else a dot in
@@ -285,41 +304,70 @@ export default class Bots extends View {
     return v_flex().w_full().gap(6).child(div().text_size(10.5).font_semibold().text_color(t.dim).child(name.toUpperCase())).children(kids);
   }
 
+  /** What work items and memories are drawn in: a row that opens in place into a `raised` card.
+   *  `still`: nothing to open, so no hover and no pointer (the caller adds no click). */
+  row(t, key, open, still) {
+    return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10)
+      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
+      .when(!still, (el) => el.cursor_pointer().when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover))));
+  }
+
+  /** A row's first line: the 16 px column at its left (a state, a "new" dot, or nothing), its
+   *  title and second line, then what goes at its right (the @ last). */
+  rowTop(t, mark, main, ...right) {
+    return h_flex().w_full().gap(8).items_start().child(mark ?? div().w(16).flex_none()).child(v_flex().flex_1().min_w(0).children(main)).children(right);
+  }
+
+  /** A row's text that may run long: up to 12 lines, then "Read the rest ↗", which opens `path`. */
+  bodyText(t, key, text, path) {
+    const lines = text.split("\n");
+    return [v_flex().w_full().text_size(12.5).line_height("19px").text_color(t.foreground)
+      .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))),
+    ...(lines.length > 12 ? [h_flex().child(this.fileLink(t, `${key}-rest`, "Read the rest ↗", path))] : [])];
+  }
+
+  /** Nothing to list: an icon and a line, centred, and maybe a button under them. */
+  empty(t, name, text, button) {
+    return v_flex().flex_none().py(28).gap(button ? 10 : 6).items_center().text_color(t.dim).child(icon(name, 20, t.dim))
+      .child(div().text_size(13).text_color(button ? t.muted : t.dim).child(text)).when(Boolean(button), (el) => el.child(button));
+  }
+
   /** The @ at a row's right, in a 24 px column every kind of row and card has: puts `text` in the
    *  bot's input. Always there, centred on the title's first line (`top` false: in a row that
-   *  centres its children itself). */
+   *  centres its children itself). Grey (`selected` behind, `muted`) until the pointer is on its
+   *  row (`key`), then `accent`. */
   atButton(t, key, text, top = true) {
-    const id = this.id;
+    const id = this.id, hot = this.hov === key;
     return div().id(`${key}-at`).size(24).when(top, (el) => el.mt(-3)).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
-      .bg(t.accent + "1f").text_color(t.accent)
-      .hover((s) => s.bg(t.accent + "33")).active((s) => s.bg(t.accent + "4d")).tooltip("Mention in chat")
+      .bg(hot ? t.accent + "1f" : t.selected).text_color(hot ? t.accent : t.muted)
+      .hover((s) => s.bg(t.accent + "33").text_color(t.accent)).active((s) => s.bg(t.accent + "4d")).tooltip("Mention in chat")
       .on_click((_e, cx) => { cx.stop_propagation(); askBot(id, text, cx); }).child(icon("at-sign", 14));
   }
 
-  /** One work item as a row, like a memory: a click opens it in place as a card (its result or what
-   *  it waits for, then its sub-agents), a second closes it. Its @ puts "[Work 2] " in the bot's input. */
+  /** One work item as a row, like a memory: a click opens it in place as a card (why it is stuck,
+   *  its result or what it waits for, its sub-agents), a second closes it; working with one agent,
+   *  a click shows that agent instead. Nothing to show: no hover, no click. Its @ puts
+   *  "[Work 2] " in the bot's input. */
   taskRow(t, i) {
     const key = `w-${i.file}`, open = this.taskOpen === i.file;
-    const first = (s) => (s ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
-    const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", done: first(i.result), working: i.workers.join(", ") }[i.state];
+    const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", working: i.workers.join(", ") }[i.state];
     const sub = [base(i.project), `Work ${i.id}`, open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
     const [word, color] = STATE[i.state];
     // Working with one agent: a click shows it, as there is nothing to pick from. Else it opens.
     const live = i.workers.map((w) => [w, workerOf(w)]).filter(([, k]) => k?.state === "live");
     const one = i.state === "working" && live.length === 1 ? live[0] : null;
-    return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
-      .when(open, (el) => el.bg(t.raised)).when(!open, (el) => el.hover((s) => s.bg(t.hover)))
+    const detail = this.taskDetail(t, i), still = !detail.length && !one;
+    return this.row(t, key, open, still)
+      .when(!still, (el) => el.on_click((_e, cx) => { if (one && !open) { lookAt(one[1].address, one[0]); return; } this.taskOpen = open ? null : i.file; cx.notify(); }))
       .when(Boolean(one) && !open, (el) => el.tooltip(`Look at ${one[0]}`))
-      .on_click((_e, cx) => { if (one && !open) { lookAt(one[1].address, one[0]); return; } this.taskOpen = open ? null : i.file; cx.notify(); })
-      .child(h_flex().w_full().gap(8).items_start()
-        .child(this.stateIcon(t, i.state, color))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().text_size(13).line_height("18px").font_medium().text_color(t.foreground).when(!open, (el) => el.truncate()).child(i.title))
-          .child(this.subLine(t, word, color, sub))
-          .when(i.state === "stalled", (el) => el.child(h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
-            (_e, cx) => { cx.stop_propagation(); this.answer(i, "nothing is running for this; check it and continue or say what it waits for", cx); })))))
-        .child(this.atButton(t, key, `[Work ${i.id}] `)))
-      .when(open, (el) => el.children(this.taskDetail(t, i)));
+      .child(this.rowTop(t, this.stateIcon(t, i.state, color), [
+        div().text_size(13).line_height("18px").font_medium().text_color(i.state === "canceled" ? t.muted : t.foreground).when(!open, (el) => el.truncate()).child(i.title),
+        this.subLine(t, word, color, sub),
+        // Open, the button sits under why it is stuck.
+        ...(i.state === "stalled" && !open ? [h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
+          (_e, cx) => { cx.stop_propagation(); this.answer(i, STUCK.stalled[2], cx); }))] : []),
+      ], this.atButton(t, key, `[Work ${i.id}] `)))
+      .when(open && !still, (el) => el.children(detail));
   }
 
   /** An open work item's sections: its result (12 lines, then where the rest is) or what it waits
@@ -337,12 +385,11 @@ export default class Bots extends View {
         .when(n > 0, (el) => el.child(div().text_color(t.muted).child(`+${n}`)));
     });
     const text = ["done", "unchecked", "canceled"].includes(i.state) ? i.result : i.state === "waiting" ? i.waiting_for : "";
-    const lines = (text ?? "").trim().split("\n");
-    const body = v_flex().w_full().text_size(12.5).line_height("19px").text_color(t.foreground)
-      .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6))));
+    const why = STUCK[i.state];
     return [
-      ...(text ? [this.section(t, i.state === "waiting" ? "Waiting for" : "Result", body,
-        ...(lines.length > 12 ? [div().text_size(12).text_color(t.dim).child("… the rest is in its file")] : []))] : []),
+      ...(why ? [this.section(t, "Why", div().text_size(12.5).line_height("19px").text_color(t.foreground).child(why[0])),
+        h_flex().child(this.button(t, `why-${i.file}`, why[1], (_e, cx) => { cx.stop_propagation(); this.answer(i, why[2], cx); }))] : []),
+      ...(text?.trim() ? [this.section(t, i.state === "waiting" ? "Waiting for" : "Result", ...this.bodyText(t, `w-${i.file}`, text.trim(), i.file))] : []),
       ...(chips.length ? [this.section(t, "Sub-agents", h_flex().gap(6).flex_wrap().children(chips))] : []),
     ];
   }
@@ -350,13 +397,15 @@ export default class Bots extends View {
   /** A sub-agent of the bot that no work item names: a click shows it. */
   looseRow(t, k) {
     const [word, color] = AGENT_WORD[k.status] ?? ["Idle", "dim"];
-    return h_flex().id(`lo-${k.address}`).flex_none().px(12).py(11).gap(8).items_start().rounded(10).cursor_pointer().hover((s) => s.bg(t.hover))
+    const key = `lo-${k.address}`;
+    return h_flex().id(key).flex_none().px(12).py(11).gap(8).items_start().rounded(10).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .tooltip(`Look at ${k.name || k.address}`).on_click(() => lookAt(k.address, k.name))
       .child(this.stateIcon(t, k.status === "working" ? "working" : "", color))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(k.name || k.address))
         .child(this.subLine(t, word, color, "Running, but in no work item")))
-      .child(this.atButton(t, `lo-${k.address}`, `[${k.name || k.address}] `));
+      .child(this.atButton(t, key, `[${k.name || k.address}] `));
   }
 
   /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
@@ -364,12 +413,17 @@ export default class Bots extends View {
     const asks = v.items.filter((i) => i.state === "needs_you"), ended = v.items.filter((i) => i.state === "done" || i.state === "canceled");
     const going = v.items.filter((i) => !asks.includes(i) && !ended.includes(i));
     const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
+    // The only Start: in the middle when there is nothing else, else a banner over the work.
+    const off = v.status === "off", nothing = !asks.length && !going.length && !v.loose.length;
+    const start = this.button(t, "start", B.isStarting(v.id) ? "Starting…" : "Start the bot", (_e, cx) => { cx.spawn(async (cx) => { await B.open(v.id, cx); cx.notify(); }); cx.notify(); }, true);
+    const banner = (name, color, text, button) => h_flex().flex_none().p(12).gap(8).items_center().rounded(10).border_1().border_color(color === t.blocked ? t.blocked + "80" : t.border).bg(t.surface).text_size(13)
+      .child(icon(name, 14, color)).child(div().flex_1().child(text)).child(button);
     return [
-      ...(v.status === "blocked" ? [h_flex().flex_none().p(12).gap(8).items_center().rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface).text_size(13)
-        .child(icon("shield-alert", 14, t.blocked)).child(div().flex_1().child("The bot is waiting for your approval.")).child(this.button(t, "appr", "Show", (_e, cx) => cx.spawn(async (cx) => B.open(v.id, cx))))] : []),
+      ...(v.status === "blocked" ? [banner("shield-alert", t.blocked, "The bot is waiting for your approval.", this.button(t, "appr", "Show", (_e, cx) => cx.spawn(async (cx) => B.open(v.id, cx))))] : []),
+      ...(off && !nothing ? [banner("power", t.dim, "The bot isn’t running.", start)] : []),
       ...(asks.length ? [label("Needs you"), ...asks.map((i) => this.askCard(t, i))] : []),
       ...(going.length || v.loose.length ? [label("In progress"), ...going.map((i) => this.taskRow(t, i)), ...v.loose.map((k) => this.looseRow(t, k))] : []),
-      ...(!asks.length && !going.length && !v.loose.length ? [v_flex().flex_none().py(28).gap(6).items_center().text_color(t.dim).child(icon("circle-check", 20, t.dim)).child(div().text_size(13).child(v.status === "off" ? "Start the bot and tell it what to do." : "No open work."))] : []),
+      ...(nothing ? [off ? this.empty(t, "power", "The bot isn’t running.", start) : this.empty(t, "circle-check", "No open work.")] : []),
       ...(ended.length ? [h_flex().id("ended").flex_none().mt(6).h(24).px(2).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.closed = !this.closed; cx.notify(); }).child(icon(this.closed ? "chevron-down" : "chevron-right", 13)).child(`Finished ${ended.length}`)] : []),
       ...(this.closed ? ended.slice(0, 30).map((i) => this.taskRow(t, i)) : []),
@@ -432,38 +486,37 @@ export default class Bots extends View {
     const hot = this.hov === key, open = this.memOpen === key;
     const text = open || i.title.length <= 120 ? i.title : i.title.slice(0, 118).trimEnd() + "…";
     const b = open ? this.bodies.get(i.file) : null;
-    return v_flex().id(key).flex_none().px(12).py(11).gap(10).rounded(10).cursor_pointer()
-      .when(open, (el) => el.bg(t.raised)).when(!open && hot, (el) => el.bg(t.hover))
-      .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
+    return this.row(t, key, open, false)
       .when(!open, (el) => el.tooltip(i.title))
       .on_click((_e, cx) => {
         this.memOpen = open ? null : key; this.memFile = open ? null : i.file;
         if (!open) cx.spawn(async (cx) => { this.bodies.set(i.file, memoryBody(await readTextFile(i.file).catch(() => null))); cx.notify(); });
         cx.notify();
       })
-      .child(h_flex().w_full().gap(8).items_start()
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text))
-          .child(div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub)))
-        .when(isNew, (el) => el.child(div().pt(1).child(this.newBadge(t, 1))))
-        .child(this.atButton(t, key, mention(i.file))))
+      // New since the tab was last looked at: a dot in the column the work items' states take.
+      .child(this.rowTop(t, isNew ? this.stateIcon(t, "new", "done") : null, [
+        div().when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text),
+        div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub),
+      ], this.atButton(t, key, mention(i.file))))
       .when(open, (el) => el.children(this.memText(t, key, i, b)));
   }
 
-  /** An open memory: its text (up to 12 lines), then its file's name, small, in mono: a link that
-   *  opens it (underlined, brighter and with "↗" under the pointer). */
-  memText(t, key, i, b) {
+  /** A link that opens a file, small, in mono: `dim`, then `muted` and underlined under the pointer
+   *  (where `hot` replaces the label, if given). Work items' Read the rest and memories' file names. */
+  fileLink(t, key, label, path, hot) {
     const lit = this.linkHot === key;
-    const lines = b === undefined ? ["Reading…"] : b?.text ? b.text.split("\n") : ["This memory has no text."];
-    const more = lines.length > 12 || (b?.text?.length ?? 0) > 900;
+    return div().id(key).min_w(0).truncate().text_size(11).font_family(mono()).cursor_pointer().text_color(lit ? t.muted : t.dim).when(lit, (el) => el.underline())
+      .on_hover((h, cx) => { if (h) this.linkHot = key; else if (this.linkHot === key) this.linkHot = null; cx.notify(); })
+      .on_click((_e, cx) => { cx.stop_propagation(); openFile(path); }).child(lit && hot ? hot : label);
+  }
+
+  /** An open memory: its text (12 lines, then Read the rest ↗), then its file's name, a link that
+   *  opens it ("↗" under the pointer). */
+  memText(t, key, i, b) {
+    const text = b === undefined ? "Reading…" : b?.text || "This memory has no text.";
     return [
-      v_flex().w_full().gap(6)
-        .child(v_flex().max_h(228).overflow_hidden().text_size(12.5).line_height("19px").text_color(t.foreground)
-          .children(lines.slice(0, 12).map((l) => (l.trim() ? div().child(l) : div().h(6)))))
-        .when(more, (el) => el.child(div().text_size(12).text_color(t.dim).child("… the rest is in the file"))),
-      h_flex().child(div().id(`${key}-file`).min_w(0).truncate().text_size(11).font_family(mono()).cursor_pointer().text_color(lit ? t.muted : t.dim).when(lit, (el) => el.underline())
-        .on_hover((h, cx) => { if (h) this.linkHot = key; else if (this.linkHot === key) this.linkHot = null; cx.notify(); })
-        .on_click((_e, cx) => { cx.stop_propagation(); openFile(i.file); }).child(lit ? `${i.file.split("/").pop()} ↗` : i.file.split("/").pop())),
+      v_flex().w_full().gap(6).children(this.bodyText(t, key, text, i.file)),
+      h_flex().child(this.fileLink(t, `${key}-file`, i.file.split("/").pop(), i.file, `${i.file.split("/").pop()} ↗`)),
     ];
   }
 
@@ -492,7 +545,7 @@ export default class Bots extends View {
       h_flex().flex_none().h(30).px(10).gap(8).mb(4).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface)
         .child(icon("search", 13, t.dim)).child(Input.new(this.find).flex_1().h(28).text_size(12.5).text_color(t.foreground)),
       ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, ago(i.at, now) || i.name, i.at > seen)),
-      ...(shown.length ? [] : [div().flex_none().py(12).text_size(12.5).text_color(t.dim).child(q ? "Nothing matches." : "Nothing remembered yet.")]),
+      ...(shown.length ? [] : [q ? this.empty(t, "search", "Nothing matches.") : this.empty(t, "book-open", "Nothing remembered yet.")]),
     ];
   }
 
@@ -516,7 +569,7 @@ export default class Bots extends View {
     return [
       label("Just learned"),
       ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, `${i.from} · ${ago(i.at, now)}`, i.at > seen)),
-      ...(recent.length ? [] : [note(this.reading ? "Reading…" : "Nothing yet. Claude saves what it learns by itself.")]),
+      ...(recent.length ? [] : [this.reading ? note("Reading…") : this.empty(t, "book-open", "Nothing yet. Claude saves what it learns by itself.")]),
       label(projects.length ? `This bot and ${projects.length} project${projects.length > 1 ? "s" : ""}` : "This bot"),
       this.sourceRow(t, bot, seen, now),
       ...used.map((s) => this.sourceRow(t, s, seen, now)),
@@ -535,7 +588,6 @@ export default class Bots extends View {
     const seg = (id, label) => div().id(`seg-${id}`).h(26).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
     const off = v.status === "off", color = v.status === "blocked" ? t.blocked : v.status === "working" ? t.working : t.dim;
-    const go = (fresh) => (_e, cx) => { cx.spawn(async (cx) => { await B.open(v.id, cx, fresh); cx.notify(); }); cx.notify(); };
     // A new conversation the "…" menu asked for, once.
     const fresh = shared("herdr-claude-bot.fresh");
     if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.open(v.id, cx, true); cx.notify(); }); }
@@ -552,7 +604,6 @@ export default class Bots extends View {
             .child(div().truncate().text_size(12).text_color(v.status === "blocked" ? t.blocked : t.dim)
               .child(unseen ? `${state} · ${unseen} new memor${unseen === 1 ? "y" : "ies"}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks")).child(seg("memory", "Memory"))
-        .when(off, (el) => el.child(this.button(t, "start", B.isStarting(v.id) ? "Starting…" : "Start", go(false), true)))
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
       .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)));
   }
