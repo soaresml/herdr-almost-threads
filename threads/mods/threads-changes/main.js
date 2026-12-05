@@ -33,7 +33,7 @@ function skippedChange(root, path) {
   if (parts[0] === ".git") return parts[1] === "objects" || parts[1] === "logs";
   return parts.some((n) => SKIP.has(n));
 }
-const countLines =(text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
+const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 
 // Text draws a tab as nothing: pad each to the next 4-column stop.
 const untab = (text) => text.replace(/[^\t]*\t/g, (s) => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
