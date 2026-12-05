@@ -75,16 +75,17 @@ Made for Windows and macOS. Linux should work but is untested.
 ## Install
 
 The easiest way: ask the agent in your Herdr terminal, for example
-"Add this layout: https://github.com/Hon-Lu/herdr-huntaway/tree/main/huntaway".
+"Add this layout: https://github.com/Hon-Lu/herdr-threads/tree/main/herdr-huntaway/huntaway".
 Use the folder of the mod you want instead to add just that mod.
 
-To do it by hand, clone the repository, then copy what you want into `~/.config/herdr-app`.
+To do it by hand, clone the repository (huntaway is its `herdr-huntaway` folder), then copy what
+you want into `~/.config/herdr-app` (on Windows, that folder's `install.ps1` does the whole layout).
 
 **Windows (PowerShell)**
 
 ```powershell
-git clone https://github.com/Hon-Lu/herdr-huntaway "$HOME\herdr-huntaway"
-$r = "$HOME\herdr-huntaway"; $h = "$HOME\.config\herdr-app"
+git clone https://github.com/Hon-Lu/herdr-threads "$HOME\herdr-threads"
+$r = "$HOME\herdr-threads\herdr-huntaway"; $h = "$HOME\.config\herdr-app"
 
 # The whole layout
 Copy-Item -Recurse -Force "$r\huntaway\mods\*" "$h\mods\"
@@ -100,8 +101,8 @@ Copy-Item -Recurse -Force "$r\huntaway-inbox\mods\*" "$h\mods\"
 **macOS / Linux**
 
 ```sh
-git clone https://github.com/Hon-Lu/herdr-huntaway ~/herdr-huntaway
-r=~/herdr-huntaway; h=~/.config/herdr-app
+git clone https://github.com/Hon-Lu/herdr-threads ~/herdr-threads
+r=~/herdr-threads/herdr-huntaway; h=~/.config/herdr-app
 
 # The whole layout
 cp -R "$r"/huntaway/mods/* "$h"/mods/
