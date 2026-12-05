@@ -160,7 +160,7 @@ Needed for done: what changed and how you checked it.
 Status is working, needs_you, waiting (say what for), done or canceled. Change the file when its status changes, and each time one of its sub-agents finishes.
 
 ## Memory
-- Your auto memory is for how you work with the person and run the work. What is only about one project goes in that project's memory instead: the folder of its index below. Work states never go in memory; they live in work/.
+- The work you hand out and its status live only in work/. Everything else you keep goes in memory: about the person, how you run the work, or anything they ask you to remember, in your auto memory; what is only about one project, in that project's memory instead (the folder of its index below).
 - Before you hand out work in a project, read that project's memory index, then the files in it that matter for the task.${memories.map((m) => `\n  ${m.project}: ${m.index}`).join("")}
 - A sub-agent's report is only for checking its work, never for any memory: Claude sub-agents keep their project's memory themselves.
 - Change CLAUDE.md only when the person asks.
