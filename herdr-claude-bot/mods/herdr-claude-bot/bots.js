@@ -275,7 +275,7 @@ const settingsFor = (id, projects) => JSON.stringify({
   },
   hooks: {
     SessionStart: [{ matcher: "startup|compact|clear", hooks: [{ type: "command", command: `cat "${dirOf(id)}/.claude/open-work.txt"` }] }],
-    PreCompact: [{ hooks: [{ type: "command", command: "echo Keep in the summary: every open work item's id, title and status, and the names of its sub-agents." }] }],
+    PreCompact: [{ hooks: [{ type: "command", command: `echo "Keep in the summary: every open work item's id, title and status, and the names of its sub-agents."` }] }],
   },
 }, null, 2) + "\n";
 
