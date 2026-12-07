@@ -357,6 +357,28 @@ export function listCall(dirs, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$i=0;foreach($d in @(${dirs.map((d) => psQuote(native(d, true))).join(",")})){if(Test-Path -LiteralPath $d -PathType Container){"D\`t$i";Get-ChildItem -LiteralPath $d -Force -Name -EA 0};$i++};exit 0`]];
   return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf 'D\\t%s\\n' "$i"; ls -1A "$d"; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
 }
+/** The program call that reads memory folders on a machine in one go: "\x1eD\t<i>" before the i-th
+ *  folder (nothing for one that isn't there), then for each .md file in it "\x1eF\t<ms>\t<name>"
+ *  and its first 40 lines (its header is all the Memory tab needs). */
+export function headsCall(dirs, windows) {
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$i=0;foreach($d in @(${dirs.map((d) => psQuote(native(d, true))).join(",")})){if(Test-Path -LiteralPath $d -PathType Container){"$($s)D\`t$i";`
+    + `Get-ChildItem -LiteralPath $d -File -Filter *.md -Force -EA 0|%{"$($s)F\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$($_.Name)";Get-Content -LiteralPath $_.FullName -TotalCount 40 -Encoding UTF8 -EA 0}};$i++};exit 0`]];
+  return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf '\\036D\\t%s\\n' "$i"; for f in "$d"/*.md; do [ -f "$f" ] || continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); printf '\\036F\\t%s000\\t%s\\n' "$t" "$(basename "$f")"; head -n 40 "$f"; printf '\\n'; done; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
+}
+/** What headsCall printed: for each folder Map(name -> { at, text }), or null when it isn't there. */
+export function parseHeads(stdout, n) {
+  const out = Array.from({ length: n }, () => null);
+  let dir = null, file = null;
+  for (const line of (stdout ?? "").split(/\r?\n/)) {
+    const d = /^\x1eD\t(\d+)$/.exec(line), f = /^\x1eF\t(\d+)\t(.+)$/.exec(line);
+    if (d) { const i = Number(d[1]); dir = i < n ? (out[i] = new Map()) : null; file = null; }
+    else if (f && dir) { file = { at: Number(f[1]), lines: [] }; dir.set(f[2], file); }
+    else if (file) file.lines.push(line);
+  }
+  for (const m of out) if (m) for (const [k, v] of m) m.set(k, { at: v.at, text: v.lines.join("\n") });
+  return out;
+}
+
 /** What listCall printed: for each folder its names, or null when it isn't there. */
 export function parseList(stdout, n) {
   const out = Array.from({ length: n }, () => null);

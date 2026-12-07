@@ -483,9 +483,24 @@ export default class Bots extends View {
     cx.spawn(async (cx) => {
       if (this.seenAt === null) { const before = await M.look(v.id); this.seenAt = before || Date.now(); }
       this.reading = true; cx.notify();
-      for (const s of dirs) { if (this.memFor !== want) return; await M.scan(s.dir, null, s.on); cx.notify(); }
+      // Another machine's: all its folders in one program call, then again every 15 s.
+      if (v.on) await M.scanRemote(dirs.map((s) => s.dir), v.on);
+      else for (const s of dirs) { if (this.memFor !== want) return; await M.scan(s.dir); cx.notify(); }
       this.reading = false; cx.notify();
-      for (const s of dirs) this.watchMemory(s, want, cx);
+      if (v.on) this.pollMemory(dirs, v.on, want, cx);
+      else for (const s of dirs) this.watchMemory(s, want, cx);
+    });
+  }
+  /** Another machine's memory folders while the tab shows them: nothing there can be watched. */
+  pollMemory(dirs, on, want, cx) {
+    cx.spawn(async (cx) => {
+      while (this.memFor === want) {
+        await cx.sleep(15000);
+        if (this.memFor !== want) return;
+        await M.scanRemote(dirs.map((s) => s.dir), on);
+        if (this.memFile) this.bodies.set(this.memFile, memoryBody(await readText(this.memFile, on)));
+        cx.notify();
+      }
     });
   }
   /** Hidden (the panel closed or on another tab, the window asleep): lets the memory folders go. The
@@ -498,18 +513,6 @@ export default class Bots extends View {
   }
   watchMemory(s, want, cx) {
     const dir = s.dir;
-    if (s.on) {
-      cx.spawn(async (cx) => {
-        while (this.memFor === want) {
-          await cx.sleep(15000);
-          if (this.memFor !== want) return;
-          await M.scan(dir, null, s.on);
-          if (this.memFile) this.bodies.set(this.memFile, memoryBody(await readText(this.memFile, s.on)));
-          cx.notify();
-        }
-      });
-      return;
-    }
     cx.spawn(async (cx) => {
       while (this.memFor === want) {
         // Claude makes the memory folder when it first remembers something: until then, watch the
@@ -577,14 +580,17 @@ export default class Bots extends View {
 
   /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */
   sourceRow(t, s, seen, now) {
-    const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length;
+    const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length, state = M.stateOf(s.dir, s.on);
+    // Not read yet or not readable: said so, never "none yet"; what was read before stays.
+    const what = n ? `${n} memor${n === 1 ? "y" : "ies"} · ${ago(s.items[0].at, now) || "—"}` : state === "reading" ? "Reading…" : state === "failed" ? "" : "none yet";
     return h_flex().id(`ms-${s.key}`).flex_none().h(36).px(8).gap(9).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
       .child(s.bot ? face(s.look, 22) : badge(s.label))
       .child(div().min_w(0).truncate().font_medium().child(s.label))
       .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh)))
       .child(div().flex_1())
-      .child(div().flex_none().text_size(12).text_color(t.dim).child(n ? `${n} memor${n === 1 ? "y" : "ies"} · ${ago(s.items[0].at, now) || "—"}` : "none yet"));
+      .when(state === "failed", (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(n ? "Couldn’t read ·" : "Couldn’t read")))
+      .when(Boolean(what), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(what)));
   }
 
   /** Everything one source remembers, newest first, with a search. */
@@ -600,7 +606,7 @@ export default class Bots extends View {
       h_flex().flex_none().h(30).px(10).gap(8).mb(4).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface)
         .child(icon("search", 13, t.dim)).child(Input.new(this.find).flex_1().h(28).text_size(12.5).text_color(t.foreground)),
       ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, ago(i.at, now) || i.name, i.at > seen)),
-      ...(shown.length ? [] : [q ? this.empty(t, "search", "Nothing matches.") : this.empty(t, "book-open", "Nothing remembered yet.")]),
+      ...(shown.length ? [] : [q ? this.empty(t, "search", "Nothing matches.") : ({ reading: this.empty(t, "book-open", "Reading…"), failed: this.empty(t, "book-open", "Couldn’t read these memories. Trying again.") })[M.stateOf(s.dir, s.on)] ?? this.empty(t, "book-open", "Nothing remembered yet.")]),
     ];
   }
 
@@ -616,8 +622,10 @@ export default class Bots extends View {
     const open = this.drill && sources.find((s) => s.key === this.drill);
     if (open) return this.memoryList(t, open, seen, now);
     const [bot, ...projects] = sources;
-    const used = projects.filter((s) => s.items.length).sort((a, b) => b.items[0].at - a.items[0].at);
-    const empty = projects.filter((s) => !s.items.length);
+    // A project shows as having none only once its folder was read; until then, or when it can't be, it keeps a row.
+    const read = (s) => M.stateOf(s.dir, s.on) === "ok";
+    const used = projects.filter((s) => s.items.length || !read(s)).sort((a, b) => (b.items[0]?.at ?? 0) - (a.items[0]?.at ?? 0));
+    const empty = projects.filter((s) => !s.items.length && read(s));
     const recent = newest(sources, 5);
     const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
     const note = (text) => div().flex_none().px(8).py(6).text_size(12.5).text_color(t.dim).child(text);

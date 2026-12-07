@@ -468,7 +468,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   or sh call lists its `bots/`, `work/` and `trash/`, and it is read every 30 s (nothing there can
   be watched). Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
   machine's terminals count for it. A machine that can't be reached keeps its bots as last read.
-  There, the Memory tab looks again every 15 s, reading only files whose time changed; files open
+  There, the Memory tab reads all the bot's memory folders in one program call (each file's name,
+  time and first 40 lines) and again every 15 s. A folder not read yet shows "Reading…", one
+  that couldn't be read "Couldn't read" in `blocked` and keeps what it had; neither is listed
+  under "No memories yet". Files open
   in Files with `on`; "Open its folder" and the New bot dialog's "Other folder…" (this computer's
   pickers) are left out, and the 6-hourly archive is that machine's own Herdr's to do.
 - `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the

@@ -2,13 +2,15 @@
 // little as possible. A cache file keeps each memory file's description and time, so a file is read
 // once, again only when the folder watch says it changed, and never while the tab is closed.
 // It also keeps when the person last looked at each bot's memory ("new" counts from there).
-// On another machine (`on`), where nothing can be watched, one program call lists a folder with its
-// files' times, and only the files whose time changed are read again.
+// On another machine (`on`), where nothing can be watched, one program call reads all of a bot's
+// memory folders there: each file's name, time and header (scanRemote).
+// A folder not read yet is "reading", one whose read failed "failed" (it keeps what was read before);
+// neither is "no memories".
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
-import { memoryHead, timeless, fileTimed } from "./core.js";
+import { memoryHead, timeless, fileTimed, headsCall, parseHeads } from "./core.js";
 import { fileTimes } from "./bots.js";
-import { readText } from "./place.js";
+import { reach, run } from "./place.js";
 
 const FILE = () => `${appHome().replace(/\\/g, "/")}/data/herdr-claude-bot/memory.json`;
 let cache = null, saved = null; // { dirs: { [dir]: { [name]: { title, at } } }, seen: { [botId]: time } }
@@ -33,43 +35,63 @@ async function save() {
 }
 
 const isMemory = (n) => n.endsWith(".md") && n !== "MEMORY.md";
-async function head(dir, name, on) {
-  const text = await readText(`${dir}/${name}`, on);
+async function head(dir, name) {
+  const text = await readTextFile(`${dir}/${name}`).catch(() => null);
   return text === null ? null : memoryHead(text);
 }
 /** The cache's name for a folder: its path here, "<machine>|<path>" on another machine. */
 const slot = (dir, on) => (on ? `${on}|${dir}` : dir);
-const seenTimes = new Map(); // slot -> Map(name -> file time), for another machine's folders
+const states = new Map(); // slot -> "ok" | "failed" (not there yet: "reading")
 
-/** Brings one folder up to date. `changed`: paths a watch reported (null: only look for new and gone
- *  files; containing the folder itself: read everything again). On another machine, what changed is
- *  what its file times say. */
+/** Whether a folder was read: "reading" (not yet), "ok", or "failed" (what was read before stays). */
+export const stateOf = (dir, on = null) => states.get(slot(dir, on)) ?? "reading";
+
+/** Brings one folder of this computer up to date. `changed`: paths a watch reported (null: only look
+ *  for new and gone files; containing the folder itself: read everything again). Another machine's
+ *  folders go through scanRemote. */
 export async function scan(dir, changed = null, on = null) {
+  if (on) return scanRemote([dir], on);
   await loadCache();
   const at = slot(dir, on), known = (cache.dirs[at] ??= {}), low = norm(dir);
-  let all = changed?.some((p) => norm(p) === low), names, again, times = null;
-  if (on) {
-    times = (await fileTimes([dir], on).catch(() => new Map())).get(low) ?? new Map();
-    names = [...times.keys()].filter(isMemory);
-    const before = seenTimes.get(at) ?? new Map();
-    again = new Set(names.filter((n) => before.has(n) && before.get(n) !== times.get(n)).map((n) => n.toLowerCase()));
-    seenTimes.set(at, times);
-  } else {
-    names = await fs.readdir(dir).then((l) => l.filter(isMemory)).catch(() => []);
-    again = new Set((changed ?? []).map(norm).filter((p) => p.startsWith(low + "/")).map((p) => p.slice(low.length + 1)));
-  }
+  const all = changed?.some((p) => norm(p) === low);
+  const names = await fs.readdir(dir).then((l) => l.filter(isMemory)).catch(() => []);
+  const again = new Set((changed ?? []).map(norm).filter((p) => p.startsWith(low + "/")).map((p) => p.slice(low.length + 1)));
   const here = new Set(names);
   for (const n of Object.keys(known)) if (!here.has(n)) delete known[n];
   for (const n of names) {
     if (known[n] && !all && !again.has(n.toLowerCase())) continue;
-    const h = await head(dir, n, on);
+    const h = await head(dir, n);
     if (h) known[n] = h; else delete known[n];
   }
   // A memory Claude hasn't dated yet: when its file changed, one program call for the folder,
   // and only for files read just now (or never asked).
   const undated = timeless(known);
-  if (undated.length) fileTimed(known, undated, times ?? (await fileTimes([dir]).catch(() => new Map())).get(low) ?? new Map());
+  if (undated.length) fileTimed(known, undated, (await fileTimes([dir]).catch(() => new Map())).get(low) ?? new Map());
   if (!names.length) delete cache.dirs[at];
+  states.set(at, "ok");
+  await save();
+}
+
+/** Reads memory folders on another machine in one program call: every file's name, time and
+ *  header. A call that fails or runs out of time marks them "failed" and keeps what they had. */
+export async function scanRemote(dirs, on) {
+  await loadCache();
+  const w = await reach(on);
+  const r = w ? await run(...headsCall(dirs, w.windows), on, { timeout: 60000 }).catch(() => null) : null;
+  const got = r?.code === 0 ? parseHeads(r.stdout, dirs.length) : null;
+  dirs.forEach((dir, i) => {
+    const at = slot(dir, on);
+    if (!got) { states.set(at, "failed"); return; }
+    const known = {};
+    for (const [n, f] of got[i] ?? []) {
+      if (!isMemory(n)) continue;
+      const h = memoryHead(f.text);
+      // Not dated by Claude yet: when its file changed.
+      known[n] = h.at ? h : { ...h, at: f.at, byFile: true };
+    }
+    if (Object.keys(known).length) cache.dirs[at] = known; else delete cache.dirs[at];
+    states.set(at, "ok");
+  });
   await save();
 }
 // A watch may spell a path with backslashes or in another case (Windows).

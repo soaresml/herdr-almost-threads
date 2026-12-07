@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -251,6 +251,11 @@ ok("the scan of a bots' folder, as printed", () => {
   assert.deepEqual(r.bots.get("empty"), []);
   assert.deepEqual(r.trash, ["old-1700000000000"]);
   assert.deepEqual(parseList("D\t0\na.md\nb.md\nD\t2\n", 3), [["a.md", "b.md"], null, []]);
+  const h = parseHeads("\x1eD\t1\n\x1eF\t1700000000000\ta.md\n---\nname: a\n---\n\x1eF\t5\tb.md\nD\t0\n\x1eD\t9\n\x1eF\t1\tx.md\n", 2);
+  assert.equal(h[0], null);
+  assert.deepEqual(h[1].get("a.md"), { at: 1700000000000, text: "---\nname: a\n---" });
+  assert.deepEqual(h[1].get("b.md"), { at: 5, text: "D\t0" });
+  assert.equal(h[1].size, 2);
 });
 
 // The program calls themselves, on a folder made for it: PowerShell on Windows, sh where there is one.
@@ -273,6 +278,19 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     assert.deepEqual(l[0].sort(), ["001-x.md", "archive"]);
     assert.equal(l[1], null);
     assert.deepEqual(l[2], ["gone-1700000000000"]);
+    // Memory folders in one call: each .md file's time and first 40 lines; nothing for a missing folder.
+    mkdirSync(`${root}/mem`, { recursive: true });
+    writeFileSync(`${root}/mem/a.md`, "---\nname: a\ndescription: 中文的記憶\n---\nbody\n");
+    writeFileSync(`${root}/mem/MEMORY.md`, "- [a](a.md)");
+    writeFileSync(`${root}/mem/no-end.md`, Array.from({ length: 60 }, (_, i) => `line ${i}`).join("\n"));
+    writeFileSync(`${root}/mem/skip.txt`, "x");
+    const h = parseHeads(go(headsCall([`${root}/nowhere`, `${root}/mem`], windows)).stdout, 2);
+    assert.equal(h[0], null);
+    assert.deepEqual([...h[1].keys()].sort(), ["MEMORY.md", "a.md", "no-end.md"]);
+    assert.match(h[1].get("a.md").text, /^---\nname: a\ndescription: 中文的記憶\n---\nbody/);
+    assert.ok(h[1].get("a.md").at > 1_600_000_000_000);
+    assert.equal(h[1].get("no-end.md").text.split("\n").filter(Boolean).length, 40);
+    assert.equal(h[1].get("MEMORY.md").text.trim(), "- [a](a.md)");
     // No bots' folder yet: nothing, and no error.
     const none = go(scanCall(`${root}/nowhere`, windows));
     assert.equal(none.status, 0);
