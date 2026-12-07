@@ -275,9 +275,11 @@ export function worthReading(path, root) {
  *  copy when no copy does, or when the one that does stopped ticking (closed without saying so).
  *  `watcher`: null, Infinity when it is this copy, else when it last ticked. */
 export const STUCK_READ = 60000, WATCH_LOST = 10000;
-export function tickPlan({ now, force = false, dirty = false, stale = 0, loadedAt = 0, readingSince = 0, reader = Infinity, bots = 0, watcher = null }) {
+/** `remote`: another machine is connected; a watch sees only this computer's folder, so its bots are
+ *  read every 30 s whatever watches here. */
+export function tickPlan({ now, force = false, dirty = false, stale = 0, loadedAt = 0, readingSince = 0, reader = Infinity, bots = 0, watcher = null, remote = false }) {
   const reading = readingSince > 0 && now - readingSince < STUCK_READ && !(now - reader > WATCH_LOST);
-  const due = dirty || force || stale > loadedAt || now - loadedAt > (watcher !== null ? 300000 : 30000);
+  const due = dirty || force || stale > loadedAt || now - loadedAt > (watcher !== null && !remote ? 300000 : 30000);
   return { publish: loadedAt > 0, load: due && !reading, watch: bots > 0 && (watcher === null || now - watcher > WATCH_LOST) };
 }
 
@@ -286,3 +288,83 @@ export const untracked = (subs, items) => {
   const named = new Set(items.flatMap((i) => i.workers));
   return subs.filter((s) => !named.has(s.name) && !named.has(s.address));
 };
+
+// ---- Other machines ----------------------------------------------------------------------------
+// Bots live on the machine their folder is on: this computer, or one Herdr reaches through
+// herdr-core (`machines()`), whose files and programs a mod reaches only through it. A bot here is
+// known by its handle, one there by "<machine>/<handle>", as Herdr writes that machine's terminals.
+
+/** A bot's key: its handle here, "<machine>/<handle>" on another machine (`on`). */
+export const keyOf = (on, name) => (on ? `${on}/${name}` : name);
+/** The machine (null: this computer) and the handle in a bot's key. */
+export function splitKey(key) {
+  const at = (key ?? "").lastIndexOf("/");
+  return at < 0 ? { on: null, name: key ?? "" } : { on: key.slice(0, at), name: key.slice(at + 1) };
+}
+/** The machine a terminal's address is on ("vps/t7" -> "vps"; "t7" -> null), and the address as that machine writes it. */
+export const machineOf = (address) => splitKey(address).on;
+export const bareAddress = (address) => splitKey(address).name;
+
+/** A path as that machine's programs take it. */
+export const native = (path, windows) => (windows ? path.replace(/\//g, "\\") : path);
+
+/** A machine's home from what `cmd /c echo %USERPROFILE%` or `printf %s "$HOME"` printed, with /. */
+export const homeFrom = (stdout) => ((stdout ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+
+/** UTF-8 text as base64 (herdr-core's file.write takes its data so). */
+export function b64(text) {
+  const bytes = [];
+  for (const ch of text ?? "") {
+    const c = ch.codePointAt(0);
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  const abc ="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    out += abc[(n >> 18) & 63] + abc[(n >> 12) & 63] + (i + 1 < bytes.length ? abc[(n >> 6) & 63] : "=") + (i + 2 < bytes.length ? abc[n & 63] : "=");
+  }
+  return out;
+}
+
+const psQuote = (s) => `'${s.replace(/'/g, "''")}'`;
+const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
+/** The program call that lists a bots' folder on a machine, in one go: "B\t<bot>" for each bot's
+ *  folder, "W\t<bot>\t<file>" for each file in its work/, "T\t<name>" for each removed bot. */
+export function scanCall(root, windows) {
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$r=${psQuote(native(root, true))};`
+    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{"B\`t$($_.Name)";$b=$_.Name;Get-ChildItem -LiteralPath (Join-Path $_.FullName 'work') -File -Force -EA 0|%{"W\`t$b\`t$($_.Name)"}};`
+    + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"T\`t$($_.Name)"};exit 0`]];
+  return ["sh", ["-c", `r="$1"; for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf 'B\\t%s\\n' "$n"; for f in "$b"work/*; do [ -f "$f" ] && printf 'W\\t%s\\t%s\\n' "$n" "$(basename "$f")"; done; done; for t in "$r"/trash/*/; do [ -d "$t" ] && printf 'T\\t%s\\n' "$(basename "$t")"; done; true`, "sh", root]];
+}
+/** What scanCall printed: { bots: Map(bot -> its work/ files), trash: [names] }. */
+export function parseScan(stdout) {
+  const bots = new Map(), trash = [];
+  for (const line of (stdout ?? "").split(/\r?\n/)) {
+    const [kind, a, b] = line.split("\t");
+    if (kind === "B" && a) { if (!bots.has(a)) bots.set(a, []); }
+    else if (kind === "W" && a && b) { if (!bots.has(a)) bots.set(a, []); bots.get(a).push(b); }
+    else if (kind === "T" && a) trash.push(a);
+  }
+  return { bots, trash };
+}
+
+/** The program call that lists folders on a machine: "D\t<i>" before the names in the i-th folder, nothing for one that isn't there. */
+export function listCall(dirs, windows) {
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$i=0;foreach($d in @(${dirs.map((d) => psQuote(native(d, true))).join(",")})){if(Test-Path -LiteralPath $d -PathType Container){"D\`t$i";Get-ChildItem -LiteralPath $d -Force -Name -EA 0};$i++};exit 0`]];
+  return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf 'D\\t%s\\n' "$i"; ls -1A "$d"; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
+}
+/** What listCall printed: for each folder its names, or null when it isn't there. */
+export function parseList(stdout, n) {
+  const out = Array.from({ length: n }, () => null);
+  let cur = -1;
+  for (const line of (stdout ?? "").split(/\r?\n/)) {
+    const m = /^D\t(\d+)$/.exec(line);
+    if (m) { cur = Number(m[1]); if (cur < n) out[cur] = []; }
+    else if (line && cur >= 0 && cur < n) out[cur].push(line);
+  }
+  return out;
+}

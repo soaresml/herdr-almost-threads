@@ -1,6 +1,9 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList } from "../threads/mods/herdr-claude-bot/core.js";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
@@ -211,5 +214,69 @@ ok("the folder watch moves to a copy that ticks when its own stops", () => {
   assert.equal(tickPlan({ ...read, watcher: now - 2000 }).watch, false);
   assert.equal(tickPlan({ ...read, watcher: now - WATCH_LOST - 1 }).watch, true);
   assert.equal(tickPlan({ ...read, bots: 0, watcher: null }).watch, false);
+});
+ok("another machine's bots are read every 30 s, whatever watches here", () => {
+  const now = 1_000_000, read = { now, loadedAt: now - 60000, bots: 1, watcher: Infinity };
+  assert.equal(tickPlan(read).load, false);
+  assert.equal(tickPlan({ ...read, remote: true }).load, true);
+  assert.equal(tickPlan({ ...read, remote: true, loadedAt: now - 10000 }).load, false);
+});
+
+ok("a bot's key says its machine", () => {
+  assert.equal(keyOf(null, "docs-bot"), "docs-bot");
+  assert.equal(keyOf("100.105.185.52", "docs-bot"), "100.105.185.52/docs-bot");
+  assert.deepEqual(splitKey("100.105.185.52/docs-bot"), { on: "100.105.185.52", name: "docs-bot" });
+  assert.deepEqual(splitKey("docs-bot"), { on: null, name: "docs-bot" });
+  assert.equal(machineOf("vps/t7"), "vps");
+  assert.equal(machineOf("t7"), null);
+  assert.equal(bareAddress("vps/t7"), "t7");
+  assert.equal(native("C:/a/b", true), "C:\\a\\b");
+  assert.equal(native("/a/b", false), "/a/b");
+});
+
+ok("a machine's home from what its shell printed", () => {
+  assert.equal(homeFrom("C:\\Users\\asd88\r\n"), "C:/Users/asd88");
+  assert.equal(homeFrom("/home/can"), "/home/can");
+  assert.equal(homeFrom(""), "");
+});
+
+ok("base64 of UTF-8 text, as file.write takes it", () => {
+  for (const t of ["", "a", "ab", "abc", "One .md file\n", "專案 Agent 🤖", "---\r\nid: 1\r\n"]) assert.equal(b64(t), Buffer.from(t, "utf8").toString("base64"));
+});
+
+ok("the scan of a bots' folder, as printed", () => {
+  const r = parseScan("B\ta-bot\nW\ta-bot\t001-x.md\nW\ta-bot\tREADME.txt\r\nB\tempty\nT\told-1700000000000\n\njunk\n");
+  assert.deepEqual([...r.bots.keys()], ["a-bot", "empty"]);
+  assert.deepEqual(r.bots.get("a-bot"), ["001-x.md", "README.txt"]);
+  assert.deepEqual(r.bots.get("empty"), []);
+  assert.deepEqual(r.trash, ["old-1700000000000"]);
+  assert.deepEqual(parseList("D\t0\na.md\nb.md\nD\t2\n", 3), [["a.md", "b.md"], null, []]);
+});
+
+// The program calls themselves, on a folder made for it: PowerShell on Windows, sh where there is one.
+const sh = process.platform === "win32" ? ["C:/Program Files/Git/bin/sh.exe"].find(existsSync) : "sh";
+const shells = [...(process.platform === "win32" ? [true] : []), ...(sh ? [false] : [])];
+for (const windows of shells) ok(`the scan and list calls run (${windows ? "PowerShell" : "sh"})`, () => {
+  const root = mkdtempSync(`${tmpdir()}/hcb-`).replace(/\\/g, "/");
+  try {
+    mkdirSync(`${root}/bots/a-bot/work/archive`, { recursive: true });
+    writeFileSync(`${root}/bots/a-bot/work/001-x.md`, "x");
+    writeFileSync(`${root}/bots/a-bot/bot.json`, "{}");
+    mkdirSync(`${root}/bots/new-bot`, { recursive: true });
+    mkdirSync(`${root}/trash/gone-1700000000000`, { recursive: true });
+    const go = ([cmd, args]) => spawnSync(windows ? cmd : sh, args, { encoding: "utf8" });
+    const r = parseScan(go(scanCall(root, windows)).stdout);
+    assert.deepEqual([...r.bots.keys()].sort(), ["a-bot", "new-bot"]);
+    assert.deepEqual(r.bots.get("a-bot"), ["001-x.md"]);
+    assert.deepEqual(r.trash, ["gone-1700000000000"]);
+    const l = parseList(go(listCall([`${root}/bots/a-bot/work`, `${root}/nowhere`, `${root}/trash`], windows)).stdout, 3);
+    assert.deepEqual(l[0].sort(), ["001-x.md", "archive"]);
+    assert.equal(l[1], null);
+    assert.deepEqual(l[2], ["gone-1700000000000"]);
+    // No bots' folder yet: nothing, and no error.
+    const none = go(scanCall(`${root}/nowhere`, windows));
+    assert.equal(none.status, 0);
+    assert.equal(parseScan(none.stdout).bots.size, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 console.log(`\n${n} passed`);

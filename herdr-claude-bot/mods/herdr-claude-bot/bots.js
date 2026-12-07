@@ -1,63 +1,81 @@
 // Bots: reading ~/.herdr-claude-bot, starting a bot's Claude, and what other mods may see of it.
-// Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, note, tab }] for any
+// Each machine Herdr is connected to has its own ~/.herdr-claude-bot (place.js): a bot there is
+// "<machine>/<handle>" (core.js keyOf), one here its handle.
+// Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, note, tab, machine }] for any
 // layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
 // "herdr-claude-bot.rev" redraws the copies (set when what was read changed). A copy may not see another's module state: each reads
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
-import { home, appHome, exec, hc, readTextFile, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
+import { exec, hc, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, shortId, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, keyOf, splitKey, machineOf, bareAddress, native } from "./core.js";
+import { machinesNow, where, reach, api, run as runOn, readText, writeText, put, lists, names, exists, scan } from "./place.js";
 
 export const SPACE = "herdr-claude-bots";
-export const root = () => home().replace(/\\/g, "/") + "/.herdr-claude-bot";
-export const dirOf = (id) => `${root()}/bots/${id}`;
+/** The bots' folder on a machine (null: this computer); null while that machine's home is unknown. */
+export const root = (on = null) => { const w = where(on); return w ? `${w.home}/.herdr-claude-bot` : null; };
+/** A bot's folder, from its key. */
+export const dirOf = (id) => { const { on, name } = splitKey(id), rt = root(on); return rt ? `${rt}/bots/${name}` : null; };
+/** The machine a bot is on (null: this computer), and its home there. */
+export const machineOfBot = (id) => splitKey(id).on;
+export const homeOf = (on) => where(on)?.home ?? null;
+/** Whether paths on a bot's machine take backslashes. */
+export const windowsOf = (on) => where(on)?.windows ?? false;
 // Its handle; `bot-<code>` for a bot made before handles.
-const termName = (id) => termNameOf(id, get(id)?.cfg);
+const termName = (id) => termNameOf(splitKey(id).name, get(id)?.cfg);
 const win = () => window()?.platform === "windows";
 
-let bots = []; // [{ id, name, look, session, cfg, claude, items, memDir }]
+let bots = []; // [{ id (its key), on, folder, dir, name, look, session, cfg, claude, items, memDir }]
 let loadedAt = 0, loadedSig = "", archivedAt = 0, readingSince = 0, reader = null, everRead = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
+// Bots removed in the last minute (key -> when): a read that began before would write their
+// open-work.txt back, and a write there makes the folders it needs.
+const justRemoved = new Map();
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
 export const isStarting = (id) => starting.has(id);
 /** Whether the bots' folder was read at all yet (a reloaded module knows none before). */
 export const ready = () => everRead;
 
-const read = (p) => readTextFile(p).catch(() => null);
-/** Writes a file whole; false when it changed meanwhile. */
-async function put(path, text) {
-  const old = await readTextFile(path).catch(() => null);
-  if (old === text) return true;
-  try { await writeTextFile(path, text, old); return true; } catch { return false; }
-}
-async function names(dir) { try { return await fs.readdir(dir); } catch { return []; } }
+const read = (p, on) => readText(p, on);
 
 /** Where a bot's Claude keeps its auto memory. */
-export const memDirOf = (id) => memoryDir(home(), dirOf(id));
+export const memDirOf = (id) => { const d = dirOf(id), h = homeOf(machineOfBot(id)); return d && h ? memoryDir(h, d) : null; };
 
-async function load() {
-  const out = [];
-  for (const id of (await names(`${root()}/bots`)).sort()) {
+/** The bots on one machine, and how many removed ones it keeps. Throws when it can't be reached. */
+async function loadOn(on) {
+  const w = await reach(on);
+  if (!w) throw new Error(`${on} can't be reached.`);
+  const rt = `${w.home}/.herdr-claude-bot`, found = await scan(rt, on), out = [];
+  for (const folder of [...found.bots.keys()].sort()) {
+    const dir = `${rt}/bots/${folder}`;
     let cfg = null;
-    try { cfg = JSON.parse((await read(`${dirOf(id)}/bot.json`)) ?? "null"); } catch {}
+    try { cfg = JSON.parse((await read(`${dir}/bot.json`, on)) ?? "null"); } catch {}
     if (!cfg?.name) continue;
     // Only work/'s own files: its folders (reports, archive/) hold no items.
-    const items = [];
-    for (const n of (await names(`${dirOf(id)}/work`)).filter((n) => n.endsWith(".md"))) {
-      const item = parseWork(await read(`${dirOf(id)}/work/${n}`), `${dirOf(id)}/work/${n}`);
-      if (item) items.push(item);
-    }
-    const memDir = memDirOf(id);
+    const files = found.bots.get(folder).filter((n) => n.endsWith(".md"));
+    const texts = await Promise.all(files.map((n) => read(`${dir}/work/${n}`, on)));
+    const items = files.map((n, i) => parseWork(texts[i], `${dir}/work/${n}`)).filter(Boolean);
     // What its next conversation is told (the SessionStart hook prints it).
-    await put(`${dirOf(id)}/.claude/open-work.txt`, openWorkText(items));
+    if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) await put(`${dir}/.claude/open-work.txt`, openWorkText(items), on);
     // Its memory is read only while the Memory tab shows it (memory.js).
-    out.push({ id, name: cfg.name, look: lookOf(cfg, id), session: cfg.session, cfg, items, memDir, claude: await read(`${dirOf(id)}/CLAUDE.md`) });
+    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, memDir: memoryDir(w.home, dir), claude: await read(`${dir}/CLAUDE.md`, on) });
   }
+  return { out, removed: found.trash.filter((n) => removedOf(n)).length };
+}
+
+async function load() {
+  // Every machine at once; one that can't be reached keeps its bots as last read.
+  const got = await Promise.all(machinesNow().map((on) => loadOn(on).catch(() => null)));
+  const out = [];
+  let removed = 0;
+  machinesNow().forEach((on, i) => {
+    if (got[i]) { out.push(...got[i].out); removed += got[i].removed; }
+    else out.push(...bots.filter((b) => b.on === on));
+  });
   bots = out; everRead = true;
   // The other copies redraw when this changes, so only when what was read did.
   const sig = JSON.stringify(out);
   if (sig !== loadedSig) { loadedSig = sig; setShared("herdr-claude-bot.rev", Date.now()); }
   // How many removed bots there are, for the lists' "Recently removed" (shown while there are any).
-  const removed = (await names(`${root()}/trash`)).filter((n) => removedOf(n)).length;
   if ((shared("herdr-claude-bot.removed") ?? 0) !== removed) setShared("herdr-claude-bot.removed", removed);
 }
 
@@ -66,7 +84,8 @@ export async function reload() { await load(); loadedAt = Date.now(); }
 
 /** A bot's live terminal, and whether its agent runs in it (a shell: it came back after a loss). */
 export function terminalOf(id) {
-  const k = terminals().find((x) => x.name === termName(id) && x.state === "live");
+  const on = machineOfBot(id), name = termName(id);
+  const k = terminals().find((x) => x.name === name && x.state === "live" && machineOf(x.address) === on);
   return k ? { ...k, agentRuns: Boolean(k.program?.agent) } : null;
 }
 
@@ -74,9 +93,10 @@ export function terminalOf(id) {
 export function view(id) {
   const b = get(id);
   if (!b) return null;
-  const ts = terminals().filter((k) => k.state === "live"), term = terminalOf(id);
+  // Only its machine's: a work item names a sub-agent as that machine does (its name, or "t7").
+  const ts = terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on), term = terminalOf(id);
   const live = new Map();
-  for (const k of ts) { live.set(k.address, k.status ?? "idle"); if (k.name) live.set(k.name, k.status ?? "idle"); }
+  for (const k of ts) { live.set(k.address, k.status ?? "idle"); live.set(bareAddress(k.address), k.status ?? "idle"); if (k.name) live.set(k.name, k.status ?? "idle"); }
   const botWorking = term?.status === "working";
   const items = sortWork(b.items.map((i) => ({ ...i, state: stateOf(i, live, botWorking) })));
   // Its sub-agents, at any depth.
@@ -99,7 +119,7 @@ function publish() {
     const stalled = v.items.filter((i) => i.state === "stalled").length;
     const note = v.needs ? (v.needs === 1 ? "Needs you" : `Needs you · ${v.needs}`) : v.working ? `Working · ${v.working} sub-agent${v.working > 1 ? "s" : ""}`
       : v.status === "working" ? "Working" : v.status === "off" ? "Not running" : stalled ? `${stalled} stalled` : "Idle";
-    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working, note, tab: tabOf(b.id) };
+    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working, note, tab: tabOf(b.id), machine: b.on };
   });
   if (JSON.stringify(sum) !== JSON.stringify(shared("herdr-claude-bot.bots") ?? [])) setShared("herdr-claude-bot.bots", sum);
 }
@@ -113,7 +133,7 @@ export async function tick(owner, cx, force = false) {
   if (window()?.visible === false && !force) return;
   const plan = tickPlan({ now: Date.now(), force, dirty, stale: shared("herdr-claude-bot.stale") ?? 0, loadedAt, readingSince,
     reader: !reader || reader === owner ? Infinity : reader.tickedAt ?? 0, bots: bots.length,
-    watcher: !watcher ? null : watcher === owner ? Infinity : watcher.tickedAt ?? 0 });
+    watcher: !watcher ? null : watcher === owner ? Infinity : watcher.tickedAt ?? 0, remote: machinesNow().length > 1 });
   if (plan.watch) { if (watcher) release(watcher); watch(owner, cx); }
   if (plan.publish) publish();
   if (!plan.load) return;
@@ -133,12 +153,14 @@ export function publishNow() { if (loadedAt) publish(); }
 /** When the files in some folders were last changed: Map(folder -> Map(name -> ms)). One program
  *  call for all; folders it can't read are left out. Folders are keyed in lower case with /;
  *  on macOS and Linux only .md files are listed. */
-export async function fileTimes(dirs) {
+export async function fileTimes(dirs, on = null) {
   const out = new Map();
   if (!dirs.length) return out;
-  const r = win()
-    ? await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding=[Text.Encoding]::UTF8;foreach($d in @(${dirs.map((d) => "'" + d.replace(/\//g, "\\").replace(/'/g, "''") + "'").join(",")})){"D\`t$d";Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue|%{"$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$($_.Name)"}}`]).catch(() => null)
-    : await exec("sh", ["-c", `for d in "$@"; do printf 'D\\t%s\\n' "$d"; (cd "$d" || exit; if stat -c %Y . >/dev/null; then stat -c "%Y000\t%n" -- *.md; else stat -f "%m000\t%N" -- *.md; fi) 2>/dev/null; done`, "sh", ...dirs]).catch(() => null);
+  const w = on ? await reach(on) : where(null);
+  if (!w) return out;
+  const r = w.windows
+    ? await runOn("powershell", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding=[Text.Encoding]::UTF8;foreach($d in @(${dirs.map((d) => "'" + d.replace(/\//g, "\\").replace(/'/g, "''") + "'").join(",")})){"D\`t$d";Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue|%{"$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$($_.Name)"}}`], on).catch(() => null)
+    : await runOn("sh", ["-c", `for d in "$@"; do printf 'D\\t%s\\n' "$d"; (cd "$d" || exit; if stat -c %Y . >/dev/null; then stat -c "%Y000\t%n" -- *.md; else stat -f "%m000\t%N" -- *.md; fi) 2>/dev/null; done`, "sh", ...dirs], on).catch(() => null);
   let cur = null;
   for (const line of (r?.stdout ?? "").split(/\r?\n/)) {
     const tab = line.indexOf("\t");
@@ -150,7 +172,8 @@ export async function fileTimes(dirs) {
   return out;
 }
 
-/** Moves each bot's long-finished work items to work/archive/ (archivable), never deleting one. */
+/** Moves each bot's long-finished work items to work/archive/ (archivable), never deleting one.
+ *  This computer's only: another machine's Herdr does its own. */
 async function archive() {
   const ids = (await names(`${root()}/bots`)).sort(), all = [];
   for (const id of ids) {
@@ -221,30 +244,33 @@ export function shownBot() {
 /** What a new bot's handle may not be: { taken: the folders of the bots and of the removed ones (Claude
  *  keeps a bot's memory by its folder, so two would share it) and the older bots' terminal names,
  *  terms: the names and addresses of live terminals }. */
-export async function takenHandles() {
-  const ids = [...await names(`${root()}/bots`), ...(await names(`${root()}/trash`)).map((n) => removedOf(n)?.id).filter(Boolean)];
-  const live = terminals().filter((k) => k.state === "live");
-  return { taken: [...ids, ...ids.map((id) => `bot-${id}`)], terms: [...live.map((k) => k.name).filter(Boolean), ...live.map((k) => k.address)] };
+export async function takenHandles(on = null) {
+  if (!(await reach(on))) return { taken: [], terms: [] };
+  const [bs, tr] = await lists([`${root(on)}/bots`, `${root(on)}/trash`], on).catch(() => [null, null]);
+  const ids = [...(bs ?? []), ...(tr ?? []).map((n) => removedOf(n)?.id).filter(Boolean)];
+  const live = terminals().filter((k) => k.state === "live" && machineOf(k.address) === on);
+  return { taken: [...ids, ...ids.map((id) => `bot-${id}`)], terms: [...live.map((k) => k.name).filter(Boolean), ...live.map((k) => bareAddress(k.address))] };
 }
 
 /** Makes a bot in a folder named after its handle; throws when the handle won't do. */
-export async function create({ name, handle, purpose, projects, limit = 3, avatar, color }) {
+export async function create({ name, handle, purpose, projects, limit = 3, avatar, color, on = null }) {
   const shown = name.trim(), id = (handle ?? "").trim();
-  const { taken, terms } = await takenHandles();
+  if (!(await reach(on))) throw new Error(`${on} can't be reached.`);
+  const { taken, terms } = await takenHandles(on);
   const bad = handleError(id, taken, terms);
   if (bad) throw new Error(bad);
-  const dir = dirOf(id);
-  await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }));
-  await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n");
-  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, handle: id, session: crypto.randomUUID(), ...lookOf({ avatar, color }, id) }, null, 2) + "\n");
+  const key = keyOf(on, id), dir = dirOf(key);
+  await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }), on);
+  await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n", on);
+  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, handle: id, session: crypto.randomUUID(), ...lookOf({ avatar, color }, id) }, null, 2) + "\n", on);
   changed();
-  return id;
+  return key;
 }
 
 /** Renames a bot or changes its picture or tile colour (bot.json). Its folder keeps its name. */
 export async function update(id, { name, avatar, color }) {
-  const path = `${dirOf(id)}/bot.json`;
-  const old = await readTextFile(path).catch(() => null);
+  const on = machineOfBot(id), path = `${dirOf(id)}/bot.json`;
+  const old = await read(path, on);
   let cfg = null;
   try { cfg = JSON.parse(old ?? "null"); } catch {}
   if (!cfg?.name) throw new Error("This bot's folder is gone.");
@@ -252,12 +278,12 @@ export async function update(id, { name, avatar, color }) {
   if (name !== undefined && name.trim()) next.name = name.trim().slice(0, 60);
   if (avatar !== undefined && AVATARS.includes(avatar)) next.avatar = avatar;
   if (color !== undefined && /^#[0-9a-f]{6}$/i.test(color)) next.color = color;
-  await writeTextFile(path, JSON.stringify(next, null, 2) + "\n", old);
+  await writeText(path, JSON.stringify(next, null, 2) + "\n", old, on);
   // Its tab is named after it.
   const tab = tabOf(id);
   if (tab && next.name !== cfg.name) run("tab.rename", { id: tab, name: next.name });
   const b = get(id);
-  if (b) { b.name = next.name; b.cfg = next; b.look = lookOf(next, id); publish(); }
+  if (b) { b.name = next.name; b.cfg = next; b.look = lookOf(next, b.folder); publish(); }
   changed();
 }
 
@@ -268,22 +294,22 @@ export async function update(id, { name, avatar, color }) {
 // has it already): the list of open items this mod keeps in .claude/open-work.txt, printed with
 // `cat` (Claude Code runs hooks in Git Bash on Windows, sh elsewhere; PowerShell has `cat` too).
 const shells = (rule) => [`Bash(${rule})`, `PowerShell(${rule})`];
-const settingsFor = (id, projects) => JSON.stringify({
+const settingsFor = (id, dir, projects) => JSON.stringify({
   permissions: {
     additionalDirectories: projects,
     allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.flatMap((p) => [`Read(${memoryDir("~", p)}/**)`, `Edit(${memoryDir("~", p)}/**)`]), ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
   },
   hooks: {
-    SessionStart: [{ matcher: "startup|compact|clear", hooks: [{ type: "command", command: `cat "${dirOf(id)}/.claude/open-work.txt"` }] }],
+    SessionStart: [{ matcher: "startup|compact|clear", hooks: [{ type: "command", command: `cat "${dir}/.claude/open-work.txt"` }] }],
     PreCompact: [{ hooks: [{ type: "command", command: `echo "Keep in the summary: every open work item's id, title and status, and the names of its sub-agents."` }] }],
   },
 }, null, 2) + "\n";
 
 /** Whether Claude has a conversation of this bot's on disk (it keeps them by the folder it started
  *  in): then the bot goes on with the latest, which is also where a /clear left it. */
-async function hasConversation(dir) {
-  const projects = memoryDir(home(), dir).replace(/\/memory$/, "");
-  return (await names(projects)).some((n) => n.endsWith(".jsonl"));
+async function hasConversation(dir, on) {
+  const projects = memoryDir(homeOf(on), dir).replace(/\/memory$/, "");
+  return (await names(projects, on)).some((n) => n.endsWith(".jsonl"));
 }
 
 // Keeping Claude Code fullscreen. Started fullscreen, Claude keeps a boot record until it has been up
@@ -291,24 +317,9 @@ async function hasConversation(dir) {
 // next start falls back to the classic screen, and a second turns fullscreen off for that Claude
 // version. CLAUDE_CODE_NO_FLICKER=1 renders fullscreen without the record. Only for people whose
 // Claude setting already says "tui": "fullscreen" (as threads-new does).
-async function wantsFullscreen() {
-  const text = await readTextFile(`${home().replace(/\\/g, "/")}/.claude/settings.json`).catch(() => null);
+async function wantsFullscreen(on) {
+  const text = await read(`${homeOf(on)}/.claude/settings.json`, on);
   return /"tui"\s*:\s*"fullscreen"/.test(text ?? "");
-}
-
-/** Calls herdr-core's API (`hc connect`). A mod can't write to a program's input, so the request
- *  goes through a file. Rejects with the core's message when it fails. */
-async function api(method, params) {
-  const dir = `${appHome().replace(/\\/g, "/")}/data/herdr-claude-bot`, file = `api-${shortId()}.json`;
-  await fs.mkdir(dir, { recursive: true }).catch(() => {});
-  await writeTextFile(`${dir}/${file}`, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", null);
-  try {
-    const r = await exec(...(win() ? ["cmd", ["/d", "/c", `hc connect < ${file}`]] : ["sh", ["-c", `hc connect < ${file}`]]), { cwd: dir });
-    const reply = r.stdout.split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((x) => x?.id === 1);
-    if (!reply) throw new Error((r.stderr || r.stdout).trim().split("\n")[0] || "herdr-core didn't answer.");
-    if (reply.error) throw new Error(reply.error.data?.message ?? reply.error.message);
-    return reply.result;
-  } finally { await fs.unlink(`${dir}/${file}`).catch(() => {}); }
 }
 
 /** The size a bot's tab will give its terminal: that of a terminal alone in its tab, one in the
@@ -342,9 +353,9 @@ function reveal(address, tries, cx) {
 
 /** Its rules and Claude settings, rewritten at each start and clear. */
 async function writeRules(b) {
-  const dir = dirOf(b.id), projects = projectsOf(b.claude);
-  await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(home(), p)}/MEMORY.md` }))));
-  await put(`${dir}/.claude/settings.json`, settingsFor(b.id, projects));
+  const dir = b.dir, projects = projectsOf(b.claude), h = homeOf(b.on);
+  await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(h, p)}/MEMORY.md` }))), b.on);
+  await put(`${dir}/.claude/settings.json`, settingsFor(b.folder, dir, projects), b.on);
 }
 
 /** Clears a bot's conversation in its own terminal, as /clear typed there: the same address, so
@@ -377,26 +388,27 @@ export async function open(id, cx, fresh = false) {
     await load();
     const b = get(id);
     if (!b) throw new Error("This bot's folder is gone.");
-    const dir = dirOf(id);
+    const dir = b.dir, on = b.on;
     if (fresh || !b.session) {
       b.session = crypto.randomUUID();
-      if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n"))) throw new Error("bot.json changed meanwhile. Try again.");
+      if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n", on))) throw new Error("bot.json changed meanwhile. Try again.");
     }
     await writeRules(b);
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
     // --name: its name in Claude's /resume and on the phone (Remote Control). --continue: its latest
     // conversation, so one cleared in place (clear()) goes on from the clear, not from before it.
-    const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...(!fresh && (await hasConversation(dir)) ? ["--continue"] : ["--session-id", b.session])];
+    const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...(!fresh && (await hasConversation(dir, on)) ? ["--continue"] : ["--session-id", b.session])];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
     // Started like `hc run --bg --keep`, but at its tab's size: without one, a terminal is 200 columns
     // wide until its pane appears, and Claude's first screen, drawn at that width, comes out broken.
     const size = await tabSize();
+    // On another machine: started there (its address is "<machine>/t7"), labelled with its ids there.
     const r = await api("terminal.run", {
-      argv, name: termName(id), cwd: win() ? dir.replace(/\//g, "\\") : dir, keep: true, no_parent: true,
-      labels: { "herdr.space": SPACE, "herdr.tab": `${SPACE}-${id}` }, ...(size ? { size } : {}),
-      ...((await wantsFullscreen()) ? { env: { CLAUDE_CODE_NO_FLICKER: "1" } } : {}),
+      argv, name: termName(id), cwd: native(dir, windowsOf(on)), keep: true, no_parent: true,
+      labels: { "herdr.space": SPACE, "herdr.tab": `${SPACE}-${b.folder}` }, ...(size ? { size } : {}),
+      ...((await wantsFullscreen(on)) ? { env: { CLAUDE_CODE_NO_FLICKER: "1" } } : {}), ...(on ? { on } : {}),
     });
-    const address = r.address;
+    const address = on && machineOf(r.address) !== on ? `${on}/${bareAddress(r.address)}` : r.address;
     changed();
     reveal(address, 40, cx);
   } catch (e) {
@@ -437,22 +449,27 @@ export function stoppingWith(id) {
 /** Removed bots, newest first: [{ name (its folder in trash/), id, at, title, look, memories }]. */
 export async function removedList() {
   const out = [];
-  for (const name of await names(`${root()}/trash`)) {
-    const r = removedOf(name);
-    if (!r) continue;
-    let cfg = null;
-    try { cfg = JSON.parse((await read(`${root()}/trash/${name}/bot.json`)) ?? "null"); } catch {}
-    const memories = (await names(memoryDir(home(), dirOf(r.id)))).filter((n) => n.endsWith(".md") && n !== "MEMORY.md").length;
-    out.push({ name, id: r.id, at: r.at, title: cfg?.name || r.id, look: lookOf(cfg ?? {}, r.id), memories });
+  for (const on of machinesNow()) {
+    if (!(await reach(on))) continue;
+    const rt = root(on), gone = (await names(`${rt}/trash`, on)).map((name) => ({ name, r: removedOf(name) })).filter((x) => x.r);
+    if (!gone.length) continue;
+    const mems = await lists(gone.map((x) => memoryDir(homeOf(on), `${rt}/bots/${x.r.id}`)), on).catch(() => gone.map(() => null));
+    for (const [i, { name, r }] of gone.entries()) {
+      let cfg = null;
+      try { cfg = JSON.parse((await read(`${rt}/trash/${name}/bot.json`, on)) ?? "null"); } catch {}
+      const memories = (mems[i] ?? []).filter((n) => n.endsWith(".md") && n !== "MEMORY.md").length;
+      // `key`: what restore and purge take ("<machine>/<folder>" there).
+      out.push({ key: keyOf(on, name), name, on, id: r.id, at: r.at, title: cfg?.name || r.id, look: lookOf(cfg ?? {}, r.id), memories });
+    }
   }
   return out.sort((a, b) => b.at - a.at);
 }
 
 /** Moves a folder, trying again while Windows still holds it after a program ended. */
-async function moveFolder(from, to) {
+async function moveFolder(from, to, on = null) {
   let r = null;
   for (let i = 0; i < 10; i++) {
-    r = win() ? await exec("cmd", ["/c", "move", from.replace(/\//g, "\\"), to.replace(/\//g, "\\")]) : await exec("mv", [from, to]);
+    r = windowsOf(on) ? await runOn("cmd", ["/c", "move", native(from, true), native(to, true)], on) : await runOn("mv", [from, to], on);
     if (r.code === 0) return;
     await exec(...(win() ? ["ping", ["-n", "2", "127.0.0.1"]] : ["sleep", ["1"]])).catch(() => {});
   }
@@ -460,43 +477,50 @@ async function moveFolder(from, to) {
 }
 
 /** Brings a removed bot back to the list, as it was. Not over a bot with the same folder. */
-export async function restore(name) {
-  const r = removedOf(name);
-  if (!r || !(await fs.exists(`${root()}/trash/${name}`).catch(() => false))) throw new Error("It isn't among the removed bots any more.");
-  if (await fs.exists(dirOf(r.id)).catch(() => false)) throw new Error("A bot with the same folder is in the list already.");
-  await moveFolder(`${root()}/trash/${name}`, dirOf(r.id));
+export async function restore(key) {
+  const { on, name } = splitKey(key), r = removedOf(name);
+  if (!(await reach(on))) throw new Error(`${on} can't be reached.`);
+  const rt = root(on);
+  if (!r || !(await exists(`${rt}/trash/${name}`, on))) throw new Error("It isn't among the removed bots any more.");
+  if (await exists(`${rt}/bots/${r.id}`, on)) throw new Error("A bot with the same folder is in the list already.");
+  await moveFolder(`${rt}/trash/${name}`, `${rt}/bots/${r.id}`, on);
+  justRemoved.delete(keyOf(on, r.id));
   changed();
 }
 
 /** Moves a folder to the system's Recycle Bin (Trash). Never deletes it outright: when that fails,
  *  the folder stays and this throws. */
-async function recycle(path) {
-  const p = win() ? path.replace(/\//g, "\\") : path;
-  const r = win()
-    ? await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command",
-        `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('${p.replace(/'/g, "''")}', 'OnlyErrorDialogs', 'SendToRecycleBin')`])
-    : window()?.platform === "macos"
+async function recycle(path, on = null) {
+  const winThere = windowsOf(on), p = native(path, winThere);
+  const r = winThere
+    ? await runOn("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+        `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('${p.replace(/'/g, "''")}', 'OnlyErrorDialogs', 'SendToRecycleBin')`], on).catch(() => ({ code: 1 }))
+    : !on && window()?.platform === "macos"
       ? await exec("osascript", ["-e", `tell application "Finder" to delete POSIX file "${p.replace(/["\\]/g, "\\$&")}"`])
-      : await exec("gio", ["trash", p]);
-  if (r.code !== 0 || (await fs.exists(path).catch(() => true))) throw new Error("Couldn't move it to the Recycle Bin, so nothing was deleted.");
+      : await runOn("gio", ["trash", p], on).catch(() => ({ code: 1 }));
+  if (r.code !== 0 || (on ? await exists(path, on) : await fs.exists(path).catch(() => true))) throw new Error("Couldn't move it to the Recycle Bin, so nothing was deleted.");
 }
 
 /** Deletes a removed bot for good: its folder, then Claude's folder for it (its memory and
  *  conversations) unless another bot uses that too. Both go to the Recycle Bin; every path is
  *  checked first, and anything that looks wrong stops it before anything moves. */
-export async function purge(name) {
-  const kept = await names(`${root()}/bots`);
-  const others = (await names(`${root()}/trash`)).filter((n) => n !== name).map((n) => removedOf(n)?.id).filter(Boolean);
-  const t = purgeTargets(home(), root(), name, [...kept, ...others]);
+export async function purge(key) {
+  const { on, name } = splitKey(key);
+  if (!(await reach(on))) throw new Error(`${on} can't be reached.`);
+  const h = homeOf(on), rt = root(on);
+  const kept = await names(`${rt}/bots`, on);
+  const others = (await names(`${rt}/trash`, on)).filter((n) => n !== name).map((n) => removedOf(n)?.id).filter(Boolean);
+  const t = purgeTargets(h, rt, name, [...kept, ...others]);
   if (!t) throw new Error("That isn't a removed bot's folder.");
   const paths = [t.folder, t.claude].filter(Boolean);
-  if (!paths.every((p) => deletable(p, home(), root()))) throw new Error("Its paths didn't check out, so nothing was deleted.");
-  for (const p of paths) if (await fs.exists(p).catch(() => false)) await recycle(p);
+  if (!paths.every((p) => deletable(p, h, rt))) throw new Error("Its paths didn't check out, so nothing was deleted.");
+  for (const p of paths) if (await exists(p, on)) await recycle(p, on);
   changed();
 }
 
 export async function remove(id) {
-  if (!/^[a-z0-9-]+$/.test(id) || !get(id)) throw new Error("No such bot.");
+  const b = get(id);
+  if (!b || !/^[a-z0-9-]+$/.test(b.folder)) throw new Error("No such bot.");
   if (starting.has(id)) throw new Error("It is starting. Try again in a moment.");
   starting.add(id);
   try {
@@ -508,10 +532,11 @@ export async function remove(id) {
       if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0]);
       await hc(["rm", term.address]).catch(() => {});
     }
-    const to = `${root()}/trash/${id}-${Date.now()}`;
-    await writeTextFile(`${root()}/trash/README.txt`, "Removed bots. Move a folder back to bots/ (without the number at its end) to have it again.\n", null).catch(() => {});
+    justRemoved.set(id, Date.now());
+    const rt = root(b.on), to = `${rt}/trash/${b.folder}-${Date.now()}`;
+    await writeText(`${rt}/trash/README.txt`, "Removed bots. Move a folder back to bots/ (without the number at its end) to have it again.\n", null, b.on).catch(() => {});
     // Windows lets go of the ended program's folder a moment later.
-    await moveFolder(dirOf(id), to);
+    await moveFolder(b.dir, to, b.on);
     bots = bots.filter((b) => b.id !== id);
     publish();
     changed();

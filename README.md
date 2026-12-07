@@ -31,7 +31,8 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in its Bot tab what
   needs you. Its Memory tab shows what Claude just learned about the bot and each project: click one to read it,
   or hand it to the bot to change, remove or move. Each bot
-  has a handle you pick, which names its folder in `~/.herdr-claude-bot` on your computer (`herdr-claude-bot`, for any layout). A removed
+  has a handle you pick, which names its folder in `~/.herdr-claude-bot` on its machine (`herdr-claude-bot`, for any layout).
+  Connected to another machine, you see and run that machine's bots there as you do here. A removed
   bot waits under Recently removed, below the bots, to be brought back or deleted for good (to the
   Recycle Bin).
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
@@ -108,6 +109,8 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
   new since you last looked. Click a memory to read it, or hand it to the bot to change, remove
   or move.
 - **Recently removed.** A removed bot can come back, or be deleted for good (to the Recycle Bin).
+- **Other machines.** Bots running on a machine Herdr is connected to show up too, with their
+  tasks and memory, and New bot can make one there.
 
 Install: copy `herdr-claude-bot/mods/herdr-claude-bot` into `~/.config/herdr-app/mods/`, or ask
 your agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/herdr-claude-bot".

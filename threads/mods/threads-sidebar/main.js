@@ -215,15 +215,17 @@ export default class Sidebar extends View {
 
   isBot(th) { return (shared("herdr-claude-bot.bots") ?? []).some((b) => b.tab && b.tab === th.id); }
 
-  /** Bots (herdr-claude-bot): each with what it needs; a click shows it and its Work panel. On this
-   *  computer only, and not among search results. */
+  /** Bots (herdr-claude-bot): each with what it needs; a click shows it and its Work panel. Those on
+   *  the machine in view (an older engine says no machine: this computer's), and not among search
+   *  results; its + makes one there. */
+  botsHere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) === (this.view ?? null)); }
   bots(t) {
-    const list = shared("herdr-claude-bot.bots") ?? [];
+    const list = this.botsHere();
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
     return v_flex().flex_none().pb(14).gap(1)
       .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
-          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new" } })).child(icon("plus", 13))))
+          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
       .children(list.map((b) => {
         const color = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : t.dim;
         return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
@@ -471,7 +473,7 @@ export default class Sidebar extends View {
     return v_flex().size_full().bg(t.chrome).items_center().pt(4)
       .child(v_flex().id("rail-list").flex_1().min_h(0).w_full().items_center().gap(4).overflow_y_scrollbar()
         .child(this.iconButton(t, "rail-new", "square-pen", "New tab", () => newThread(this.machineProps())))
-        .when(this.view === null, (el) => el.children(this.railBots(t)))
+        .children(this.railBots(t))
         .children(all.filter((th) => !th.settled).map((th) => div().id(`rail-${th.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8)
           .when(th.active, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(`${th.space.name} · ${th.title}`)
           .on_click(() => openThread(th, run))
@@ -488,11 +490,11 @@ export default class Sidebar extends View {
         }))));
   }
 
-  /** Bots on the rail (this computer only): a 34 px face each, as `bots` does (click, right click,
+  /** Bots on the rail (the machine in view's): a 34 px face each, as `bots` does (click, right click,
    *  the shown one `selected`), a dot for what it needs; then a short `border` line before the
    *  tabs. Nothing without bots. */
   railBots(t) {
-    const list = shared("herdr-claude-bot.bots") ?? [];
+    const list = this.botsHere();
     if (!list.length) return [];
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
     return [...list.map((b) => {
@@ -625,7 +627,7 @@ export default class Sidebar extends View {
         .on_mouse_up("left", (_e, cx) => this.dragEnd(cx))
         // A drag that leaves the list is put back where it started.
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
-        .when(this.view === null && !this.query.trim(), (el) => el.child(this.bots(t))
+        .when(!this.query.trim(), (el) => el.child(this.bots(t))
           // What follows the bots gets a name like theirs, so the two read as two parts.
           .child(h_flex().flex_none().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(grouped ? "Spaces" : "Tabs")))
         .children(body))

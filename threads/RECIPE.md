@@ -35,7 +35,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   devbox yet.") with New space there. A search with no match here lists the other machines'
   matches under "No tabs match." ("4 matches on this computer"; a click shows them). New tab
   and New space from the sidebar start on the listed machine. Folded to the rail: under New tab,
-  while this computer is listed, a 34 px button per bot (its face at 22 px, the name as tooltip,
+  a 34 px button per bot of the listed machine (its face at 22 px, the name as tooltip,
   `selected` while its tab is shown, a `blocked` dot while it needs something, `working` while
   it works; click and right click as in Bots), then a 20 px `border` line; nothing without
   bots, and no `+` or Recently removed. Then only the listed machine's badges; at the bottom, over a 1 px `border` line, a 34 px button per
@@ -46,13 +46,14 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   (`list-filter`; on by default, as Herdr works by space, and `accent` only while off, like a filter: off lists the tabs
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
-- **Bots** (`herdr-claude-bot`), over the list on this computer: a 28 px "Bots" line with `+` (New bot),
+- **Bots** (`herdr-claude-bot`), over the list: the listed machine's bots (an older engine names no
+  machine: this computer's), a 28 px "Bots" line with `+` (New bot, on the listed machine),
   14 px under the bots a 28 px "Tabs" (or "Spaces", grouped) line in the same `dim` 12 px names the list,
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
   listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents that
-  stop with it; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results, nor on other machines.
+  stop with it; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results.
   While any are removed, a last 30 px row in `dim` (trash icon, "Recently removed", the count) opens
   the Recently removed dialog (520 px, a 48 px title bar): each removed bot with its face, when, and
   how many memories it has; Restore (refused when a bot with its handle is in the list); a red trash
@@ -460,6 +461,16 @@ latest conversation in its folder (`--continue`; the first one, and a cleared on
 running, by a new `--session-id`), and started with `--name` and its name, which the phone's Remote Control list and `/resume` show) working in its folder, with sub-agents in the
 projects. It leans on what Claude Code does itself instead of doing it again.
 
+- Each machine Herdr is connected to has its own `~/.herdr-claude-bot`, and its bots run there. A
+  mod runs where Herdr's window is, so another machine's bots are read, written and started
+  through herdr-core (`readTextFile` and `exec` with `on`, `file.write`, `terminal.run` with `on`):
+  its home and system are asked once (`cmd /c echo %USERPROFILE%`, else `$HOME`), one PowerShell
+  or sh call lists its `bots/`, `work/` and `trash/`, and it is read every 30 s (nothing there can
+  be watched). Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
+  machine's terminals count for it. A machine that can't be reached keeps its bots as last read.
+  There, the Memory tab looks again every 15 s, reading only files whose time changed; files open
+  in Files with `on`; "Open its folder" and the New bot dialog's "Other folder…" (this computer's
+  pickers) are left out, and the 6-hourly archive is that machine's own Herdr's to do.
 - `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
   bot's), `work/*.md`, and the mod's own `bot.json`, `.claude/rules/herdr-claude-bot.md` (how it
   works) and `.claude/settings.json`, both rewritten at each start. Claude reads them all by itself.
@@ -477,7 +488,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   `.claude/open-work.txt` whenever it reads `work/` (`cat`: Git Bash on Windows, sh elsewhere); `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The mod reads `bots/` again when its folder watch sees a change that matters there (not
-  pictures, not a bot's `.claude/`, not what is in `work/`'s own folders), else every 5 minutes;
+  pictures, not a bot's `.claude/`, not what is in `work/`'s own folders), else every 5 minutes
+  (30 s while another machine is connected);
   the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
   mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
   read does. A read belongs to the copy that started it: one whose copy closed (an install reloads
