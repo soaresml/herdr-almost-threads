@@ -48,9 +48,12 @@ function workShown() {
   return walk(layout()) ?? true;
 }
 // The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
-const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id } });
+const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 137, props: { part: "menu", id } });
 /** What else there is to do with a bot: its CLAUDE.md and folder, and clearing its conversation. */
-const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: B.machineOfBot(id) ? 76 : 107, props: { part: "more", id } });
+const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: B.machineOfBot(id) ? 107 : 138, props: { part: "more", id } });
+/** Asks the engine for a chat of a bot: a new one, or an earlier one back (`chat`). Not started from
+ *  the menu itself: closing it would end what it started. */
+const chatOf = (id, chat = null) => setShared("herdr-claude-bot.chat", { id, chat, at: Date.now() });
 const clearOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "clear", id } });
 /** Its name, picture and colour, in one dialog. */
 const editOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 600, props: { part: "edit", id } });
@@ -275,6 +278,9 @@ export default class Bots extends View {
     if (this.part !== "engine" && engineShown()) return;
     const want = B.takeOpen();
     if (want && !B.revealNow(want, cx)) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
+    // A chat asked for (New chat, or an earlier one from the sidebar).
+    const c = B.takeChat();
+    if (c) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.chat(c.id, c.chat, cx); });
   }
   /** The machine of the bot shown (null: this computer). */
   get on() { return B.machineOfBot(this.id ?? props()?.id ?? ""); }
@@ -320,7 +326,7 @@ export default class Bots extends View {
       .child(h_flex().w_full().gap(8).items_start()
         .child(this.stateIcon(t, "needs_you", color))
         .child(v_flex().flex_1().min_w(0)
-          .child(h_flex().min_w(0).gap(6).items_center().child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).tooltip(i.title).child(i.title)).when(this.rows.has(base(i.file)), (el) => el.child(this.rowDot(t))))
+          .child(h_flex().min_w(0).gap(6).items_center().child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).tooltip(i.title).child(i.title)).when(Boolean(i.chat), (el) => el.child(this.chatTag(t, i.chat))).when(this.rows.has(base(i.file)), (el) => el.child(this.rowDot(t))))
           .child(this.subLine(t, word, color, [base(i.project), `Work ${i.id}`, i.answered ? "waiting for the bot" : ago(i.at, now)].filter(Boolean).join(" · "))))
         .child(this.atButton(t, key, `[Work ${i.id}] `)))
       .child(div().pl(24).children(this.richText(t, `${key}-ask`, text, i, v)))
@@ -336,6 +342,12 @@ export default class Bots extends View {
         if (c.peek && !open) { lookAt(workerOf(c.peek, this.on)?.address ?? c.peek, c.peek); return; }
         this.taskOpen = open ? null : i.file; cx.notify();
       });
+  }
+
+  /** Whose a work item is when it is a chat's (not the bot's own conversation's): that chat's name, small, after the title. */
+  chatTag(t, name) {
+    return div().flex_none().max_w(150).h(18).px(6).flex().items_center().rounded(5).bg(t.ansi5 + "26").text_size(11).text_color(t.ansi5).tooltip(`From the chat "${name}"`)
+      .child(div().truncate().child(name));
   }
 
   /** The small dot of a row that changed since its tab was last seen: there from coming to the tab until leaving it. */
@@ -434,6 +446,7 @@ export default class Bots extends View {
     return this.clickTo(this.row(t, key, open), i, open)
       .child(this.rowTop(t, this.stateIcon(t, i.state, color), [
         h_flex().min_w(0).gap(6).items_center().child(div().min_w(0).text_size(13).line_height("18px").font_medium().text_color(i.state === "canceled" ? t.muted : t.foreground).when(!open, (el) => el.truncate()).child(i.title))
+          .when(Boolean(i.chat), (el) => el.child(this.chatTag(t, i.chat)))
           .when(this.rows.has(base(i.file)), (el) => el.child(this.rowDot(t))),
         this.subLine(t, word, color, sub),
         // Open, the button sits under why it is stuck.
@@ -459,7 +472,9 @@ export default class Bots extends View {
         .when(n > 0, (el) => el.child(div().text_color(t.muted).child(`+${n}`)));
     });
     const why = STUCK[i.state], waits = i.state === "waiting" ? i.waiting_for?.trim() : "";
-    const result = i.result?.trim() && i.result.trim() !== shown.trim() ? i.result.trim() : "";
+    // What the card shows above (its Result's last paragraph or line) isn't said again under it.
+    const all = (i.result ?? "").replace(/\r\n/g, "\n").trim(), above = shown.trim();
+    const result = above && all.endsWith(above) ? all.slice(0, -above.length).trim() : all;
     const says = [
       ...(why ? [this.section(t, "Why", div().text_size(12.5).line_height("19px").text_color(t.foreground).child(why[0])),
         h_flex().child(this.button(t, `why-${i.file}`, why[1], (_e, cx) => { cx.stop_propagation(); this.answer(i, why[2], cx); }))] : []),
@@ -501,6 +516,10 @@ export default class Bots extends View {
     const banner = (name, color, text, button) => h_flex().flex_none().p(12).gap(8).items_center().rounded(10).border_1().border_color(color === t.blocked ? t.blocked + "80" : t.border).bg(t.surface).text_size(13)
       .child(icon(name, 14, color)).child(div().flex_1().child(text)).child(button);
     return [
+      // Two files with one number (two conversations took the same next one): which.
+      ...v.dups.map((fs) => h_flex().flex_none().w_full().px(10).py(8).gap(8).items_start().rounded(8).bg(t.ansi3 + "1f").text_size(12.5).line_height("18px").text_color(t.ansi3)
+        .child(div().mt(2).child(icon("circle-alert", 14, t.ansi3)))
+        .child(div().flex_1().min_w(0).child(`Work ${Number(/^(\d+)/.exec(fs[0])?.[1] ?? 0)} has ${fs.length === 2 ? "two" : fs.length} files: ${fs.join(", ")}. Ask the bot to renumber one.`))),
       ...(v.status === "blocked" ? [banner("shield-alert", t.blocked, "The bot is waiting for your approval.", this.button(t, "appr", "Show", (_e, cx) => cx.spawn(async (cx) => B.open(v.id, cx))))] : []),
       ...(off && !nothing ? [banner("power", t.dim, "The bot isn’t running.", start)] : []),
       ...(asks.length ? [label("Needs you"), ...asks.map((i) => this.askCard(t, i, v))] : []),
@@ -914,6 +933,7 @@ export default class Bots extends View {
     const row = (key, name, label, act, color) => menuRow(t, key, name, label, () => { act(); close(); }, color);
     return menuBox(t, "bot-more").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(row("mo-chat", "message-square-plus", "New chat", () => chatOf(id)))
       .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`, this.on)))
       // The system's file manager sees this computer only.
       .when(!this.on, (el) => el.child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id)))))
@@ -927,6 +947,7 @@ export default class Bots extends View {
     return menuBox(t, "bot-menu").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
+      .child(row("bm-chat", "message-square-plus", "New chat", null, () => chatOf(id)))
       .child(row("bm-edit", "pencil", "Edit…", null, () => editOf(id)))
       .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
   }

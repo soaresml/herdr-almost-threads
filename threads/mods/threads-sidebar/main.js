@@ -213,7 +213,8 @@ export default class Sidebar extends View {
     return list.filter((th) => [th.title, th.space.name, th.branch, th.program?.name, ...th.subs.map((k) => k.name)].some((s) => s && s.toLowerCase().includes(q)));
   }
 
-  isBot(th) { return (shared("herdr-claude-bot.bots") ?? []).some((b) => b.tab && b.tab === th.id); }
+  // A bot's tabs: its own and its chats' (an older engine sends only its own).
+  isBot(th) { return (shared("herdr-claude-bot.bots") ?? []).some((b) => (b.tabs ?? [b.tab]).includes(th.id)); }
 
   /** Bots (herdr-claude-bot): each with what it needs; a click shows it and its Work panel. Those on
    *  the machine in view (an older engine says no machine: this computer's), and not among search
@@ -241,22 +242,51 @@ export default class Sidebar extends View {
       .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
           .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
-      .children(list.map((b) => {
+      .children(list.flatMap((b) => {
         const color = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : t.dim;
-        return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
+        return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
           .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
           .on_click(() => this.showBot(b))
-          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id: b.id } }))
+          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 137, props: { part: "menu", id: b.id } }))
           .child(botFace(b, 28, t))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
-            .child(div().truncate().text_size(12).text_color(color).child(b.note)));
+            .child(div().truncate().text_size(12).text_color(color).child(b.note))), ...this.chats(t, b, here)];
       }))
       // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
       .when(this.removedHere() > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
         .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed", machine: this.view ?? "" } }))
         .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere())))));
+  }
+
+  /** A bot's other conversations, under it on a guide line: each by its name, with a dot and the word
+   *  of its state (a click shows its tab and the bot's panel); then "Earlier chats N", the closed ones
+   *  (a click opens the list; one of them, clicked, comes back: herdr-claude-bot resumes it). */
+  chats(t, b, here) {
+    const live = b.chats ?? [], earlier = b.earlier ?? [], open = this.earlierOpen?.has(b.id);
+    const line = (el) => el.relative().pl(44).child(div().absolute().left(21).top(0).bottom(0).w(1).bg(t.border));
+    const out = live.map((c) => line(h_flex().id(`chat-${c.id}`).h(28).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
+      .when(Boolean(c.tab) && c.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(c.title)
+      .on_click(() => {
+        const sp = c.tab ? spaces().find((s) => s.tabs.some((x) => x.id === c.tab)) : null;
+        if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); showPanel("bot-work"); }
+      })
+      .child(div().size(7).flex_none().rounded(4).bg(t[c.tone] ?? t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(c.tab === here ? t.foreground : t.muted).child(c.title))
+      .child(div().flex_none().text_size(11).text_color(c.tone === "blocked" ? t.blocked : t.dim).child(c.note))));
+    if (!earlier.length) return out;
+    out.push(line(h_flex().id(`earlier-${b.id}`).h(26).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.dim)
+      .hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => { this.earlierOpen ??= new Set(); if (open) this.earlierOpen.delete(b.id); else this.earlierOpen.add(b.id); cx.notify(); })
+      .child(div().child(`Earlier chats ${earlier.length}`)).child(icon(open ? "chevron-down" : "chevron-right", 12))));
+    if (open) out.push(...earlier.map((c) => line(h_flex().id(`past-${b.id}-${c.id}`).h(26).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).tooltip(`Resume "${c.title}"`)
+      .on_click(() => setShared("herdr-claude-bot.chat", { id: b.id, chat: c.id, at: Date.now() }))
+      .child(icon("history", 12, t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(c.title))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(c.at))))));
+    return out;
   }
 
   rows(t, all) {
@@ -517,7 +547,7 @@ export default class Sidebar extends View {
       return div().id(`rail-bot-${b.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
         .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
         .on_click(() => this.showBot(b))
-        .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id: b.id } }))
+        .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 137, props: { part: "menu", id: b.id } }))
         .child(botFace(b, 22, t))
         .when(Boolean(dot), (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(dot)));
     }), div().flex_none().w(20).h(1).my(2).bg(t.border)];

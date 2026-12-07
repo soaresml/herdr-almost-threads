@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -191,6 +191,9 @@ ok("the bots' watch reads again only on changes that matter", () => {
   assert.equal(worthReading(`${r}/bots/x/work/files/017-report.md`, r), false);
   assert.equal(worthReading(`${r}/bots/x/work/archive/001-a.md`, r), false);
   assert.equal(worthReading(`${r}/bots/x/.claude/settings.local.json`, r), false);
+  // The session hook's file: a /clear in the bot's own conversation changes what a start resumes.
+  assert.equal(worthReading(`${r}/bots/x/.claude/sessions.txt`, r), true);
+  assert.equal(worthReading(`${r}/bots/x/.claude/chats.json`, r), false);
 });
 // A bot's sub-agent ended, or the bot started again, while a read failed or was left running by a
 // copy that closed: the list other mods show (the sidebar's "Working · 1 sub-agent") still follows.
@@ -282,6 +285,8 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     writeFileSync(`${root}/bots/a-bot/work/notes.txt`, "not read");
     mkdirSync(`${root}/bots/a-bot/.claude`, { recursive: true });
     writeFileSync(`${root}/bots/a-bot/.claude/open-work.txt`, "No open work items in work/.\n");
+    writeFileSync(`${root}/bots/a-bot/.claude/chats.json`, '{"chats":[]}\n');
+    writeFileSync(`${root}/bots/a-bot/.claude/sessions.txt`, "t1\taaaaaaaa-1\n");
     mkdirSync(`${root}/bots/new-bot`, { recursive: true });
     mkdirSync(`${root}/trash/gone-1700000000000`, { recursive: true });
     writeFileSync(`${root}/trash/gone-1700000000000/bot.json`, '{"name":"Gone"}');
@@ -298,6 +303,9 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     assert.equal(r.texts.get("a-bot/work/001-x.md"), "x");
     assert.equal(r.texts.get("a-bot/work/002-y.md"), "---\ntitle: Y\n---\n## Result\nno newline at the end");
     assert.equal(r.texts.has("a-bot/work/notes.txt"), false);
+    // Its chats and the sessions its terminals hold, there too.
+    assert.equal(r.texts.get("a-bot/.claude/chats.json"), '{"chats":[]}');
+    assert.equal(parseSessions(r.texts.get("a-bot/.claude/sessions.txt")).get("t1"), "aaaaaaaa-1");
     assert.ok(sameText(r.texts.get("a-bot/.claude/open-work.txt"), _owt([])));
     assert.equal(r.texts.has("new-bot/bot.json"), false);
     assert.equal(r.texts.get("trash/gone-1700000000000/bot.json"), '{"name":"Gone"}');
@@ -489,6 +497,10 @@ ok("the end of the newest conversation (real program call)", () => {
     writeFileSync(join(dir, "new.jsonl"), JSON.stringify({ type: "user", timestamp: "2026-12-07T09:00:00Z", message: { role: "user", content: "新的 answer" } }) + "\n");
     const windows = process.platform === "win32", [cmd, args] = typedCall(d, windows);
     assert.equal(lastTyped(spawnSync(windows ? cmd : "sh", args, { encoding: "utf8" }).stdout), Date.parse("2026-12-07T09:00:00Z"));
+    // A chat written to since, with nothing typed in it at its end: the answer in the bot's own still counts.
+    spawnSync(process.execPath, ["-e", "setTimeout(()=>{},1100)"]);
+    writeFileSync(join(dir, "chat.jsonl"), JSON.stringify({ type: "assistant", timestamp: "2026-12-07T10:00:00Z", message: { role: "assistant", content: "ok" } }) + "\n");
+    assert.equal(lastTyped(spawnSync(windows ? cmd : "sh", args, { encoding: "utf8" }).stdout), Date.parse("2026-12-07T09:00:00Z"));
     const [c2, a2] = typedCall(`${d}/nowhere`, windows);
     const r2 = spawnSync(windows ? c2 : "sh", a2, { encoding: "utf8" });
     assert.equal(r2.status, 0);
@@ -560,4 +572,142 @@ ok("dots: only states count for Tasks", () => {
   assert.deepEqual(tasksSeen([{ file: "C:/b/work/001-x.md", state: "working", result: "changed text" }]), { "001-x.md": "working" });
 });
 ok("the rule asks for no options", () => assert.doesNotMatch(RULES("C:/b"), /options/));
+
+// ---- Chats -----------------------------------------------------------------------------------
+const S1 = "11111111-aaaa", S2 = "22222222-bbbb", S3 = "33333333-cccc";
+ok("chats: the session each terminal holds, the last line winning (a /clear writes another)", () => {
+  const s = parseSessions(`t1\t${S1}\r\nt2\t${S2}\nbroken line\nt3\tnot-a-session\nt1\t${S3}\n`);
+  assert.equal(s.get("t1"), S3);
+  assert.equal(s.get("t2"), S2);
+  assert.equal(s.has("t3"), false);
+  assert.equal(parseSessions(null).size, 0);
+});
+ok("chats: which conversation a terminal is", () => {
+  const empty = parseChats(null);
+  assert.deepEqual(empty, { chats: [], workers: {} });
+  assert.deepEqual(parseChats("{broken"), empty);
+  // A tab's + in the folder: a new chat, named by its title once Claude gives one.
+  let r = syncChats(empty, [{ term: "t5", title: "✳ Claude Code" }], new Map(), true, 100);
+  assert.equal(r.live.length, 1);
+  assert.equal(r.live[0].title, "");
+  assert.equal(r.live[0].open, true);
+  const id = r.live[0].id;
+  // Its session written down, then its title: the same chat.
+  r = syncChats(r.saved, [{ term: "t5", title: "⠂ Release notes" }], new Map([["t5", S1]]), true, 200);
+  assert.equal(r.live[0].id, id);
+  assert.equal(r.live[0].session, S1);
+  assert.equal(r.live[0].title, "Release notes");
+  // /clear in it: another session, the same terminal, the same chat.
+  r = syncChats(r.saved, [{ term: "t5", title: "Claude Code" }], new Map([["t5", S2]]), true, 300);
+  assert.equal(r.live[0].id, id);
+  assert.equal(r.live[0].session, S2);
+  assert.equal(r.live[0].title, "Release notes");
+  // Closed while the bot's own runs: an earlier chat.
+  r = syncChats(r.saved, [], new Map([["t5", S2]]), true, 400);
+  assert.deepEqual(r.live, []);
+  assert.deepEqual(r.earlier.map((c) => [c.id, c.session, c.open, c.at]), [[id, S2, false, 400]]);
+  // Resumed in another terminal (the hook writes the same session there): the same chat, open again.
+  r = syncChats(r.saved, [{ term: "t9", title: "" }], new Map([["t5", S2], ["t9", S2]]), true, 500);
+  assert.equal(r.live[0].id, id);
+  assert.equal(r.live[0].term, "t9");
+  assert.deepEqual(r.earlier, []);
+});
+ok("chats: open ones stay open when the bot stopped with them, to come back", () => {
+  const saved = { chats: [{ id: "a", session: S1, term: "t5", title: "A", open: true, at: 1 }], workers: {} };
+  const r = syncChats(saved, [], new Map(), false, 50);
+  assert.equal(r.saved.chats[0].open, true);
+  assert.deepEqual(r.earlier, []);
+});
+ok("chats: earlier ones, newest first, only those with a session, the last few", () => {
+  const chats = [
+    { id: "old", session: S1, title: "Old", open: false, at: 10 },
+    { id: "new", session: S2, title: "New", open: false, at: 30 },
+    { id: "none", session: null, title: "", open: false, at: 40 },
+    { id: "mid", session: S3, title: "Mid", open: false, at: 20 },
+  ];
+  const r = syncChats({ chats, workers: { w: "old" } }, [], new Map(), true, 99, 2);
+  assert.deepEqual(r.earlier.map((c) => c.id), ["new", "mid"]);
+  assert.deepEqual(r.saved.chats.map((c) => c.id), ["new", "mid"]);
+  assert.deepEqual(r.saved.workers, { w: "old" });
+});
+ok("chats: how the bot's own conversation starts, and which chats come back with it", () => {
+  const kept = new Set([S1, S2]);
+  // Its own session, never the folder's latest (which may be a chat's).
+  assert.deepEqual(mainStart({ session: S1, tracked: true, kept, fresh: false }), ["--resume", S1]);
+  // A bot from before the hook: as before, the folder's latest.
+  assert.deepEqual(mainStart({ session: S1, tracked: undefined, kept, fresh: false }), ["--continue"]);
+  // Its session gone from Claude's folder: the latest there.
+  assert.deepEqual(mainStart({ session: S3, tracked: true, kept, fresh: false }), ["--continue"]);
+  // Nothing kept, or Clear: a new one by its id.
+  assert.deepEqual(mainStart({ session: S3, tracked: true, kept: new Set(), fresh: false }), ["--session-id", S3]);
+  assert.deepEqual(mainStart({ session: S3, tracked: true, kept, fresh: true }), ["--session-id", S3]);
+  const chats = [
+    { id: "a", session: S1, term: "t5", open: true },
+    { id: "b", session: S2, term: "t6", open: true }, // running already
+    { id: "c", session: S3, term: "t7", open: true }, // Claude no longer has it
+    { id: "d", session: S1, term: "t8", open: false }, // closed: an earlier one
+    { id: "e", session: null, term: "t9", open: true }, // never got a session
+  ];
+  assert.deepEqual(chatsBack(chats, kept, new Set(["t6"])).map((c) => c.id), ["a"]);
+});
+ok("chats: a terminal's title as a chat's name", () => {
+  assert.equal(chatTitle("✳ Fix the flash"), "Fix the flash");
+  assert.equal(chatTitle("⠐ 修 bot 面板"), "修 bot 面板");
+  assert.equal(chatTitle("Claude Code"), "");
+  assert.equal(chatTitle(""), "");
+  assert.equal(chatTitle(null), "");
+});
+ok("chats: whose work an item is, by who started its sub-agents", () => {
+  const named = new Set(["w-a", "w-b", "t44", "w-old"]);
+  const chatOf = (term) => ({ t1: "main", t5: "c1" })[term] ?? null;
+  const workers = ownWorkers({ "w-old": "c9", gone: "c1" }, [
+    { name: "w-a", term: "t40", parent: "t1" }, // the bot's own conversation started it
+    { name: null, term: "t44", parent: "t5" }, // a chat did, and the item names it by address
+    { name: "w-x", term: "t45", parent: "t5" }, // no item names it
+    { name: "w-b", term: "t46", parent: "t40" }, // a sub-agent's own helper: not a conversation's
+  ], chatOf, named);
+  assert.deepEqual(workers, { "w-old": "c9", "w-a": "main", t44: "c1" });
+  assert.equal(chatOfItem({ workers: ["w-b", "t44"] }, workers), "c1");
+  assert.equal(chatOfItem({ workers: ["w-a"] }, workers), "main");
+  assert.equal(chatOfItem({ workers: ["w-b"] }, workers), null);
+  assert.equal(chatOfItem({ workers: [] }, workers), null);
+});
+ok("chats: two files with one number", () => {
+  const f = (file, id) => ({ file: `C:/b/work/${file}`, id });
+  assert.deepEqual(sameNumbers([f("045-a.md", "45"), f("044-x.md", "44"), f("045-b.md", "045"), f("046-c.md", "46")]), [["045-a.md", "045-b.md"]]);
+  assert.deepEqual(sameNumbers([f("1-a.md", "1"), f("2-b.md", "2")]), []);
+});
+ok("chats: what a conversation is told of the open work, another chat's marked", () => {
+  const w = (file, status, title) => ({ file: `C:/b/work/${file}`, status, title, workers: [] });
+  const items = [w("044-a.md", "working", "Mine"), w("045-b.md", "working", "Theirs"), w("046-c.md", "waiting", "Nobody's"), w("047-d.md", "done", "Old")];
+  const owner = (i) => ({ "044-a.md": { term: "t1", session: S1 }, "045-b.md": { term: "", session: S2 } })[base(i.file)] ?? null;
+  const text = openWorkText(items, owner);
+  assert.equal(text, `Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine (working)\tt1\t${S1}\n- 045-b.md: Theirs (working)\t-\t${S2}\n- 046-c.md: Nobody's (waiting)\n`);
+  // Without owners, as before.
+  assert.doesNotMatch(openWorkText(items), /\t/);
+});
+if (sh) ok("chats: the session hooks, run (sh)", () => {
+  const dir = mkdtempSync(`${tmpdir()}/hcb-hook-`).replace(/\\/g, "/");
+  try {
+    mkdirSync(`${dir}/.claude`, { recursive: true });
+    const w = (file, status, title) => ({ file: `C:/b/work/${file}`, status, title, workers: [] });
+    const owner = (i) => ({ "044-a.md": { term: "t1", session: S1 }, "045-b.md": { term: "t7", session: S2 } })[base(i.file)] ?? null;
+    writeFileSync(`${dir}/.claude/open-work.txt`, openWorkText([w("044-a.md", "working", "Mine"), w("045-b.md", "needs_you", "Theirs"), w("046-c.md", "waiting", "Nobody's")], owner));
+    const hook = (cmd, term, session) => spawnSync(sh, ["-c", cmd], { input: JSON.stringify({ session_id: session, hook_event_name: "SessionStart", source: "startup", cwd: dir }), encoding: "utf8", env: { ...process.env, HC_TERMINAL_ID: term } });
+    // The session one: nothing printed, a line written; a /clear writes the new one after it.
+    let r = hook(sessionHook(dir), "t1", S1);
+    assert.equal(r.stdout, "");
+    hook(sessionHook(dir), "t1", S3);
+    hook(sessionHook(dir), "", S2); // not in Herdr: nothing to write
+    const lines = readFileSync(`${dir}/.claude/sessions.txt`, "utf8").trim().split("\n");
+    assert.deepEqual(lines, [`t1\t${S1}`, `t1\t${S3}`]);
+    assert.equal(parseSessions(lines.join("\n")).get("t1"), S3);
+    // The open work: in the bot's own conversation (t1, after a /clear: another session) the other chat's is marked.
+    r = hook(openWorkHook(dir), "t1", S3);
+    assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine (working)\n- 045-b.md: Theirs (needs_you) — another chat's\n- 046-c.md: Nobody's (waiting)\n");
+    // In that chat, resumed in another terminal (the same session): the bot's own is marked.
+    r = hook(openWorkHook(dir), "t9", S2);
+    assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine (working) — another chat's\n- 045-b.md: Theirs (needs_you)\n- 046-c.md: Nobody's (waiting)\n");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 console.log(`\n${n} passed`);

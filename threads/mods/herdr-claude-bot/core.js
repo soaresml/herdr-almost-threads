@@ -298,24 +298,125 @@ export function archivable(items, times, now) {
 }
 
 /** What a bot is told when a conversation starts, is cleared or compacted (its SessionStart hook
- *  prints this): its open work items, by file. */
-export function openWorkText(items) {
+ *  prints this): its open work items, by file. `ownerOf(item)`: the conversation an item's
+ *  sub-agents were started from, { term, session } (null: not known, everyone's); its line then
+ *  ends "\t<term>\t<session>", and the hook (`openWorkHook`) marks it as another chat's in any other. */
+export function openWorkText(items, ownerOf = () => null) {
   const open = items.filter((i) => i.status === "working" || i.status === "needs_you" || i.status === "waiting")
     .sort((a, b) => base(a.file).localeCompare(base(b.file)));
   if (!open.length) return "No open work items in work/.\n";
-  return `Open work items in work/ (read an item's file before you go on with it):\n${open.map((i) => `- ${base(i.file)}: ${i.title} (${i.status})`).join("\n")}\n`;
+  const owned = (i) => { const o = ownerOf(i); return o ? `\t${o.term || "-"}\t${o.session || "-"}` : ""; };
+  return `Open work items in work/ (read an item's file before you go on with it):\n${open.map((i) => `- ${base(i.file)}: ${i.title} (${i.status})${owned(i)}`).join("\n")}\n`;
+}
+
+// ---- Chats: more conversations in one bot's folder ---------------------------------------------
+// The bot's own conversation is the one its terminal (named after its handle) holds; any other
+// Claude started in its folder (its "…" menu's New chat, a tab's +) is one of its chats. Its
+// SessionStart hook writes which session each terminal holds (`sessionHook`, .claude/sessions.txt);
+// the mod keeps the chats and which chat started each sub-agent in .claude/chats.json.
+
+const SESSION_OF = `sed -n 's/.*"session_id" *: *"\\([^"]*\\)".*/\\1/p' | head -n 1`;
+/** The hook that writes down the session a terminal holds, at every start, clear, compaction and
+ *  resume (a clear starts another session): "<terminal>\t<session>" lines. It prints nothing (what
+ *  a SessionStart hook prints goes to Claude). sh: Claude Code runs hooks in Git Bash on Windows. */
+export const sessionHook = (dir) => `[ -n "$HC_TERMINAL_ID" ] && s=$(${SESSION_OF}) && [ -n "$s" ] && printf '%s\\t%s\\n' "$HC_TERMINAL_ID" "$s" >> "${dir}/.claude/sessions.txt"; true`;
+/** The hook that tells a conversation the open work (openWorkText): a line another conversation's
+ *  sub-agents work on (its terminal and session aren't this one's) ends " — another chat's". */
+export const openWorkHook = (dir) => `s=$(${SESSION_OF}); awk -F '\\t' -v t="$HC_TERMINAL_ID" -v s="$s" '{ if (NF < 3 || $2 == t || $3 == s) print $1; else print $1 " — another chat\\047s" }' "${dir}/.claude/open-work.txt"`;
+
+/** What the session hook wrote: Map(terminal, as its machine writes it -> the session it holds now). */
+export function parseSessions(text) {
+  const out = new Map();
+  for (const line of (text ?? "").split(/\r?\n/)) {
+    const [term, session] = line.split("\t").map((s) => (s ?? "").trim());
+    if (term && /^[0-9a-f][0-9a-f-]{7,}$/i.test(session)) out.set(term, session);
+  }
+  return out;
+}
+
+/** A bot's .claude/chats.json: { chats: [{ id, session, term, title, open, at }], workers: { sub-agent: chat id or "main" } }. */
+export function parseChats(text) {
+  let j = null;
+  try { j = JSON.parse(text ?? "null"); } catch {}
+  return { chats: Array.isArray(j?.chats) ? j.chats.filter((c) => c?.id) : [], workers: j?.workers && typeof j.workers === "object" && !Array.isArray(j.workers) ? j.workers : {} };
+}
+
+/** A conversation's name from its terminal's title (Claude sets it to the conversation's, /rename's
+ *  or its own): without the spinner before it; "" while Claude has none. */
+export const chatTitle = (raw) => { const t = (raw ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim(); return !t || /^claude( code)?$/i.test(t) ? "" : t; };
+
+/** A bot's chats brought up to date with what runs. `live`: the Claude terminals in its folder other
+ *  than the bot's own, [{ term (as its machine writes it), title, at (when it started) }]; `sessions`: parseSessions;
+ *  `mainLive`: the bot's own conversation runs. A live terminal is the chat whose session it holds,
+ *  else the open one it was (a /clear changes the session), else a new chat. An open chat no longer
+ *  running was closed, and goes to the earlier ones, while the bot's own runs; gone with it, it stays
+ *  open, to come back when the bot starts. Earlier ones: the last `keep`, only those with a session
+ *  to resume. Returns { saved: the new chats.json, live: [chat] in `live`'s order, earlier: [chat],
+ *  newest first }. */
+export function syncChats(saved, live, sessions, mainLive, now, keep = 20) {
+  const chats = saved.chats.map((c) => ({ ...c })), seen = new Set();
+  const shown = live.map((k) => {
+    const session = sessions.get(k.term) ?? null;
+    let c = (session && chats.find((x) => x.session === session && !seen.has(x.id))) || chats.find((x) => x.open && x.term === k.term && !seen.has(x.id));
+    if (!c) { c = { id: session ?? `t-${k.term}-${k.at || now}`, session, term: k.term, title: "", open: true, at: now }; chats.push(c); }
+    seen.add(c.id);
+    if (session) c.session = session;
+    c.term = k.term; c.open = true;
+    const title = chatTitle(k.title);
+    if (title) c.title = title;
+    return c;
+  });
+  for (const c of chats) if (c.open && !seen.has(c.id) && mainLive) { c.open = false; c.at = now; }
+  const earlier = chats.filter((c) => !c.open && c.session).sort((a, b) => b.at - a.at).slice(0, keep);
+  const kept = chats.filter((c) => c.open || earlier.includes(c));
+  return { saved: { chats: kept, workers: saved.workers }, live: shown, earlier };
+}
+
+/** How the bot's own conversation starts: by its session, resumed when Claude has it and the
+ *  session hook wrote it down (bot.json `tracked`); a bot from before that goes on with its folder's
+ *  latest; with nothing kept, or `fresh` (Clear), a new one by that id. `kept`: the session ids
+ *  Claude keeps for the folder. */
+export function mainStart({ session, tracked, kept, fresh }) {
+  if (fresh || !kept.size) return ["--session-id", session];
+  return tracked && kept.has(session) ? ["--resume", session] : ["--continue"];
+}
+/** The chats that come back when a bot starts: open when it stopped, with a session Claude still
+ *  keeps, and not running already (`running`: their terminals). */
+export const chatsBack = (chats, kept, running) => chats.filter((c) => c.open && c.session && kept.has(c.session) && !running.has(c.term));
+
+/** Which conversation each of a bot's sub-agents was started from (its parent terminal), kept after
+ *  it ends: `subs` [{ name, term, parent }] running now; `chatOf(term)`: the chat id of a terminal,
+ *  "main" for the bot's own, else null. Only names its work items use are kept. */
+export function ownWorkers(workers, subs, chatOf, named) {
+  const out = {};
+  for (const [w, c] of Object.entries(workers ?? {})) if (named.has(w)) out[w] = c;
+  for (const k of subs) {
+    const c = chatOf(k.parent);
+    if (c) for (const n of [k.name, k.term]) if (n && named.has(n)) out[n] = c;
+  }
+  return out;
+}
+/** The conversation a work item belongs to: that of the first of its sub-agents whose is known
+ *  ("main" or a chat id); null: not known, it is everyone's. */
+export const chatOfItem = (item, workers) => item.workers.map((w) => workers?.[w]).find(Boolean) ?? null;
+
+/** Work items that share a number: [[file, file, …]] (a bot in two conversations may take the same next one). */
+export function sameNumbers(items) {
+  const by = new Map();
+  for (const i of items) { const n = String(Number(i.id)) === "NaN" ? String(i.id) : String(Number(i.id)); by.set(n, [...(by.get(n) ?? []), i.file]); }
+  return [...by.values()].filter((fs) => fs.length > 1).map((fs) => fs.map(base).sort());
 }
 
 /** Whether a change the bots' folder watch saw can change what the lists show: not pictures and
- *  other binary files, not the bots' .claude/ (this mod and Claude write there), and not what is
- *  under a work/ folder's own folders (reports, archive/). */
+ *  other binary files, not the bots' .claude/ (this mod and Claude write there) but for the session
+ *  hook's sessions.txt, and not what is under a work/ folder's own folders (reports, archive/). */
 export function worthReading(path, root) {
   const p = slashes(path), r = slashes(root);
   if (/\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|zip|gz|mp4|webm|mov)$/i.test(p)) return false;
   if (!p.toLowerCase().startsWith(r.toLowerCase() + "/")) return true;
   const rest = p.slice(r.length + 1).split("/");
   if (rest[0] !== "bots" || rest.length < 3) return true;
-  if (rest[2] === ".claude") return false;
+  if (rest[2] === ".claude") return rest.length === 4 && rest[3] === "sessions.txt";
   return !(rest[2] === "work" && rest.length > 4);
 }
 
@@ -390,15 +491,15 @@ const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
 /** The program call that reads a bots' folder on a machine in one go, each line kind after \x1e:
  *  "B\t<bot>" for each bot's folder, "W\t<bot>\t<file>\t<ms>" for each file in its work/ (when it last changed), "T\t<name>" for
  *  each removed bot, and "C\t<bot>\t<file>" before the text of its bot.json, CLAUDE.md,
- *  .claude/open-work.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
+ *  .claude/open-work.txt, .claude/chats.json, .claude/sessions.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
 export function scanCall(root, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
     + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0}};`
-    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');`
+    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');`
     + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
     + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
   return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; cat "$3"; printf '\\n'; }; }; `
-    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; `
+    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; `
     + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null); printf '\\036W\\t%s\\t%s\\t%s000\\n' "$n" "$w" "$m"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
     + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
 }
@@ -575,11 +676,11 @@ export function webOf(remote) {
   return null;
 }
 
-/** The program call that prints the end of a bot's newest conversation (Claude's .jsonl files in
- *  `dir`, ~/.claude/projects/<its folder>). */
+/** The program call that prints the end of a bot's three newest conversations (Claude's .jsonl files
+ *  in `dir`, ~/.claude/projects/<its folder>): its own and its chats', where an answer may be typed. */
 export function typedCall(dir, windows) {
-  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$f=Get-ChildItem -LiteralPath ${psQuote(native(dir, true))} -Filter *.jsonl -File -EA 0|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 1;if($f){Get-Content -LiteralPath $f.FullName -Tail 300 -Encoding UTF8};exit 0`]];
-  return ["sh", ["-c", `f=$(ls -t "$1"/*.jsonl 2>/dev/null | head -n 1); [ -n "$f" ] && tail -n 300 "$f"; true`, "sh", dir]];
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}Get-ChildItem -LiteralPath ${psQuote(native(dir, true))} -Filter *.jsonl -File -EA 0|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 3|%{Get-Content -LiteralPath $_.FullName -Tail 300 -Encoding UTF8};exit 0`]];
+  return ["sh", ["-c", `ls -t "$1"/*.jsonl 2>/dev/null | head -n 3 | while IFS= read -r f; do tail -n 300 "$f"; done; true`, "sh", dir]];
 }
 /** When the person last typed to the bot, in ms, from the end of its conversation (typedCall); 0
  *  when not there. Not what reaches it otherwise: sub-agents' notes and other messages (<hc …>),

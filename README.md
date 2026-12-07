@@ -109,6 +109,11 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
   is stuck says why, with a button to ask the bot about it. Work finished over 30 days ago moves
   to the bot's `work/archive/`. The @
   on any task, sub-agent or memory puts it in the bot's input, to say what to do with it.
+- **More than one conversation.** Start another chat with the bot (New chat in its menu, or a
+  tab's + in its folder) to keep unrelated things apart: each is listed under the bot, its work
+  is marked with the chat's name, and closed ones wait under Earlier chats for a click to bring
+  them back. When the bot starts again it resumes its own conversation, never another chat's,
+  and the chats that were open come back with it.
 - **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
 - **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
   new since you last looked. Click a memory to read it, or hand it to the bot to change, remove

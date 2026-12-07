@@ -54,7 +54,14 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   it isn't running, and the panel's Bot tab: a running bot's tab is selected by the click itself
   (`space.select`, `tab.select`, on whichever machine), then herdr-claude-bot focuses it (or starts
   it). Its tab is in a space of its own, "Bots", which isn't
-  listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents that
+  listed among the spaces. Its other conversations (chats: another Claude in its folder) follow it
+  on a guide line (1 px `border` 21 px in), 44 px in: a 28 px row each with a 7 px dot of its state's
+  colour, its name (Claude's title for it, 12.5 px `muted`, `foreground` when its tab is shown,
+  else "<bot> 2") and the bot's words for its state on the right (11 px: Working, Needs you,
+  Replied, Idle); a click shows its tab and the panel's Bot tab. Under them, when it has any,
+  "Earlier chats N" (12 px `dim`, a chevron) opens the closed ones: `history` icon, name, how long
+  ago; a click resumes it (`herdr-claude-bot.chat`). Its chats' tabs aren't listed among the spaces
+  either. Right-click: Show, New chat, Edit…, Remove… (a dialog names the sub-agents that
   stop with it; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results.
   While the listed machine keeps any removed bots (`herdr-claude-bot.removedBy`, per machine), a last
   30 px row in `dim` (trash icon, "Recently removed", that machine's count) opens the Recently
@@ -461,16 +468,31 @@ it comes back as it was and a notification says why. It closes when the last one
 `herdr-claude-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
 only draws its list and gives the bot a panel tab (Bot, with Tasks and Memory inside). A bot is a real Claude Code terminal (`hc run
 --keep`, named after its handle (`bot-<code>` for a bot made before handles), going on with its
-latest conversation in its folder (`--continue`; the first one, and a cleared one while it isn't
-running, by a new `--session-id`), and started with `--name` and its name, which the phone's Remote Control list and `/resume` show) working in its folder, with sub-agents in the
+own conversation by its session (`--resume <bot.json session>`, kept up to date as a /clear
+changes it; a bot whose session was never written down goes on with the folder's latest,
+`--continue`; the first one, and a cleared one while it isn't running, by a new `--session-id`),
+and started with `--name` and its name, which the phone's Remote Control list and `/resume` show) working in its folder, with sub-agents in the
 projects. It leans on what Claude Code does itself instead of doing it again.
+
+- Chats: any other Claude in its folder (a live `claude` terminal there on its machine, not named
+  after its handle) is one of its conversations, all alike: "New chat" in its menus starts one
+  (`<handle>.2`, `.3`…: no handle has a dot; its own tab in the Bots space), and one started from a
+  tab's + is found by its folder. Its SessionStart hook writes which session each terminal holds
+  (`HC_TERMINAL_ID`, at every start, clear, compaction and resume) to `.claude/sessions.txt`; the mod
+  keeps the chats in `.claude/chats.json` (core.js `syncChats`): a terminal is the chat whose
+  session it holds, else the open one it was (a /clear), else a new one. One that ends while the bot
+  runs is closed: under "Earlier chats" (the last 20 Claude still keeps), resumed by its session; one
+  still open when the bot stopped comes back when it starts (`chatsBack`). A work item belongs to
+  the conversation that started its sub-agents (their parent terminal, kept in `chats.json`
+  `workers`, `ownWorkers`); not known: everyone's. The bot's state in the lists counts every
+  conversation (needs you, working, sub-agents).
 
 - Each machine Herdr is connected to has its own `~/.herdr-claude-bot`, and its bots run there. A
   mod runs where Herdr's window is, so another machine's bots are read, written and started
   through herdr-core (`readTextFile` and `exec` with `on`, `file.write`, `terminal.run` with `on`):
   its home and system are asked once (`cmd /c echo %USERPROFILE%`, else `$HOME`), one PowerShell
   or sh call lists its `bots/`, `work/` and `trash/` and brings every bot's `bot.json`, `CLAUDE.md`,
-  `.claude/open-work.txt` and `work/*.md` (and each removed one's `bot.json`), and it is read every
+  `.claude/open-work.txt`, `.claude/chats.json`, `.claude/sessions.txt` and `work/*.md` (and each removed one's `bot.json`), and it is read every
   30 s (nothing there can be watched). Its `open-work.txt` is written only when it differs;
   Recently removed, restoring and deleting there list what they need in one call each. Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
   machine's terminals count for it. A machine that can't be reached keeps its bots as last read.
@@ -492,12 +514,15 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
   lets it read its projects and their memory and run the hc and read-only git commands it works
   with; what it asks before is Claude Code's own call (no ask list or rule from the mod). Hooks:
-  `SessionStart` (startup, compact, clear; a resumed conversation has it already) prints its open
+  `SessionStart` writes down the session the terminal holds (any source; prints nothing), and
+  (startup, compact, clear; a resumed conversation has it already) prints its open
   work items (file, title, status; working, needs_you, waiting), which the mod keeps in
-  `.claude/open-work.txt` whenever it reads `work/` (`cat`: Git Bash on Windows, sh elsewhere); `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
+  `.claude/open-work.txt` whenever it reads `work/` (sh: Git Bash on Windows): a line whose item
+  another conversation's sub-agents work on (its terminal and session end the line in the file;
+  `awk` compares them) ends " — another chat's"; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The mod reads `bots/` again when its folder watch sees a change that matters there (not
-  pictures, not a bot's `.claude/`, not what is in `work/`'s own folders), else every 5 minutes
+  pictures, not a bot's `.claude/` but its `sessions.txt`, not what is in `work/`'s own folders), else every 5 minutes
   (30 s while another machine is connected);
   the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
   mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
@@ -537,7 +562,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot (the rail's colours, `dim` when nothing runs), its name, and under it its state in
   the sidebar's colours ("Needs you" in `blocked`, "Working" and "Working · 2 sub-agents" in `working`,
   else `dim`: "Idle", "Not running"; on Memory also
-  "· 4 new memories"). Then Tasks and Memory (the only Start is in Tasks), and "…": Open CLAUDE.md,
+  "· 4 new memories"). Then Tasks and Memory (the only Start is in Tasks), and "…": New chat
+  (`message-square-plus`; asked of the engine through shared "herdr-claude-bot.chat"), Open CLAUDE.md,
   Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
   like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
   work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
@@ -550,7 +576,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   drawn by the same code: a row (12/11 px padding, radius 10; `row`) that opens in place into a
   `raised` card (no divider, its parts 10 px apart under section names, 10.5 px semibold capitals
   in `dim`; `section`), its first line (work items) a 16 px column at the left, the title (13 px medium) and a
-  second line, then the @ (`rowTop`); a row with nothing to open has no hover and no pointer.
+  second line, then the @ (`rowTop`). A chat's work item (not the bot's own conversation's) has
+  that chat's name after its title: 18 px, 6 px in, 5 px corners, 11 px `ansi5` on `ansi5` at 15%
+  (`chatTag`). Two item files with one number put a warning over Tasks (`ansi3` at 12%, its text
+  `ansi3`, `circle-alert`): "Work 45 has two files: a.md, b.md. Ask the bot to renumber one."
   Long text shows 12 lines, then "Read the rest ↗" (`bodyText`), a file link like a memory's
   name (`fileLink`: 11 px mono `dim`, `muted` and underlined under the pointer). Empty lists show
   a 20 px icon and a line, centred (`empty`).
@@ -581,8 +610,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     does>", read once when it turned blocked: core.js `approvalOf`, bots.js `asked`), else "<agent>
     is waiting for you to approve an action.". No buttons: a click does what a row's does (below),
     the card turning `raised` when open, `hover` under the pointer. A decision the person
-    answered in the bot's conversation after the bot asked (the end of its newest Claude
-    conversation read again when the bot's terminal changes state, bots.js `heard`: typed text
+    answered in the bot's conversation after the bot asked (the end of its three newest Claude
+    conversations, its own and its chats', read again when the bot's terminal changes state, bots.js `heard`: typed text
     only, not sub-agents' notes) greys out as "Answered in chat · waiting for the bot" and goes
     below the others until the bot updates the item.
   - A work item's text (a card's, a Result, Waiting for) shows what it points to as links
@@ -602,8 +631,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     click closes it: Why (stalled: "No agent is working on this,
     and the bot hasn't said what it waits for."; no result: "The bot marked it done without
     writing what was done or how it was checked.") with its button under it (Ask the bot to look
-    / Ask the bot for the result, which tell the bot so), Waiting for, the Result (a card's in
-    full, unless it is what the card shows), or with none of these a `muted` line on where it
+    / Ask the bot for the result, which tell the bot so), Waiting for, the Result (a card's without
+    what the card shows above it, so the question isn't said twice), or with none of these a `muted` line on where it
     stands ("No result yet · changed 5m ago · no sub-agent on it"), then
     Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state, "name
     · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek

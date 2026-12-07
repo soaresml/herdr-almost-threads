@@ -14,6 +14,12 @@ Each machine Herdr is connected to keeps its own `~/.herdr-claude-bot`: its bots
   `{ "mod": "herdr-claude-bot", "props": { "part": "work" } }` in a side panel. A layout that draws its
   own list keeps `{ "part": "engine" }` in a 1 px block that is always shown, reads
   `shared("herdr-claude-bot.bots")` and sets `shared("herdr-claude-bot.open")` to `{ id, at }` to show a bot.
+  Each bot there also lists its other conversations (`chats`: `{ id, title, tab, address, note, tone }`),
+  the closed ones (`earlier`: `{ id, title, at }`) and all its tabs (`tabs`); setting
+  `shared("herdr-claude-bot.chat")` to `{ id, chat, at }` resumes one (`chat` null: a new one).
+- More than one conversation: New chat in a bot's menu, or any Claude started in its folder. A
+  start resumes the bot's own conversation by its session, never the folder's latest, and the
+  chats that were open come back with it.
 - Remove a bot: right-click it. Its folder moves to `~/.herdr-claude-bot/trash`; nothing is deleted.
   Its sub-agents end with it (the dialog names them). Clear conversation clears it in place: its
   sub-agents keep running.

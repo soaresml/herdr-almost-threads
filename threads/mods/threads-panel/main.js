@@ -18,7 +18,8 @@ const BASE = [
 const BOT = { id: "bot-work", label: "Bots", icon: "bot-message-square" };
 function botShown() {
   const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id;
-  return (tab && (shared("herdr-claude-bot.bots") ?? []).find((b) => b.tab === tab)) || null;
+  // Its own tab or one of its chats' (an older engine sends only its own).
+  return (tab && (shared("herdr-claude-bot.bots") ?? []).find((b) => (b.tabs ?? [b.tab]).includes(tab))) || null;
 }
 const tabsNow = () => (botShown() ? [BOT, ...BASE] : BASE);
 
