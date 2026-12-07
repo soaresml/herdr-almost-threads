@@ -575,9 +575,12 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     @ in the rows' places). They only remind: the answer goes in the bot's conversation, beside
     the panel, so they have no answer buttons. Two kinds: "Your decision · project · Work 3 · 5m
     ago", then, 24 px in, what the bot waits for (its Question, else its Result's last paragraph,
-    or a one-paragraph log's last line: core.js `askText`); a click opens the whole Result under it.
-    "Your approval": a sub-agent of the item is blocked ("<agent> is waiting for you to approve an
-    action.") with a solid "Look at <agent>", as its terminal isn't in view. A decision the person
+    or a one-paragraph log's last line: core.js `askText`). "Your approval": a sub-agent of the
+    item is blocked: "<agent> is waiting for you to approve:" and, on the next line, what its
+    screen asks (a Claude Code prompt's title and the line under it, "Bash command: <what it
+    does>", read once when it turned blocked: core.js `approvalOf`, bots.js `asked`), else "<agent>
+    is waiting for you to approve an action.". No buttons: a click does what a row's does (below),
+    the card turning `raised` when open, `hover` under the pointer. A decision the person
     answered in the bot's conversation after the bot asked (the end of its newest Claude
     conversation read again when the bot's terminal changes state, bots.js `heard`: typed text
     only, not sub-agents' notes) greys out as "Answered in chat · waiting for the bot" and goes
@@ -593,15 +596,18 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     sub-agents no item names, open or finished (one kept for later work stays its item's): their
     state's mark and word, then "Running, but in no work item"; a click shows it. Finished N folds
     the done and canceled.
-  - A click on a working item with one live agent shows that agent (tooltip "Look at <name>"),
-    as there is nothing to pick; any other opens it: Why (stalled: "No agent is working on this,
+  - Every card and row does something on a click (core.js `clickOf`, the same for both): working,
+    or a sub-agent's approval, with one of the item's own agents running shows that agent (tooltip
+    "Look at <name>"), as it is what the card is about; any other opens it in place, and a second
+    click closes it: Why (stalled: "No agent is working on this,
     and the bot hasn't said what it waits for."; no result: "The bot marked it done without
     writing what was done or how it was checked.") with its button under it (Ask the bot to look
-    / Ask the bot for the result, which tell the bot so), Result or Waiting for, then
+    / Ask the bot for the result, which tell the bot so), Waiting for, the Result (a card's in
+    full, unless it is what the card shows), or with none of these a `muted` line on where it
+    stands ("No result yet · changed 5m ago · no sub-agent on it"), then
     Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state, "name
     · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
-    through shared "threads.peek.soon", else Herdr's; ended: a note). Done with no result and no
-    sub-agents opens nothing.
+    through shared "threads.peek.soon", else Herdr's; ended: a note).
   - The bot not running: with nothing else to show, a power icon, "The bot isn’t running." and a
     solid "Start the bot" in the middle; with work, a banner over it (like the approval one, a
     `border` edge) with the same button.

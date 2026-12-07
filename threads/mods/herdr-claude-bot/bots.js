@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf } from "./core.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
 export const SPACE = "herdr-claude-bots";
@@ -109,11 +109,14 @@ export function view(id) {
   if (!b) return null;
   // Only its machine's: a work item names a sub-agent as that machine does (its name, or "t7").
   const ts = terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on), term = terminalOf(id);
-  const live = new Map(), since = new Map(), times = new Map(agentsNow().map((a) => [a.address, a.since]));
+  const live = new Map(), since = new Map(), address = new Map(), times = new Map(agentsNow().map((a) => [a.address, a.since]));
   for (const k of ts) {
     const s = typeof k.since === "number" ? k.since : times.get(k.address) ?? null;
-    for (const key of [k.address, bareAddress(k.address), k.name].filter(Boolean)) { live.set(key, k.status ?? "idle"); since.set(key, s); }
+    for (const key of [k.address, bareAddress(k.address), k.name].filter(Boolean)) { live.set(key, k.status ?? "idle"); since.set(key, s); address.set(key, k.address); }
   }
+  const asks = shared("herdr-claude-bot.asks") ?? {};
+  // What an agent waiting for an approval asks, read when it turned blocked (`asked`).
+  const asking = (w) => { const a = asks[address.get(w)]; return a && a.since === (since.get(w) ?? 0) ? a.text : null; };
   const botWorking = term?.status === "working", own = owners(b.items), said = (shared("herdr-claude-bot.said") ?? {})[id] ?? 0;
   const items = sortWork(b.items.map((i) => {
     const mine = (w) => own.get(w) === i.file, state = stateOf(i, live, botWorking, mine), agent = approver(i, live, mine);
@@ -121,7 +124,8 @@ export function view(id) {
     const at = Math.max(i.at ?? 0, ...i.workers.filter(mine).map((w) => since.get(w) ?? 0));
     // A decision the person answered in the bot's conversation after the bot asked (its file's time).
     const answered = state === "needs_you" && !agent && i.at > 0 && said > i.at;
-    return { ...i, state, ask: state === "needs_you" ? (agent ? "approve" : "decide") : null, agent, at, answered, mine: i.workers.filter(mine) };
+    return { ...i, state, ask: state === "needs_you" ? (agent ? "approve" : "decide") : null, agent, at, answered, mine: i.workers.filter(mine),
+      running: i.workers.filter((w) => mine(w) && live.has(w)), asking: agent ? asking(agent) : null };
   }));
   // Its sub-agents, at any depth.
   const under = new Set(term ? [term.address] : []), subs = [];
@@ -168,6 +172,25 @@ function heard() {
   }
 }
 
+/** What each sub-agent waiting for an approval asks (core.js `approvalOf`), read from its screen
+ *  once when it turns blocked: shared "herdr-claude-bot.asks" = { address: { since, text } }. */
+const askRead = new Map();
+function asked() {
+  const named = new Set(bots.flatMap((b) => b.items.filter((i) => i.status !== "canceled").flatMap((i) => i.workers)));
+  const ts = terminals().filter((k) => k.state === "live" && (k.status === "blocked" || k.status === "error")
+    && [k.name, k.address, bareAddress(k.address)].some((n) => named.has(n)));
+  const times = ts.length ? new Map(agentsNow().map((a) => [a.address, a.since])) : null;
+  for (const k of ts) {
+    const since = typeof k.since === "number" ? k.since : times.get(k.address) ?? 0;
+    if (askRead.get(k.address) === since) continue;
+    askRead.set(k.address, since);
+    hc(["read", k.address, "--lines", "0"]).then((r) => {
+      const all = shared("herdr-claude-bot.asks") ?? {};
+      setShared("herdr-claude-bot.asks", { ...all, [k.address]: { since, text: approvalOf(r?.stdout) } });
+    }).catch(() => {});
+  }
+}
+
 /** One read at most; any copy's timer may call it (core.js `tickPlan` says what it does). */
 export async function tick(owner, cx, force = false) {
   owner.tickedAt = Date.now();
@@ -178,7 +201,7 @@ export async function tick(owner, cx, force = false) {
     reader: !reader || reader === owner ? Infinity : reader.tickedAt ?? 0, bots: bots.length,
     watcher: !watcher ? null : watcher === owner ? Infinity : watcher.tickedAt ?? 0, remote: machinesNow().length > 1 });
   if (plan.watch) { if (watcher) release(watcher); watch(owner, cx); }
-  if (plan.publish) { publish(); heard(); }
+  if (plan.publish) { publish(); heard(); asked(); }
   if (!plan.load) return;
   const mine = readingSince = Date.now();
   reader = owner; dirty = false;

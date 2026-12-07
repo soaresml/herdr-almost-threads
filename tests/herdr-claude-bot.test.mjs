@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -370,6 +370,35 @@ ok("what a decision card says", () => {
   const w = parseWork(readFileSync(new URL("./fixtures/037-no-question.md", import.meta.url), "utf8"), "x/037.md");
   assert.equal(w.question, "");
   assert.match(askText(w), /等使用者決定是否合併。$/);
+});
+
+ok("a click always does something: show the one agent, else open", () => {
+  // Every state, with 0, 1 and 2 of the item's sub-agents running.
+  const cases = [["working"], ["needs_you", "approve"], ["needs_you", "decide"], ["waiting"], ["stalled"], ["unchecked"], ["done"], ["canceled"]];
+  const got = cases.map(([state, ask]) => [0, 1, 2].map((n) => {
+    const c = clickOf({ state, ask: ask ?? null }, ["w1", "w2"].slice(0, n));
+    return c.peek ? `peek ${c.peek}` : c.open ? "open" : "nothing";
+  }).join(", "));
+  assert.deepEqual(got, [
+    "open, peek w1, open", // working
+    "open, peek w1, open", // your approval
+    "open, open, open", // your decision: it is the bot's question, not an agent's
+    "open, open, open", "open, open, open", "open, open, open", "open, open, open", "open, open, open",
+  ]);
+});
+ok("what an agent asks to approve, from its screen", () => {
+  const fx = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+  // Real Claude Code screens (v2.1), paths made generic.
+  assert.equal(approvalOf(fx("044-perm-bash.txt")), "Bash command: Write zz into zz-note.txt in the working directory");
+  assert.equal(approvalOf(fx("044-perm-write.txt")), "Create file: notes2.md");
+  // Boxed (older versions) works the same.
+  assert.equal(approvalOf("╭──────────────────╮\n│ Edit file          │\n│ src/a.js           │\n│ Do you want to make this edit to a.js? │\n│ ❯ 1. Yes │"), "Edit file: src/a.js");
+  // No prompt, a question with no rule over it, or something else: nothing (the card keeps its sentence).
+  assert.equal(approvalOf("● Working…\n> "), null);
+  assert.equal(approvalOf("Do you want to proceed?"), null);
+  assert.equal(approvalOf("──────────────\n\nDo you want to proceed?"), null);
+  assert.equal(approvalOf("Allow command?  [y/N]\n› rm -rf x"), null);
+  assert.equal(approvalOf(null), null);
 });
 
 const kinds = (t) => linkCandidates(t).map((c) => `${c.kind}:${c.text}`);

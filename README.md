@@ -100,9 +100,11 @@ Bots for whatever layout you use: each one is a Claude Code that keeps running i
 Tell it what you want; it hands the work to sub-agents in your projects, checks it, and remembers.
 
 - **Tasks.** What needs you comes first: a decision the bot waits for (answer it in the bot's
-  conversation; it greys out once you have) or a sub-agent waiting for your approval. Each task
-  follows what really runs and says when it last changed. Then the work in progress: click one to
-  see its result, where files, links, commits and PRs open, and its sub-agents. Tasks and Memory
+  conversation; it greys out once you have) or a sub-agent waiting for your approval, with what it
+  asks. Each task follows what really runs and says when it last changed. Then the work in
+  progress. Click any task: when it is one sub-agent at work or asking, that agent comes into
+  view; otherwise it opens to show its result, where files, links, commits and PRs open, and its
+  sub-agents. Tasks and Memory
   get a dot when something changed that you haven't seen yet. Work that
   is stuck says why, with a button to ask the bot about it. Work finished over 30 days ago moves
   to the bot's `work/archive/`. The @

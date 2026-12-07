@@ -259,6 +259,30 @@ export function askText(item) {
   // One paragraph of several lines (a log): its last line.
   return (paras.length > 1 ? last : last.split("\n").filter((l) => l.trim()).pop() ?? "").trim();
 }
+
+/** What a click on a work item's card or row does: show its one running sub-agent, when what the
+ *  card is about is that agent at work or asking for approval ({ peek: name }); else open the card
+ *  in place ({ open: true }). `live`: the item's own sub-agents that run now. */
+export function clickOf(item, live) {
+  const agentsCard = item.state === "working" || (item.state === "needs_you" && item.ask === "approve");
+  return agentsCard && live.length === 1 ? { peek: live[0] } : { open: true };
+}
+
+/** What a Claude Code permission prompt on a screen asks, as "Bash command: <its description>" or
+ *  "Create file: notes.md": the title and the line under it, between the rule over the prompt and
+ *  its "Do you want to …?". Null when the screen holds no such prompt (another agent's, say). */
+export function approvalOf(screen) {
+  const lines = String(screen ?? "").replace(/\r/g, "").split("\n").map((l) => l.replace(/^\s*│|│\s*$/g, "").trim());
+  let q = -1;
+  for (let n = lines.length - 1; n >= 0 && q < 0; n--) if (/^Do you want to .+\?$/.test(lines[n])) q = n;
+  if (q < 0) return null;
+  let rule = -1;
+  for (let n = q - 1; n >= Math.max(0, q - 40) && rule < 0; n--) if (/^[╭─╮]{10,}$/.test(lines[n])) rule = n;
+  if (rule < 0) return null;
+  const said = lines.slice(rule + 1, q).filter(Boolean), [title, what] = said;
+  if (!title || title.length > 40 || /^╌/.test(title)) return null;
+  return what && !/^╌/.test(what) ? `${title}: ${what}` : title;
+}
 const ORDER = { needs_you: 0, stalled: 1, unchecked: 2, working: 3, waiting: 4, done: 5, canceled: 6 };
 export const sortWork = (items) => [...items].sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.id) - Number(a.id));
 
