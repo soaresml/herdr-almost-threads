@@ -5,9 +5,9 @@
 // layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
 // "herdr-claude-bot.rev" redraws the copies (set when what was read changed). A copy may not see another's module state: each reads
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
-import { exec, hc, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
+import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped } from "./core.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
 export const SPACE = "herdr-claude-bots";
@@ -47,6 +47,9 @@ async function loadOn(on) {
   if (!w) throw new Error(`${on} can't be reached.`);
   // There, one program call brings every file this needs (found.texts); here, each is read.
   const rt = `${w.home}/.herdr-claude-bot`, found = await scan(rt, on), out = [];
+  // When each work file last changed: there, from the same call; here, one more for every bot.
+  const here = found.times ? null : await fileTimes([...found.bots.keys()].map((f) => `${rt}/bots/${f}/work`));
+  const timeOf = (folder, n) => (found.times ? found.times.get(`${folder}/${n}`) : here.get(`${rt}/bots/${folder}/work`.toLowerCase())?.get(n)) ?? 0;
   for (const folder of [...found.bots.keys()].sort()) {
     const dir = `${rt}/bots/${folder}`;
     const text = (file) => (found.texts ? Promise.resolve(found.texts.get(`${folder}/${file}`) ?? null) : read(`${dir}/${file}`, on));
@@ -56,7 +59,7 @@ async function loadOn(on) {
     // Only work/'s own files: its folders (reports, archive/) hold no items.
     const files = found.bots.get(folder).filter((n) => n.endsWith(".md"));
     const texts = await Promise.all(files.map((n) => text(`work/${n}`)));
-    const items = files.map((n, i) => parseWork(texts[i], `${dir}/work/${n}`)).filter(Boolean);
+    const items = files.map((n, i) => { const w = parseWork(texts[i], `${dir}/work/${n}`); return w && { ...w, at: timeOf(folder, n) }; }).filter(Boolean);
     // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
     if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
       const want = openWorkText(items);
@@ -106,10 +109,20 @@ export function view(id) {
   if (!b) return null;
   // Only its machine's: a work item names a sub-agent as that machine does (its name, or "t7").
   const ts = terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on), term = terminalOf(id);
-  const live = new Map();
-  for (const k of ts) { live.set(k.address, k.status ?? "idle"); live.set(bareAddress(k.address), k.status ?? "idle"); if (k.name) live.set(k.name, k.status ?? "idle"); }
-  const botWorking = term?.status === "working";
-  const items = sortWork(b.items.map((i) => ({ ...i, state: stateOf(i, live, botWorking) })));
+  const live = new Map(), since = new Map(), times = new Map(agentsNow().map((a) => [a.address, a.since]));
+  for (const k of ts) {
+    const s = typeof k.since === "number" ? k.since : times.get(k.address) ?? null;
+    for (const key of [k.address, bareAddress(k.address), k.name].filter(Boolean)) { live.set(key, k.status ?? "idle"); since.set(key, s); }
+  }
+  const botWorking = term?.status === "working", own = owners(b.items), said = (shared("herdr-claude-bot.said") ?? {})[id] ?? 0;
+  const items = sortWork(b.items.map((i) => {
+    const mine = (w) => own.get(w) === i.file, state = stateOf(i, live, botWorking, mine), agent = approver(i, live, mine);
+    // When what it shows last changed: its file, or a sub-agent of it that changed state since.
+    const at = Math.max(i.at ?? 0, ...i.workers.filter(mine).map((w) => since.get(w) ?? 0));
+    // A decision the person answered in the bot's conversation after the bot asked (its file's time).
+    const answered = state === "needs_you" && !agent && i.at > 0 && said > i.at;
+    return { ...i, state, ask: state === "needs_you" ? (agent ? "approve" : "decide") : null, agent, at, answered, mine: i.workers.filter(mine) };
+  }));
   // Its sub-agents, at any depth.
   const under = new Set(term ? [term.address] : []), subs = [];
   for (let grew = true; grew;) {
@@ -136,6 +149,25 @@ function publish() {
 }
 const tabOf = (id) => { const a = terminalOf(id)?.address; return a ? panes().find((p) => p.terminal === a)?.tab ?? null : null; };
 
+/** When the person last typed to each bot that waits for a decision: shared "herdr-claude-bot.said"
+ *  = { id: ms }, so a card answered in the conversation greys out. Read again only when the bot's
+ *  terminal changed state or an item changed (an answer starts the bot's turn), one call a bot. */
+const heardKey = new Map();
+function heard() {
+  for (const b of bots) {
+    if (!b.items.some((i) => i.status === "needs_you")) continue;
+    const term = terminalOf(b.id), key = `${term?.status}|${term?.since ?? ""}|${Math.max(0, ...b.items.map((i) => i.at ?? 0))}`;
+    if (!term || heardKey.get(b.id) === key) continue;
+    heardKey.set(b.id, key);
+    const dir = memoryDir(homeOf(b.on) ?? "", b.dir).replace(/\/memory$/, ""), w = where(b.on);
+    if (!w || !homeOf(b.on)) continue;
+    runOn(...typedCall(dir, w.windows), b.on, { timeout: 20000 }).then((r) => {
+      const at = lastTyped(r?.stdout), all = shared("herdr-claude-bot.said") ?? {};
+      if (at && all[b.id] !== at) setShared("herdr-claude-bot.said", { ...all, [b.id]: at });
+    }).catch(() => heardKey.delete(b.id));
+  }
+}
+
 /** One read at most; any copy's timer may call it (core.js `tickPlan` says what it does). */
 export async function tick(owner, cx, force = false) {
   owner.tickedAt = Date.now();
@@ -146,7 +178,7 @@ export async function tick(owner, cx, force = false) {
     reader: !reader || reader === owner ? Infinity : reader.tickedAt ?? 0, bots: bots.length,
     watcher: !watcher ? null : watcher === owner ? Infinity : watcher.tickedAt ?? 0, remote: machinesNow().length > 1 });
   if (plan.watch) { if (watcher) release(watcher); watch(owner, cx); }
-  if (plan.publish) publish();
+  if (plan.publish) { publish(); heard(); }
   if (!plan.load) return;
   const mine = readingSince = Date.now();
   reader = owner; dirty = false;

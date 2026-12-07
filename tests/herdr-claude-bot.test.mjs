@@ -1,7 +1,10 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
+import { owners, approver, askText, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 
@@ -15,8 +18,8 @@ ok("work item", () => {
   const w = parseWork(file, "C:/a/012-x.md");
   assert.equal(w.title, "Fix: the flash");
   assert.deepEqual(w.workers, ["w12-fix", "t41"]);
-  assert.equal(w.question, "Ship it?");
-  assert.deepEqual(w.options, ["Yes", "Later"]);
+  // The whole Question, lines as written: the card shows it (no answer buttons).
+  assert.equal(w.question, "Ship it?\n- Yes\n- Later");
   assert.equal(w.result, "Tests pass");
 });
 ok("not a work item", () => { assert.equal(parseWork("hello", "a.md"), null); assert.equal(parseWork("---\nid: 1\n---\n", "a.md"), null); });
@@ -287,6 +290,8 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     assert.deepEqual([...r.bots.keys()].sort(), ["a-bot", "new-bot"]);
     assert.deepEqual(r.bots.get("a-bot").sort(), ["001-x.md", "002-y.md", "notes.txt"]);
     assert.deepEqual(r.trash, ["gone-1700000000000"]);
+    // When each work file changed, from the same call.
+    assert.ok(Math.abs(r.times.get("a-bot/001-x.md") - Date.now()) < 120000);
     // Every file a read needs, from the same call; .md work files only.
     assert.equal(JSON.parse(r.texts.get("a-bot/bot.json")).name, "專案 A");
     assert.equal(r.texts.get("a-bot/CLAUDE.md"), "# A\n\n## Projects");
@@ -319,4 +324,211 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     assert.equal(parseScan(none.stdout).bots.size, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+// ---- Work 43: what runs first, the cards, links, unread dots ----------------------------------
+ok("states: what runs before the file's word", () => {
+  const w = (s) => new Map([["a", s]]);
+  // A sub-agent asking for approval or working says more than an old word.
+  assert.equal(stateOf(item({ status: "done", result: "x" }), w("working"), false), "working");
+  assert.equal(stateOf(item({ status: "waiting", waiting_for: "CI" }), w("working"), false), "working");
+  assert.equal(stateOf(item({ status: "needs_you" }), w("working"), false), "working");
+  assert.equal(stateOf(item({ status: "done", result: "x" }), w("blocked"), false), "needs_you");
+  assert.equal(stateOf(item({ status: "working" }), w("error"), false), "needs_you");
+  // Herdr's "done" (a turn ended unseen) and idle say nothing: the file's word stands.
+  assert.equal(stateOf(item({ status: "done", result: "x" }), w("done"), false), "done");
+  assert.equal(stateOf(item({ status: "needs_you" }), w("idle"), false), "needs_you");
+  assert.equal(stateOf(item({ status: "working" }), w("done"), false), "stalled");
+  // Canceled is the person's word.
+  assert.equal(stateOf(item({ status: "canceled" }), w("working"), false), "canceled");
+  // Not the sub-agent's current item: its state isn't this item's.
+  assert.equal(stateOf(item({ status: "done", result: "x" }), w("working"), false, () => false), "done");
+  assert.equal(stateOf(item({ status: "working" }), w("blocked"), true, () => false), "working");
+});
+ok("a sub-agent works for the item changed last", () => {
+  const o = owners([
+    { file: "a/001.md", id: "1", at: 100, workers: ["w", "x"] },
+    { file: "a/002.md", id: "2", at: 300, workers: ["w"] },
+    { file: "a/003.md", id: "3", at: 300, workers: ["x"] },
+    { file: "a/004.md", id: "4", at: 0, workers: ["y"] },
+  ]);
+  assert.equal(o.get("w"), "a/002.md");
+  assert.equal(o.get("x"), "a/003.md");
+  assert.equal(o.get("y"), "a/004.md");
+  // Same time: the higher number.
+  assert.equal(owners([{ file: "1", id: "1", at: 5, workers: ["w"] }, { file: "9", id: "9", at: 5, workers: ["w"] }]).get("w"), "9");
+});
+ok("an approval is a blocked sub-agent of the item", () => {
+  assert.equal(approver(item({ workers: ["a", "b"] }), new Map([["a", "working"], ["b", "blocked"]])), "b");
+  assert.equal(approver(item({}), new Map([["a", "working"]])), null);
+  assert.equal(approver(item({}), new Map([["a", "blocked"]]), () => false), null);
+});
+ok("what a decision card says", () => {
+  assert.equal(askText({ question: "Merge?\n- yes", result: "r" }), "Merge?\n- yes");
+  // No Question (work 037): the Result's last paragraph, or a one-paragraph log's last line.
+  assert.equal(askText({ question: "", result: "Done A.\n\nMeasured B. Waiting for you to decide on the merge." }), "Measured B. Waiting for you to decide on the merge.");
+  assert.equal(askText({ question: "", result: "1741869e: fix.\r\n12/7: measured.\r\n等使用者決定是否合併。" }), "等使用者決定是否合併。");
+  assert.equal(askText({ question: "  ", result: "" }), "");
+  const w = parseWork(readFileSync(new URL("./fixtures/037-no-question.md", import.meta.url), "utf8"), "x/037.md");
+  assert.equal(w.question, "");
+  assert.match(askText(w), /等使用者決定是否合併。$/);
+});
+
+const kinds = (t) => linkCandidates(t).map((c) => `${c.kind}:${c.text}`);
+ok("links: addresses, their end punctuation, CJK around", () => {
+  assert.deepEqual(kinds("見 https://claude.ai/artifact/HKoZ 。"), ["url:https://claude.ai/artifact/HKoZ"]);
+  assert.deepEqual(kinds("(see https://a.b/c(d)). Then https://x.y/z, done"), ["url:https://a.b/c(d)", "url:https://x.y/z"]);
+  assert.deepEqual(kinds("Artifact：https://e.com/p?q=1&r=2」，好"), ["url:https://e.com/p?q=1&r=2"]);
+  assert.deepEqual(kinds("ftp://no and http:/broken"), []);
+});
+ok("links: paths, absolute and relative, not words with a slash", () => {
+  assert.deepEqual(kinds("派工單 work/files/037-x.md，結果在 .ai/manga/cost.md）"), ["path:work/files/037-x.md", "path:.ai/manga/cost.md"]);
+  assert.deepEqual(kinds("C:\\Users\\me\\a b.txt and C:/Code/x/ and ~/notes/y.md."), ["path:C:" + String.fromCharCode(92) + "Users" + String.fromCharCode(92) + "me" + String.fromCharCode(92) + "a", "path:C:/Code/x/", "path:~/notes/y.md"]);
+  assert.deepEqual(kinds("看 /srv/app/log.txt；12/7 CPU/GPU 9%→17% fix/manga-line origin/main"), ["path:/srv/app/log.txt"]);
+  assert.deepEqual(kinds("folder work/files/042-orca-ui/ here"), ["path:work/files/042-orca-ui/"]);
+});
+ok("links: hashes and PRs, not other hex or #numbers", () => {
+  assert.deepEqual(kinds("commit 1741869e：根因；b63e6b7（main）"), ["hash:1741869e", "hash:b63e6b7"]);
+  // Only letters, only digits, too short, in a word, a colour, an issue number: none.
+  assert.deepEqual(kinds("deadbeef 12345678 abc12 x1741869e #ff00aa1 item #3 work #471"), []);
+  assert.deepEqual(kinds("開 PR #471。pull request #12, PR#9"), ["pr:PR #471", "pr:pull request #12", "pr:PR#9"]);
+  assert.equal(linkCandidates("PR #471")[0].value, 471);
+  // Inside an address: the address only.
+  assert.deepEqual(kinds("https://github.com/o/r/commit/1741869e"), ["url:https://github.com/o/r/commit/1741869e"]);
+});
+ok("where a path may be", () => {
+  assert.deepEqual(pathPlaces("work/files/a.md", ["C:/h/bots/b", "C:/code/x"], "C:/h"), ["C:/h/bots/b/work/files/a.md", "C:/code/x/work/files/a.md"]);
+  assert.deepEqual(pathPlaces("../y/./z.md", ["/srv/a/b"], "/home/me"), ["/srv/a/y/z.md"]);
+  assert.deepEqual(pathPlaces("~/n/y.md", ["/x"], "/home/me"), ["/home/me/n/y.md"]);
+  assert.deepEqual(pathPlaces("C:/Code/x/", ["/x"], null), ["C:/Code/x"]);
+  assert.deepEqual(pathPlaces("/srv/log.txt", ["/x"], null), ["/srv/log.txt"]);
+});
+ok("a text with its links as HTML", () => {
+  const t = "a <b> & https://x.y/z\nnext 1741869e";
+  const l = linkCandidates(t);
+  assert.equal(linkedHtml(t, [l[0]]), 'a &lt;b&gt; &amp; <a href="hcb:0">https://x.y/z</a><br>next 1741869e');
+});
+ok("a repository's web pages", () => {
+  for (const r of ["git@github.com:Hon-Lu/herdr-threads.git", "https://github.com/Hon-Lu/herdr-threads", "https://u:t@github.com/Hon-Lu/herdr-threads.git/", "ssh://git@github.com:22/Hon-Lu/herdr-threads.git"]) {
+    const w = webOf(r);
+    assert.equal(w.pr(471), "https://github.com/Hon-Lu/herdr-threads/pull/471", r);
+    assert.equal(w.commit("abc1234"), "https://github.com/Hon-Lu/herdr-threads/commit/abc1234", r);
+  }
+  assert.equal(webOf("git@gitlab.com:g/s/p.git").pr(3), "https://gitlab.com/g/s/p/-/merge_requests/3");
+  assert.equal(webOf("https://example.com/a/b.git"), null);
+  assert.equal(webOf("C:/repos/x"), null);
+  assert.equal(webOf(null), null);
+  assert.deepEqual(parseGit("R\thttps://github.com/o/r\r\nH\tabc1234\r\nnoise\n"), { remote: "https://github.com/o/r", hashes: new Set(["abc1234"]) });
+});
+ok("git says which commits are pushed (real git, this repository)", () => {
+  const repo = fileURLToPath(new URL("..", import.meta.url)).replace(/\\/g, "/").replace(/\/$/, "");
+  const head = spawnSync("git", ["-C", repo, "rev-parse", "origin/main"], { encoding: "utf8" }).stdout.trim();
+  if (!/^[0-9a-f]{40}$/.test(head)) return;
+  const windows = process.platform === "win32";
+  const [cmd, args] = gitCall(repo, [head.slice(0, 8), "0123456789abcdef0123"], windows);
+  const r = parseGit(spawnSync(windows ? cmd : "sh", windows ? args : args.slice(0), { encoding: "utf8" }).stdout);
+  assert.ok(r.remote);
+  assert.ok(r.hashes.has(head.slice(0, 8)));
+  assert.equal(r.hashes.has("0123456789abcdef0123"), false);
+  // Not a repository: nothing.
+  const none = mkdtempSync(join(tmpdir(), "hcb-git-"));
+  try {
+    const [c2, a2] = gitCall(none.replace(/\\/g, "/"), [head.slice(0, 8)], windows);
+    const n2 = parseGit(spawnSync(windows ? c2 : "sh", a2, { encoding: "utf8" }).stdout);
+    assert.equal(n2.remote, null);
+    assert.equal(n2.hashes.size, 0);
+  } finally { rmSync(none, { recursive: true, force: true }); }
+});
+ok("when the person last typed to the bot", () => {
+  const line = (o) => JSON.stringify(o);
+  const log = [
+    line({ type: "user", timestamp: "2026-12-07T10:00:00Z", message: { role: "user", content: "[Work 37] 合併吧" } }),
+    line({ type: "assistant", timestamp: "2026-12-07T10:01:00Z", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } }),
+    line({ type: "user", timestamp: "2026-12-07T10:02:00Z", message: { role: "user", content: [{ type: "tool_result", content: "x" }] } }),
+    line({ type: "user", timestamp: "2026-12-07T10:03:00Z", message: { role: "user", content: '<hc from="t5">ot-manga finished</hc>' } }),
+    line({ type: "user", timestamp: "2026-12-07T10:04:00Z", isMeta: true, message: { role: "user", content: "caveat" } }),
+    line({ type: "user", timestamp: "2026-12-07T10:05:00Z", message: { role: "user", content: "<command-name>/clear</command-name>" } }),
+    "{broken",
+  ].join("\n");
+  assert.equal(lastTyped(log), Date.parse("2026-12-07T10:00:00Z"));
+  assert.equal(lastTyped(line({ type: "user", timestamp: "2026-12-07T11:00:00Z", message: { role: "user", content: [{ type: "text", text: "yes, merge" }, { type: "image" }] } })), Date.parse("2026-12-07T11:00:00Z"));
+  assert.equal(lastTyped(""), 0);
+});
+ok("the end of the newest conversation (real program call)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hcb-typed-")), d = dir.replace(/\\/g, "/");
+  try {
+    writeFileSync(join(dir, "old.jsonl"), JSON.stringify({ type: "user", timestamp: "2026-01-01T00:00:00Z", message: { role: "user", content: "old" } }) + "\n");
+    spawnSync(process.execPath, ["-e", "setTimeout(()=>{},1100)"]);
+    writeFileSync(join(dir, "new.jsonl"), JSON.stringify({ type: "user", timestamp: "2026-12-07T09:00:00Z", message: { role: "user", content: "新的 answer" } }) + "\n");
+    const windows = process.platform === "win32", [cmd, args] = typedCall(d, windows);
+    assert.equal(lastTyped(spawnSync(windows ? cmd : "sh", args, { encoding: "utf8" }).stdout), Date.parse("2026-12-07T09:00:00Z"));
+    const [c2, a2] = typedCall(`${d}/nowhere`, windows);
+    const r2 = spawnSync(windows ? c2 : "sh", a2, { encoding: "utf8" });
+    assert.equal(r2.status, 0);
+    assert.equal(lastTyped(r2.stdout), 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// The panel's dots, driven as main.js does: `see` keeps what is seen; `rows` the rows' dots.
+function panel() {
+  const p = { store: {}, rows: [], prev: null, data: { tasks: {}, mem: new Map() } };
+  const value = (tab) => (tab === "tasks" ? { ...p.data.tasks } : Math.max(0, ...p.data.mem.values()));
+  p.view = (tab, seeing) => {
+    const cur = { id: "b", tab, seeing }, step = seenNow(p.prev, cur);
+    p.prev = cur;
+    if (step.leave) p.rows = [];
+    if (step.enter) p.rows = newRows(step.enter.tab, p.store[step.enter.tab], step.enter.tab === "tasks" ? p.data.tasks : p.data.mem);
+    for (const m of step.mark) p.store[m.tab] = value(m.tab);
+    for (const t of ["tasks", "mem"]) if (p.store[t] === undefined) p.store[t] = value(t);
+  };
+  p.dot = (tab) => !(p.prev?.seeing && p.prev.tab === tab) && unread(tab, p.store[tab], value(tab));
+  return p;
+}
+ok("dots: seen as it changes, news elsewhere gets a dot", () => {
+  const p = panel();
+  p.data.tasks = { "001.md": "working" }; p.data.mem = new Map([["m/a.md", 100]]);
+  p.view("tasks", true);
+  assert.equal(p.dot("tasks"), false); assert.equal(p.dot("mem"), false); // first sight: all seen
+  // On Tasks, Tasks changes: no dot, no row dot.
+  p.data.tasks = { "001.md": "done", "002.md": "working" }; p.view("tasks", true);
+  assert.equal(p.dot("tasks"), false); assert.deepEqual(p.rows, []);
+  // On Tasks, Memory changes: Memory's dot.
+  p.data.mem = new Map([["m/a.md", 100], ["m/b.md", 200]]); p.view("tasks", true);
+  assert.equal(p.dot("mem"), true); assert.equal(p.dot("tasks"), false);
+  // To Memory: its dot goes, the changed memory's row gets one; Tasks stays clear.
+  p.view("mem", true);
+  assert.equal(p.dot("mem"), false); assert.deepEqual(p.rows, ["m/b.md"]); assert.equal(p.dot("tasks"), false);
+  // A change while on Memory adds no row dot.
+  p.data.mem = new Map([["m/a.md", 300], ["m/b.md", 200]]); p.view("mem", true);
+  assert.deepEqual(p.rows, ["m/b.md"]);
+  // Back to Tasks: Memory's rows clear, nothing lights up for what was seen there.
+  p.view("tasks", true);
+  assert.deepEqual(p.rows, []); assert.equal(p.dot("mem"), false); assert.equal(p.dot("tasks"), false);
+});
+ok("dots: what changed while the panel was closed or Herdr behind stays dotted", () => {
+  const p = panel();
+  p.data.tasks = { "001.md": "working" }; p.view("tasks", true);
+  // Panel closed: a change builds up.
+  p.view("tasks", false);
+  p.data.tasks = { "001.md": "needs_you" };
+  p.view("tasks", false);
+  assert.equal(p.dot("tasks"), true);
+  // Opened again: the tab's dot goes, the row keeps its dot until leaving.
+  p.view("tasks", true);
+  assert.equal(p.dot("tasks"), false); assert.deepEqual(p.rows, ["001.md"]);
+  p.view("tasks", true); assert.deepEqual(p.rows, ["001.md"]);
+  // Herdr behind (not seeing): a change builds up again; in front: its row dotted.
+  p.view("tasks", false); assert.deepEqual(p.rows, []);
+  p.data.tasks = { "001.md": "needs_you", "002.md": "working" }; p.view("tasks", false);
+  p.view("tasks", true); assert.deepEqual(p.rows, ["002.md"]);
+  // To Memory and back: Tasks' rows were cleared on leaving.
+  p.view("mem", true); p.view("tasks", true);
+  assert.deepEqual(p.rows, []);
+});
+ok("dots: only states count for Tasks", () => {
+  assert.equal(unread("tasks", { "1.md": "done" }, { "1.md": "done" }), false);
+  assert.equal(unread("tasks", { "1.md": "done" }, { "1.md": "working" }), true);
+  assert.equal(unread("tasks", { "1.md": "done" }, { "1.md": "done", "2.md": "working" }), true);
+  assert.equal(unread("tasks", undefined, { "1.md": "done" }), false);
+  assert.deepEqual(tasksSeen([{ file: "C:/b/work/001-x.md", state: "working", result: "changed text" }]), { "001-x.md": "working" });
+});
+ok("the rule asks for no options", () => assert.doesNotMatch(RULES("C:/b"), /options/));
 console.log(`\n${n} passed`);

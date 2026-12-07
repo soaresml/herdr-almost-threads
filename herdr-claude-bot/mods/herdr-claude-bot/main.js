@@ -6,11 +6,12 @@
 // A bot on another machine (its id "<machine>/<handle>") is read, started and told through
 // herdr-core there (place.js); "new" takes props.machine to make one there.
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
 import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
-import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native } from "./core.js";
+import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, tasksSeen, unread, newRows, seenNow } from "./core.js";
+import { linked } from "./links.js";
 import { readText } from "./place.js";
 
 const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
@@ -175,7 +176,8 @@ const STUCK = {
   stalled: ["No agent is working on this, and the bot hasn't said what it waits for.", "Ask the bot to look", "nothing is running for this; check it and continue or say what it waits for"],
   unchecked: ["The bot marked it done without writing what was done or how it was checked.", "Ask the bot for the result", "this is marked done without a result; write what was done and how it was checked in its Result"],
 };
-const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "dim"], done: ["Done", "done"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
+// Herdr's "done" is a turn that ended while no one looked, not finished work: it waits like idle.
+const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "dim"], done: ["Replied", "dim"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program (this
  *  computer's files only). `on`: the bot's machine. */
@@ -245,11 +247,11 @@ export default class Bots extends View {
     this.find = InputState.new({ placeholder: "Search" });
     this.memOpen = null; this.memFile = null; this.bodies = new Map(); // the memory shown open, and the texts read
     this.find.on("change", (_e, cx) => cx.notify());
-    this.reply = InputState.new({ placeholder: "Your answer" });
-    this.reply.on("submit", (_e, cx) => { const i = this.replyTo, text = this.reply.value().trim(); if (i && text) this.answer(i, text, cx); });
+    this.rows = new Set(); this.seeing = null; // the rows' dots of the tab come to, and what the person saw last draw
     if (checking()) return;
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
-    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); });
+    cx.spawn(async (cx) => { await M.ready(); cx.notify(); });
+    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); });
     this.serve(cx);
   }
 
@@ -292,45 +294,59 @@ export default class Bots extends View {
     const id = this.id;
     cx.spawn(async (cx) => {
       if (await B.tell(id, `[Work ${item.id}] My answer: ${text}. Update the work item and carry on.`)) {
-        this.answered = { file: item.file, at: Date.now() }; this.replyTo = null; this.reply.set_value("");
+        this.answered = { file: item.file, at: Date.now() };
       }
       cx.notify();
     });
   }
 
-  /** Something the bot asks: a red-edged card laid out like the rows (its state column, title, and
-   *  "Needs you · project · Work 3"), then the question and its answers; Reply… swaps the answers
-   *  for a field (Enter sends, Esc or ✕ puts the answers back). With no question, a sub-agent waits
-   *  for an approval: a button shows it. */
-  askCard(t, i) {
-    const key = `w-${i.file}`;
-    const sent = this.answered?.file === i.file && Date.now() - this.answered.at < 60000;
-    const replying = this.replyTo?.file === i.file, agent = i.workers[0];
-    const line = (text) => div().pl(24).text_size(12.5).line_height("19px").text_color(t.foreground).child(text);
-    const cancel = (cx) => { this.replyTo = null; this.reply.set_value(""); cx.notify(); };
+  /** Something the bot waits for from the person: a red-edged card laid out like the rows (its state
+   *  column, title, and "Your decision · project · Work 3 · 5m ago"), then what it waits for. It only
+   *  reminds: the answer goes in the bot's conversation, beside this. A decision shows what the bot
+   *  wrote it waits for (its Question, else its Result's last paragraph); a click opens the whole
+   *  Result. An approval is a sub-agent's, whose terminal isn't in view: a button shows it. Answered
+   *  in the conversation since the bot asked, it greys until the bot updates the item. */
+  askCard(t, i, v) {
+    const key = `w-${i.file}`, open = this.taskOpen === i.file, approve = i.ask === "approve", now = Date.now();
+    const text = approve ? `${i.agent} is waiting for you to approve an action.` : askText(i) || "The bot is waiting for your decision.";
+    const more = !approve && i.result?.trim() && i.result.trim() !== text;
+    const [word, color] = approve ? ["Your approval", "blocked"] : i.answered ? ["Answered in chat", "dim"] : ["Your decision", "blocked"];
     // 11 px inside: with the 1 px border, the state column and the @ line up with the rows'.
-    return v_flex().id(key).flex_none().px(11).py(10).gap(9).rounded(10).border_1().border_color(t.blocked + "80").bg(t.surface)
+    return v_flex().id(key).flex_none().px(11).py(10).gap(9).rounded(10).border_1().border_color(i.answered ? t.border : t.blocked + "80").bg(t.surface)
+      .when(i.answered, (el) => el.opacity(0.7))
+      .when(Boolean(more), (el) => el.cursor_pointer().on_click((_e, cx) => { this.taskOpen = open ? null : i.file; cx.notify(); }))
       .on_hover((h, cx) => { if (h) this.hov = key; else if (this.hov === key) this.hov = null; cx.notify(); })
       .child(h_flex().w_full().gap(8).items_start()
-        .child(this.stateIcon(t, "needs_you", "blocked"))
+        .child(this.stateIcon(t, "needs_you", color))
         .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).tooltip(i.title).child(i.title))
-          .child(this.subLine(t, "Needs you", "blocked", [base(i.project), `Work ${i.id}`].filter(Boolean).join(" · "))))
+          .child(h_flex().min_w(0).gap(6).items_center().child(div().truncate().text_size(13).line_height("18px").font_medium().text_color(t.foreground).tooltip(i.title).child(i.title)).when(this.rows.has(base(i.file)), (el) => el.child(this.rowDot(t))))
+          .child(this.subLine(t, word, color, [base(i.project), `Work ${i.id}`, i.answered ? "waiting for the bot" : ago(i.at, now)].filter(Boolean).join(" · "))))
         .child(this.atButton(t, key, `[Work ${i.id}] `)))
-      .when(sent, (el) => el.child(line("Sent. The bot is taking it from here.")))
-      .when(!sent && !i.question, (el) => el.child(line(`${agent || "A sub-agent"} is waiting for you to approve an action.`))
-        .when(Boolean(agent), (el) => el.child(h_flex().pl(24).child(this.button(t, `lk-${i.file}`, `Look at ${agent}`, () => lookAt(workerOf(agent, this.on)?.address ?? agent, agent), true)))))
-      .when(!sent && Boolean(i.question), (el) => el.child(line(i.question))
-        .when(!replying, (el) => el.child(h_flex().pl(24).gap(6).flex_wrap()
-          .children(i.options.map((o, n) => this.button(t, `o-${n}-${i.file}`, o, (_e, cx) => this.answer(i, o, cx), n === 0).tooltip(o)))
-          .child(this.button(t, `r-${i.file}`, "Reply…", (_e, cx) => { this.replyTo = i; this.reply.focus(); cx.notify(); }))))
-        // A faint Enter mark inside the field says how it is sent; it is not a button.
-        .when(replying, (el) => el.child(h_flex().pl(24).gap(6).items_center()
-          .on_key_down((e, cx) => { if (e.key === "escape") cancel(cx); })
-          .child(h_flex().flex_1().min_w(0).h(32).pl(10).pr(9).gap(6).items_center().rounded(7).border_1().border_color(t.input).bg(t.canvas)
-            .child(Input.new(this.reply).flex_1().h(30).text_size(12.5).text_color(t.foreground))
-            .child(svg(ICON("corner-down-left")).size(13).flex_none().text_color(t.dim).opacity(0.6)))
-          .child(this.small(t, `rx-${i.file}`, "x", "Cancel", (_e, cx) => cancel(cx))))));
+      .child(div().pl(24).children(this.richText(t, `${key}-ask`, text, i, v)))
+      .when(approve, (el) => el.child(h_flex().pl(24).child(this.button(t, `lk-${i.file}`, `Look at ${i.agent}`, (_e, cx) => { cx.stop_propagation(); lookAt(workerOf(i.agent, this.on)?.address ?? i.agent, i.agent); }, true))))
+      .when(open && Boolean(more), (el) => el.child(div().pl(24).child(this.section(t, "Result", ...this.richText(t, `${key}-res`, i.result.trim(), i, v)))));
+  }
+
+  /** The small dot of a row that changed since its tab was last seen: there from coming to the tab until leaving it. */
+  rowDot(t) { return div().size(6).flex_none().rounded(3).bg(t.done); }
+
+  /** A work item's text, 12 lines then "Read the rest ↗": what it points to is a link once seen to
+   *  exist (links.js); until then, or with nothing, plain. */
+  richText(t, key, text, i, v) {
+    shared("herdr-claude-bot.links"); // an answer to a check draws again
+    const lines = text.split("\n"), shown = lines.slice(0, 12).join("\n");
+    const L = linked(shown, { on: v.on, home: B.homeOf(v.on), bases: [v.dir, i.project].filter(Boolean), project: i.project || null });
+    const rest = lines.length > 12 ? [h_flex().child(this.fileLink(t, `${key}-rest`, "Read the rest ↗", i.file))] : [];
+    if (!L) return [...this.bodyText(t, key, shown, i.file), ...rest];
+    const on = v.on;
+    return [TextView.html(key, L.html).w_full().text_size(12.5).line_height("19px").text_color(t.foreground)
+      .on_link_click((url, cx) => {
+        const o = L.open[Number(/^hcb:(\d+)$/.exec(url)?.[1] ?? -1)];
+        if (!o) return;
+        if (o.url) cx.open_url(o.url);
+        else if (o.dir) { if (on) notify({ title: `This folder is on ${on}`, body: o.path, level: "info" }); else openFolder(o.path); }
+        else openFile(o.path, on);
+      }), ...rest];
   }
 
   /** A row's state, in a 16 px column left of its title: the spinner while working, else a dot in
@@ -398,20 +414,24 @@ export default class Bots extends View {
    *  its result or what it waits for, its sub-agents), a second closes it; working with one agent,
    *  a click shows that agent instead. Nothing to show: no hover, no click. Its @ puts
    *  "[Work 2] " in the bot's input. */
-  taskRow(t, i) {
-    const key = `w-${i.file}`, open = this.taskOpen === i.file;
-    const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", working: i.workers.join(", ") }[i.state];
-    const sub = [base(i.project), `Work ${i.id}`, open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
+  taskRow(t, i, v) {
+    const key = `w-${i.file}`, open = this.taskOpen === i.file, now = Date.now();
+    const what = { waiting: i.waiting_for, stalled: "nothing is running", unchecked: "marked done without a result", working: (i.mine?.length ? i.mine : i.workers).join(", ") }[i.state];
+    // When it last changed. Waiting or stalled for over half an hour: said as such (what runs says
+    // more about a working item than its age).
+    const age = i.at ? ago(i.at, now) : "", quiet = (i.state === "waiting" || i.state === "stalled") && i.at && now - i.at > 30 * 60000;
+    const sub = [base(i.project), `Work ${i.id}`, quiet ? `no change for ${age.replace(/ ago$/, "")}` : age, open ? "" : what].filter(Boolean).join(" · "); // open, the rest shows below
     const [word, color] = STATE[i.state];
     // Working with one agent: a click shows it, as there is nothing to pick from. Else it opens.
     const live = i.workers.map((w) => [w, workerOf(w, this.on)]).filter(([, k]) => k?.state === "live");
     const one = i.state === "working" && live.length === 1 ? live[0] : null;
-    const detail = this.taskDetail(t, i), still = !detail.length && !one;
+    const detail = this.taskDetail(t, i, v), still = !detail.length && !one;
     return this.row(t, key, open, still)
       .when(!still, (el) => el.on_click((_e, cx) => { if (one && !open) { lookAt(one[1].address, one[0]); return; } this.taskOpen = open ? null : i.file; cx.notify(); }))
       .when(Boolean(one) && !open, (el) => el.tooltip(`Look at ${one[0]}`))
       .child(this.rowTop(t, this.stateIcon(t, i.state, color), [
-        div().text_size(13).line_height("18px").font_medium().text_color(i.state === "canceled" ? t.muted : t.foreground).when(!open, (el) => el.truncate()).child(i.title),
+        h_flex().min_w(0).gap(6).items_center().child(div().min_w(0).text_size(13).line_height("18px").font_medium().text_color(i.state === "canceled" ? t.muted : t.foreground).when(!open, (el) => el.truncate()).child(i.title))
+          .when(this.rows.has(base(i.file)), (el) => el.child(this.rowDot(t))),
         this.subLine(t, word, color, sub),
         // Open, the button sits under why it is stuck.
         ...(i.state === "stalled" && !open ? [h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
@@ -423,7 +443,7 @@ export default class Bots extends View {
   /** An open work item's sections: its result (12 lines, then where the rest is) or what it waits
    *  for, then its sub-agents (each with its state and how many run under it; a click
    *  shows it). */
-  taskDetail(t, i) {
+  taskDetail(t, i, v) {
     const chips = i.workers.map((w) => {
       const k = workerOf(w, this.on), live = k?.state === "live";
       const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "dim"] : ["Ended", "dim"];
@@ -439,7 +459,7 @@ export default class Bots extends View {
     return [
       ...(why ? [this.section(t, "Why", div().text_size(12.5).line_height("19px").text_color(t.foreground).child(why[0])),
         h_flex().child(this.button(t, `why-${i.file}`, why[1], (_e, cx) => { cx.stop_propagation(); this.answer(i, why[2], cx); }))] : []),
-      ...(text?.trim() ? [this.section(t, i.state === "waiting" ? "Waiting for" : "Result", ...this.bodyText(t, `w-${i.file}`, text.trim(), i.file))] : []),
+      ...(text?.trim() ? [this.section(t, i.state === "waiting" ? "Waiting for" : "Result", ...this.richText(t, `w-${i.file}`, text.trim(), i, v))] : []),
       ...(chips.length ? [this.section(t, "Sub-agents", h_flex().gap(6).flex_wrap().children(chips))] : []),
     ];
   }
@@ -460,7 +480,8 @@ export default class Bots extends View {
 
   /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
   work(t, v) {
-    const asks = v.items.filter((i) => i.state === "needs_you"), ended = v.items.filter((i) => i.state === "done" || i.state === "canceled");
+    // Answered in the conversation: below the ones still waiting.
+    const asks = v.items.filter((i) => i.state === "needs_you").sort((a, b) => Number(a.answered) - Number(b.answered)), ended = v.items.filter((i) => i.state === "done" || i.state === "canceled");
     const going = v.items.filter((i) => !asks.includes(i) && !ended.includes(i));
     const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
     // The only Start: in the middle when there is nothing else, else a banner over the work.
@@ -471,12 +492,12 @@ export default class Bots extends View {
     return [
       ...(v.status === "blocked" ? [banner("shield-alert", t.blocked, "The bot is waiting for your approval.", this.button(t, "appr", "Show", (_e, cx) => cx.spawn(async (cx) => B.open(v.id, cx))))] : []),
       ...(off && !nothing ? [banner("power", t.dim, "The bot isn’t running.", start)] : []),
-      ...(asks.length ? [label("Needs you"), ...asks.map((i) => this.askCard(t, i))] : []),
-      ...(going.length || v.loose.length ? [label("In progress"), ...going.map((i) => this.taskRow(t, i)), ...v.loose.map((k) => this.looseRow(t, k))] : []),
+      ...(asks.length ? [label("Needs you"), ...asks.map((i) => this.askCard(t, i, v))] : []),
+      ...(going.length || v.loose.length ? [label("In progress"), ...going.map((i) => this.taskRow(t, i, v)), ...v.loose.map((k) => this.looseRow(t, k))] : []),
       ...(nothing ? [off ? this.empty(t, "power", "The bot isn’t running.", start) : this.empty(t, "circle-check", "No open work.")] : []),
       ...(ended.length ? [h_flex().id("ended").flex_none().mt(6).h(24).px(2).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { this.closed = !this.closed; cx.notify(); }).child(icon(this.closed ? "chevron-down" : "chevron-right", 13)).child(`Finished ${ended.length}`)] : []),
-      ...(this.closed ? ended.slice(0, 30).map((i) => this.taskRow(t, i)) : []),
+      ...(this.closed ? ended.slice(0, 30).map((i) => this.taskRow(t, i, v)) : []),
     ];
   }
 
@@ -626,7 +647,7 @@ export default class Bots extends View {
         .when(s.items.length > 0, (el) => el.child(this.link(t, "m-index", "MEMORY.md", "Open Claude's index of these memories", `${s.dir}/MEMORY.md`))),
       h_flex().flex_none().h(30).px(10).gap(8).mb(4).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface)
         .child(icon("search", 13, t.dim)).child(Input.new(this.find).flex_1().h(28).text_size(12.5).text_color(t.foreground)),
-      ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, ago(i.at, now) || i.name, i.at > seen)),
+      ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, ago(i.at, now) || i.name, this.rows.has(i.file))),
       ...(shown.length ? [] : [q ? this.empty(t, "search", "Nothing matches.") : ({ reading: this.empty(t, "book-open", "Reading…"), failed: this.empty(t, "book-open", "Couldn’t read these memories. Trying again.") })[M.stateOf(s.dir, s.on)] ?? this.empty(t, "book-open", "Nothing remembered yet.")]),
     ];
   }
@@ -652,7 +673,7 @@ export default class Bots extends View {
     const note = (text) => div().flex_none().px(8).py(6).text_size(12.5).text_color(t.dim).child(text);
     return [
       label("Just learned"),
-      ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, `${i.from} · ${ago(i.at, now)}`, i.at > seen)),
+      ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, `${i.from} · ${ago(i.at, now)}`, this.rows.has(i.file))),
       ...(recent.length ? [] : [this.reading ? note("Reading…") : this.empty(t, "book-open", "Nothing yet. Claude saves what it learns by itself.")]),
       label(projects.length ? `This bot and ${projects.length} project${projects.length > 1 ? "s" : ""}` : "This bot"),
       this.sourceRow(t, bot, seen, now),
@@ -661,18 +682,61 @@ export default class Bots extends View {
     ];
   }
 
+  /** Whether the person can see this bot's tab now: the panel shows it and Herdr is in front. */
+  seeingNow(v) { return Boolean(v) && this.part === "work" && workShown() && Boolean(window()?.active); }
+
+  /** The tabs' unread dots and the rows' dots (core.js seenNow, newRows): what is seen counts as
+   *  seen as it changes; coming to a tab dots the rows that were news; leaving it clears them and
+   *  counts it seen up to then. Memory's times are asked of its folders (memory.js pollLatest), so
+   *  coming to or leaving Memory asks again first. Each draw and every 2 s. */
+  dots(v, cx) {
+    if (checking()) return;
+    const dirsOf = (b) => this.memSources(b).map((s) => s.dir);
+    if (v && workShown() && Date.now() - (this.polled ?? 0) > 30000) {
+      this.polled = Date.now();
+      cx.spawn(async (cx) => { await M.pollLatest(v.id, dirsOf(v), v.on); cx.notify(); });
+    }
+    const cur = { id: v?.id ?? null, tab: this.tab === "work" ? "tasks" : "mem", seeing: this.seeingNow(v) };
+    const step = seenNow(this.seeing, cur), tasksOf = (id) => { const b = B.view(id); return b ? tasksSeen(b.items) : undefined; };
+    this.seeing = cur;
+    if (step.leave) this.rows = new Set();
+    if (step.enter?.tab === "tasks") this.rows = new Set(newRows("tasks", M.seenOf(cur.id, "tasks"), tasksOf(cur.id)));
+    if (step.enter?.tab === "mem") {
+      const id = cur.id, want = `${id}|mem`;
+      this.memEntering = want;
+      cx.spawn(async (cx) => {
+        await M.pollLatest(id, dirsOf(v), v.on, true);
+        if (this.memEntering !== want) return;
+        if (this.seeing?.seeing && this.seeing.id === id && this.seeing.tab === "mem") this.rows = new Set(newRows("mem", M.seenOf(id, "mem"), M.filesOf(id)));
+        if (M.latestOf(id) !== undefined) M.see(id, "mem", M.latestOf(id));
+        this.memEntering = null; cx.notify();
+      });
+    }
+    for (const m of step.mark) {
+      if (m.tab === "tasks") { const now = tasksOf(m.id); if (now) M.see(m.id, "tasks", now); continue; }
+      const left = !(cur.seeing && m.id === cur.id && m.tab === cur.tab), b = B.view(m.id);
+      if (left && b) { if (this.memEntering?.startsWith(`${m.id}|`)) this.memEntering = null; cx.spawn(async (cx) => { await M.pollLatest(m.id, dirsOf(b), b.on, true); if (M.latestOf(m.id) !== undefined) M.see(m.id, "mem", M.latestOf(m.id)); cx.notify(); }); }
+      else if (!left && !this.memEntering && M.latestOf(m.id) !== undefined) M.see(m.id, "mem", M.latestOf(m.id));
+    }
+    // A bot met for the first time: all it has counts as seen.
+    if (v && M.seenOf(v.id, "tasks") === undefined) M.see(v.id, "tasks", tasksSeen(v.items));
+    if (v && M.seenOf(v.id, "mem") === undefined && M.latestOf(v.id) !== undefined) M.see(v.id, "mem", M.latestOf(v.id));
+  }
+
   workPanel(t, cx) {
     const all = B.list(), here = B.shownBot();
-    if (here && here !== this.here) { this.id = here; this.replyTo = null; this.said = null; }
+    if (here && here !== this.here) { this.id = here; this.said = null; }
     this.here = here;
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
-    if (!checking()) this.syncMemory(v, cx);
+    if (!checking()) { this.syncMemory(v, cx); this.dots(v, cx); }
     // Nothing read yet (the module just loaded): blank, not "No bots yet".
     if (!v && !B.ready()) return div().size_full().bg(t.canvas);
     if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot-message-square", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
-    const seg = (id, label) => div().id(`seg-${id}`).h(26).px(10).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
-      .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
+    // A tab with news gets a dot, except the one the person sees now.
+    const dotOn = (tab) => !(this.seeing?.seeing && this.seeing.id === v.id && this.seeing.tab === tab) && unread(tab, M.seenOf(v.id, tab), tab === "tasks" ? tasksSeen(v.items) : M.latestOf(v.id));
+    const seg = (id, label, dot) => div().id(`seg-${id}`).h(26).px(10).gap(6).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
+      .on_click((_e, cx) => { this.tab = id; this.dots(v, cx); cx.notify(); }).child(label).when(dot, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.done)));
     const off = v.status === "off", color = v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim;
     // A new conversation the "…" menu asked for, once.
     const fresh = shared("herdr-claude-bot.fresh");
@@ -689,7 +753,7 @@ export default class Bots extends View {
             .child(div().truncate().text_size(13).font_semibold().child(v.name))
             .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim)
               .child(unseen ? `${state} · ${unseen} new memor${unseen === 1 ? "y" : "ies"}` : state))))
-        .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks")).child(seg("memory", "Memory"))
+        .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks", dotOn("tasks"))).child(seg("memory", "Memory", dotOn("mem")))
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
       .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)));
   }

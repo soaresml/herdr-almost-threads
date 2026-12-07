@@ -513,9 +513,15 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   shown, and a copy put away drops its pending work), else by any copy; asked as a copy draws and
   every 2 s. A running bot's tab is shown at once, with no read first; one that isn't running is
   read and started. Showing a bot writes the list other mods read at once, so a panel finds its tab.
-- The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
-  Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
-  names is Untracked. An answer is typed into the bot with `hc send`.
+- The bot writes work items; the mod only reads them and checks them against what runs, what
+  runs first (core.js `stateOf`): a sub-agent of the item asking for an approval is Needs you, one
+  working is Working, whatever the file says (a bot may not have changed it yet); else the file's
+  word: Needs you, Done, No result (done without one), Waiting, Stalled (nothing runs). Canceled
+  stays. A bot hands one sub-agent the next work in the same project, so a sub-agent counts only
+  for the item changed last that names it (`owners`). Herdr's "done" (a turn that ended unseen) is
+  "Replied", like idle: it says nothing of the work. A sub-agent no item names is Untracked. An
+  answer is typed into the bot with `hc send`. Each work file's time comes with the read (here one
+  program call for every bot, there in the same call as the files).
 - A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
   replace the files and keep everyone's pick) and `color`. Without them, or with a number the set no
   longer has, it gets one picked from its id, the same every time.
@@ -551,16 +557,38 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   - The column (work items only; memories have none, so their title, text and file name share one
     start): the 12 px spinner while working, else an 8 px dot in the state's colour (`blocked`
     for needs you, stalled and no result; `done`; `dim` canceled), a ring of `muted` while
-    waiting. A new memory has a 6 px `done` dot before its title, 8 px from it, centred on its first line. A work item's second line:
-    the state's word in its colour, then " · project · Work 3 · what is going on" in `dim` (done
-    and canceled: no more than "Done · project · Work 3"; canceled titles in `muted`).
+    waiting. A work item's second line: the state's word in its colour, then " · project · Work 3
+    · 5m ago · what is going on" in `dim` (when it last changed: its file, or a sub-agent of it
+    changing state; waiting or stalled over 30 minutes: "no change for 2h"; done and canceled: no
+    what; canceled titles in `muted`).
+  - Unread dots: Tasks or Memory gets a 6 px `done` dot beside its label when it has news the
+    person hasn't seen: on Tasks a new item or an item in another state (a changed Result alone
+    isn't), on Memory a memory file new or changed (the bot's and its projects', their times asked
+    of the folders every 30 s while the panel shows the bot, memory.js `pollLatest`). Seen means
+    seeable: the panel open on this bot's tab and Herdr in front (`seeingNow`); then what changes
+    is seen as it changes, and leaving counts it seen up to then. Coming to a tab gives the rows
+    that were news a 6 px `done` dot after the title (on Memory before it); they stay until the
+    person leaves the tab, closes the panel or Herdr goes behind (core.js `seenNow`, `newRows`).
+    What was seen is kept per bot in memory.json (`dots`), so a reload or restart keeps it; a bot
+    met for the first time has all it holds seen.
   - Needs you: red-edged cards (`surface`, 11 px inside so the 1 px edge keeps the column and the
-    @ in the rows' places): "Needs you · project · Work 3", then, 24 px in, the question and its
-    answers as buttons (the first, the bot's pick, solid) and Reply…. Reply… swaps the answers for
-    a 32 px field with a faint `corner-down-left` mark at its right (not a button: Enter sends)
-    and a ✕ beside it that puts the answers back, as Esc in the field does. With no question a
-    sub-agent waits for an approval: "<agent> is waiting for you to approve an action." and a
-    solid "Look at <agent>" that shows it.
+    @ in the rows' places). They only remind: the answer goes in the bot's conversation, beside
+    the panel, so they have no answer buttons. Two kinds: "Your decision · project · Work 3 · 5m
+    ago", then, 24 px in, what the bot waits for (its Question, else its Result's last paragraph,
+    or a one-paragraph log's last line: core.js `askText`); a click opens the whole Result under it.
+    "Your approval": a sub-agent of the item is blocked ("<agent> is waiting for you to approve an
+    action.") with a solid "Look at <agent>", as its terminal isn't in view. A decision the person
+    answered in the bot's conversation after the bot asked (the end of its newest Claude
+    conversation read again when the bot's terminal changes state, bots.js `heard`: typed text
+    only, not sub-agents' notes) greys out as "Answered in chat · waiting for the bot" and goes
+    below the others until the bot updates the item.
+  - A work item's text (a card's, a Result, Waiting for) shows what it points to as links
+    (links.js): addresses at once; a path once seen there, absolute or under the bot's folder or
+    the item's project (files open as memories' do, folders in the system's file manager);
+    commit hashes once git says the project has them on a remote branch, and "PR #12", when the
+    project's origin is on GitHub or GitLab (their web pages). Each check is one program call (on
+    the bot's machine for another machine's), done again a minute later at most; until it answers,
+    and when it can't, the text stays plain. The text is drawn by TextView with links "hcb:<n>".
   - In progress: the rows (Stalled adds Ask the bot to look while closed), then the bot's own
     sub-agents no item names, open or finished (one kept for later work stays its item's): their
     state's mark and word, then "Running, but in no work item"; a click shows it. Finished N folds

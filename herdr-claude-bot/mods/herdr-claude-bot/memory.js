@@ -30,7 +30,7 @@ async function save() {
     saved = await readTextFile(FILE()).catch(() => null);
     let theirs = null;
     try { theirs = JSON.parse(saved ?? "null"); } catch {}
-    if (theirs?.dirs) cache = { dirs: { ...theirs.dirs, ...cache.dirs }, seen: { ...theirs.seen, ...cache.seen } };
+    if (theirs?.dirs) cache = { dirs: { ...theirs.dirs, ...cache.dirs }, seen: { ...theirs.seen, ...cache.seen }, dots: { ...theirs.dots, ...cache.dots } };
   }
 }
 
@@ -114,4 +114,43 @@ export async function look(id) {
   (cache.seen ??= {})[id] = Date.now();
   await save();
   return before;
+}
+
+// ---- The panel's unread dots ------------------------------------------------------------------
+// What the person last saw of each bot's Tasks and Memory, kept with the cache so a reload or a
+// restart keeps it: dots[id] = { tasks: { file: state }, mem: ms }. A bot met for the first time has
+// none: then all it has counts as seen (core.js unread).
+
+/** Reads the cache now (the dots need it before the Memory tab ever opens). */
+export const ready = () => loadCache();
+/** What was last seen of a bot's tab ("tasks" or "mem"), or undefined. */
+export const seenOf = (id, tab) => cache?.dots?.[id]?.[tab];
+/** Keeps what is seen now; written only when it changed. */
+export function see(id, tab, value) {
+  if (!cache) return;
+  const d = ((cache.dots ??= {})[id] ??= {});
+  if (JSON.stringify(d[tab]) === JSON.stringify(value)) return;
+  d[tab] = value;
+  save();
+}
+
+// When a bot's memory last changed (its newest memory file's time, MEMORY.md aside): asked of its
+// folders at most every 30 s while its panel shows, one program call for all of them.
+const latest = new Map(); // id -> { at, files: Map(path -> ms), asked }
+/** The newest memory file's time for a bot, as last found (undefined: not yet). */
+export const latestOf = (id) => latest.get(id)?.at;
+/** Each memory file's time for a bot, as last found: Map(path with / -> ms), or undefined. */
+export const filesOf = (id) => latest.get(id)?.files;
+/** Looks again when due (or `now`); resolves to the time found. */
+export async function pollLatest(id, dirs, on, now = false) {
+  const l = latest.get(id);
+  if (!now && l && Date.now() - l.asked < 30000) return l.at;
+  latest.set(id, { at: l?.at, files: l?.files, asked: Date.now() });
+  const got = await fileTimes(dirs, on).catch(() => null);
+  if (!got) return l?.at;
+  let at = 0;
+  const files = new Map();
+  for (const d of dirs) for (const [n, ms] of got.get(d.replace(/\\/g, "/").toLowerCase()) ?? []) if (isMemory(n)) { files.set(`${d}/${n}`, ms); if (ms > at) at = ms; }
+  latest.set(id, { at, files, asked: Date.now() });
+  return at;
 }

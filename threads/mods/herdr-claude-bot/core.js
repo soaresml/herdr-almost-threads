@@ -164,7 +164,7 @@ workers: [sub-agent-name]
 waiting_for:
 ---
 ## Question
-Only while status is needs_you: the question, then options as "- " lines, best first.
+Only while status is needs_you: what the person has to decide.
 ## Result
 Needed for done: what changed and how you checked it.
 Status is working, needs_you, waiting (say what for), done or canceled. Change the file when its status changes, and each time one of its sub-agents finishes.
@@ -205,28 +205,59 @@ export function parseWork(text, file) {
     const s = new RegExp(`(?:^|\\n)## ${name}[ \\t]*\\n([\\s\\S]*?)(?=\\n## |$)`).exec(body);
     return (s?.[1] ?? "").trim();
   };
-  const q = section("Question").split("\n");
   return {
     file, id: head.id || base(file).replace(/\D.*$/, "") || "?", title: head.title,
     status: STATUSES.includes(head.status) ? head.status : "working",
     project: head.project ?? "", done_means: head.done_means ?? "", waiting_for: head.waiting_for ?? "",
     workers: (head.workers ?? "").replace(/^\[|\]$/g, "").split(",").map((w) => w.trim().replace(/^["']|["']$/g, "")).filter(Boolean),
-    question: q.filter((l) => !/^\s*[-*]\s/.test(l)).join("\n").trim(),
-    options: q.filter((l) => /^\s*[-*]\s/.test(l)).map((l) => l.replace(/^\s*[-*]\s+/, "").trim()).filter(Boolean).slice(0, 4),
+    question: section("Question"),
     result: section("Result"),
   };
 }
 
-/** What is really going on: the file's word checked against what runs.
- *  `live`: name or address -> status of running terminals; `botWorking`: the bot is in a turn. */
-export function stateOf(item, live, botWorking) {
-  const running = item.workers.map((w) => live.get(w)).filter(Boolean);
-  if (item.status === "done") return item.result ? "done" : "unchecked";
+/** Which item each sub-agent works for now: a bot hands one sub-agent the next piece of work in the
+ *  same project, so it is named in several items, and only the one changed last is its current one
+ *  (the bot writes there when it hands the work out). Same time: the higher number. Map(name -> file). */
+export function owners(items) {
+  const out = new Map(), best = new Map();
+  for (const i of items) {
+    const key = [i.at ?? 0, Number(i.id) || 0];
+    for (const w of i.workers) {
+      const b = best.get(w);
+      if (!b || key[0] > b[0] || (key[0] === b[0] && key[1] > b[1])) { best.set(w, key); out.set(w, i.file); }
+    }
+  }
+  return out;
+}
+
+/** What is really going on, what runs first and the file's word after it: a sub-agent of the item
+ *  that asks for an approval or works says more than a word the bot may not have changed yet.
+ *  `live`: name or address -> status of running terminals; `botWorking`: the bot is in a turn;
+ *  `mine(w)`: the item is sub-agent w's current one (owners). Canceled is the person's word and stays. */
+export function stateOf(item, live, botWorking, mine = () => true) {
   if (item.status === "canceled") return "canceled";
-  if (item.status === "needs_you" || running.includes("blocked") || running.includes("error")) return "needs_you";
+  const running = item.workers.filter(mine).map((w) => live.get(w)).filter(Boolean);
+  if (running.includes("blocked") || running.includes("error")) return "needs_you";
+  if (running.includes("working")) return "working";
+  if (item.status === "needs_you") return "needs_you";
+  if (item.status === "done") return item.result ? "done" : "unchecked";
   if (item.status === "waiting") return item.waiting_for ? "waiting" : "stalled";
-  if (running.includes("working") || botWorking) return "working";
-  return "stalled";
+  return botWorking ? "working" : "stalled";
+}
+
+/** The sub-agent of an item that waits for an approval (its current item), or null: then a
+ *  needs_you item waits for a decision. */
+export const approver = (item, live, mine = () => true) =>
+  item.workers.find((w) => mine(w) && (live.get(w) === "blocked" || live.get(w) === "error")) ?? null;
+
+/** What a bot asks the person to decide: its Question, else the last paragraph of its Result (where
+ *  a bot that skipped the Question says what it waits for), else "". */
+export function askText(item) {
+  if (item.question?.trim()) return item.question.trim();
+  const paras = (item.result ?? "").replace(/\r\n/g, "\n").trim().split(/\n\s*\n/);
+  const last = paras[paras.length - 1] ?? "";
+  // One paragraph of several lines (a log): its last line.
+  return (paras.length > 1 ? last : last.split("\n").filter((l) => l.trim()).pop() ?? "").trim();
 }
 const ORDER = { needs_you: 0, stalled: 1, unchecked: 2, working: 3, waiting: 4, done: 5, canceled: 6 };
 export const sortWork = (items) => [...items].sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.id) - Number(a.id));
@@ -333,37 +364,37 @@ export function b64(text) {
 const psQuote = (s) => `'${s.replace(/'/g, "''")}'`;
 const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
 /** The program call that reads a bots' folder on a machine in one go, each line kind after \x1e:
- *  "B\t<bot>" for each bot's folder, "W\t<bot>\t<file>" for each file in its work/, "T\t<name>" for
+ *  "B\t<bot>" for each bot's folder, "W\t<bot>\t<file>\t<ms>" for each file in its work/ (when it last changed), "T\t<name>" for
  *  each removed bot, and "C\t<bot>\t<file>" before the text of its bot.json, CLAUDE.md,
  *  .claude/open-work.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
 export function scanCall(root, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
     + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0}};`
     + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');`
-    + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
+    + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
     + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
   return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; cat "$3"; printf '\\n'; }; }; `
     + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; `
-    + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); printf '\\036W\\t%s\\t%s\\n' "$n" "$w"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
+    + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null); printf '\\036W\\t%s\\t%s\\t%s000\\n' "$n" "$w" "$m"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
     + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
 }
-/** What scanCall printed: { bots: Map(bot -> its work/ files), trash: [names], texts: Map("<bot>/<file>"
+/** What scanCall printed: { bots: Map(bot -> its work/ files), times: Map("<bot>/<file>" -> ms), trash: [names], texts: Map("<bot>/<file>"
  *  or "trash/<name>/bot.json" -> its text, lines joined by \n, without the newlines at its end) }. */
 export function parseScan(stdout) {
-  const bots = new Map(), trash = [], texts = new Map();
+  const bots = new Map(), trash = [], texts = new Map(), times = new Map();
   let cur = null;
   const end = () => { if (cur) texts.set(cur.key, cur.lines.join("\n").replace(/\n+$/, "")); cur = null; };
   for (const line of (stdout ?? "").split(/\r?\n/)) {
     if (!line.startsWith("\x1e")) { cur?.lines.push(line); continue; }
     end();
-    const [kind, a, b] = line.slice(1).split("\t");
+    const [kind, a, b, c] = line.slice(1).split("\t");
     if (kind === "B" && a) { if (!bots.has(a)) bots.set(a, []); }
-    else if (kind === "W" && a && b) { if (!bots.has(a)) bots.set(a, []); bots.get(a).push(b); }
+    else if (kind === "W" && a && b) { if (!bots.has(a)) bots.set(a, []); bots.get(a).push(b); if (/^\d+$/.test(c ?? "")) times.set(`${a}/${b}`, Number(c)); }
     else if (kind === "T" && a) trash.push(a);
     else if (kind === "C" && a && b) cur = { key: `${a}/${b}`, lines: [] };
   }
   end();
-  return { bots, trash, texts };
+  return { bots, times, trash, texts };
 }
 /** Two texts the same but for line ends and the newlines at their end (what parseScan keeps of a file). */
 export const sameText = (a, b) => a !== null && b !== null && (a ?? "").replace(/\r\n/g, "\n").replace(/\n+$/, "") === (b ?? "").replace(/\r\n/g, "\n").replace(/\n+$/, "");
@@ -405,4 +436,172 @@ export function parseList(stdout, n) {
     else if (line && cur >= 0 && cur < n) out[cur].push(line);
   }
   return out;
+}
+
+// ---- What a Result points to -------------------------------------------------------------------
+// A bot writes its Result as it likes; the panel finds in it what can be opened. Each kind is only a
+// candidate here: the mod makes it a link once it has seen the thing exists (bots.js `linksOf`).
+
+// Not part of a path or an address: white space, quotes, and the CJK and full-width punctuation
+// a sentence around it may use (、。「」（）：；！？…).
+const CJK_STOP = "\\s<>\"'`\\u3000-\\u303f\\uff01-\\uff0f\\uff1a-\\uff20\\uff3b-\\uff40\\uff5b-\\uff65";
+const STOP = `${CJK_STOP}|*?`; // a path has none of | * ?; an address may have ?
+const URL_RE = new RegExp(`https?://[^${CJK_STOP}]+`, "g");
+const ABS_RE = new RegExp(`(?<![\\p{L}\\p{N}_.~-])(?:[A-Za-z]:[\\\\/]|~[\\\\/]|(?<![\\p{L}\\p{N}_./\\\\:-])/(?=[\\p{L}\\p{N}._~-]))[^${STOP}]*`, "gu");
+const SEG = "[\\p{L}\\p{N}_.@+-]+";
+const REL_FILE_RE = new RegExp(`(?<![\\p{L}\\p{N}_./\\\\~:@+-])(?:\\.{1,2}[\\\\/])?(?:${SEG}[\\\\/])+[\\p{L}\\p{N}_@+-][\\p{L}\\p{N}_.@+-]*\\.[\\p{L}\\p{N}]{1,8}(?![\\p{L}\\p{N}_/\\\\])`, "gu");
+const REL_DIR_RE = new RegExp(`(?<![\\p{L}\\p{N}_./\\\\~:@+-])(?:\\.{1,2}[\\\\/])?(?:${SEG}[\\\\/]){2,}(?![\\p{L}\\p{N}_.@+-])`, "gu");
+const HASH_RE = /(?<![\p{L}\p{N}_#\/\\.-])[0-9a-f]{7,40}(?![\p{L}\p{N}_])/gu;
+const PR_RE = /\b(?:PR|pull request)\s?#(\d{1,6})(?!\d)/gi;
+
+/** Cuts what a sentence puts after a path or an address: . , ; : ! ? quotes, and a ) or ] with no
+ *  opening one inside. */
+function trimEnd(s) {
+  for (;;) {
+    const c = s[s.length - 1];
+    if (!c) return s;
+    if (".,;:!?'\"".includes(c)) { s = s.slice(0, -1); continue; }
+    if (c === ")" && (s.match(/\(/g) ?? []).length < (s.match(/\)/g) ?? []).length) { s = s.slice(0, -1); continue; }
+    if (c === "]" && (s.match(/\[/g) ?? []).length < (s.match(/\]/g) ?? []).length) { s = s.slice(0, -1); continue; }
+    return s;
+  }
+}
+
+/** What in a text may be opened: [{ kind: "url" | "path" | "hash" | "pr", start, end, text, value }]
+ *  in order, none overlapping. `value`: the address; the path with /; the hash; the PR's number. */
+export function linkCandidates(text) {
+  const t = text ?? "", found = [];
+  const add = (kind, re, rank, value = (s) => s) => {
+    for (const m of t.matchAll(re)) {
+      const s = kind === "url" || kind === "path" ? trimEnd(m[0]) : m[0];
+      if (s.length < (kind === "path" ? 3 : 1)) continue;
+      if (kind === "hash" && !(/\d/.test(s) && /[a-f]/.test(s))) continue;
+      found.push({ kind, start: m.index, end: m.index + s.length, text: s, value: value(s, m), rank });
+    }
+  };
+  const slash = (s) => s.replace(/\\/g, "/");
+  add("url", URL_RE, 0);
+  add("path", ABS_RE, 1, slash);
+  add("path", REL_FILE_RE, 2, slash);
+  add("path", REL_DIR_RE, 2, slash);
+  add("pr", PR_RE, 3, (_s, m) => Number(m[1]));
+  add("hash", HASH_RE, 4);
+  // Earliest first; at the same place the longer, then the surer kind. Overlaps go.
+  found.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start) || a.rank - b.rank);
+  const out = [];
+  for (const f of found) if (!out.length || f.start >= out[out.length - 1].end) out.push(f);
+  return out.map(({ rank, ...f }) => f);
+}
+
+/** Where a path may be: as written when absolute (~ is `home`), else under each of `bases` (the
+ *  bot's folder, the item's project). With /, without ./ and ../, and no / at its end. */
+export function pathPlaces(path, bases, home) {
+  const tidy = (p) => {
+    const parts = [];
+    for (const part of p.split("/")) { if (part === "..") parts.pop(); else if (part !== "." && part !== "") parts.push(part); }
+    return (p.startsWith("/") ? "/" : "") + parts.join("/");
+  };
+  const p = path.replace(/\\/g, "/");
+  if (/^[A-Za-z]:\//.test(p) || p.startsWith("/")) return [tidy(p)];
+  if (p.startsWith("~/")) return home ? [tidy(`${home}/${p.slice(2)}`)] : [];
+  return [...new Set(bases.filter(Boolean).map((b) => tidy(`${b.replace(/\\/g, "/")}/${p}`)))];
+}
+
+/** A text as HTML for TextView, each link's place an <a href="hcb:<n>"> (n: its index in `links`,
+ *  [{ start, end }] in order), the rest escaped, lines kept. */
+export function linkedHtml(text, links) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const lines = (s) => esc(s).replace(/\r?\n/g, "<br>");
+  let out = "", at = 0;
+  links.forEach((l, n) => { out += lines(text.slice(at, l.start)) + `<a href="hcb:${n}">${lines(text.slice(l.start, l.end))}</a>`; at = l.end; });
+  return out + lines(text.slice(at));
+}
+
+/** The program call that says, for a project folder on a machine, its origin's address ("R\t<url>")
+ *  and which of `hashes` are commits there that a remote branch has ("H\t<hash>"): only those have a
+ *  page to open. Prints nothing for a folder that isn't a git repository. */
+export function gitCall(project, hashes, windows) {
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$p=${psQuote(native(project, true))};$u=git -C $p remote get-url origin 2>$null;if($LASTEXITCODE -eq 0 -and $u){"R\`t$u"};`
+    + `foreach($h in @(${hashes.map(psQuote).join(",")})){git -C $p cat-file -e "$h^{commit}" 2>$null;if($LASTEXITCODE -eq 0){$r=git -C $p for-each-ref --count=1 --contains $h --format=x refs/remotes 2>$null;if($r){"H\`t$h"}}};exit 0`]];
+  return ["sh", ["-c", `p="$1"; shift; u=$(git -C "$p" remote get-url origin 2>/dev/null) && [ -n "$u" ] && printf 'R\\t%s\\n' "$u"; `
+    + `for h in "$@"; do git -C "$p" cat-file -e "$h^{commit}" 2>/dev/null && [ -n "$(git -C "$p" for-each-ref --count=1 --contains "$h" --format=x refs/remotes 2>/dev/null)" ] && printf 'H\\t%s\\n' "$h"; done; true`, "sh", project, ...hashes]];
+}
+/** What gitCall printed: { remote: url or null, hashes: Set }. */
+export function parseGit(stdout) {
+  let remote = null;
+  const hashes = new Set();
+  for (const line of (stdout ?? "").split(/\r?\n/)) {
+    if (line.startsWith("R\t")) remote = line.slice(2).trim() || null;
+    else if (line.startsWith("H\t")) hashes.add(line.slice(2).trim());
+  }
+  return { remote, hashes };
+}
+
+/** The web pages of a repository from its remote's address, when its host is one whose page
+ *  addresses are known (GitHub, GitLab): { commit(hash), pr(n) }, else null. */
+export function webOf(remote) {
+  const r = (remote ?? "").trim();
+  const m = /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|[^@/\s]+@)([^/:\s]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(r);
+  if (!m) return null;
+  const host = m[1].toLowerCase(), path = m[2].replace(/^\/+/, "");
+  if (!/^[^/\s]+\/[^\s]+$/.test(path)) return null;
+  const base = `https://${host}/${path}`;
+  if (host === "github.com") return { commit: (h) => `${base}/commit/${h}`, pr: (n) => `${base}/pull/${n}` };
+  if (host === "gitlab.com" || host.startsWith("gitlab.")) return { commit: (h) => `${base}/-/commit/${h}`, pr: (n) => `${base}/-/merge_requests/${n}` };
+  return null;
+}
+
+/** The program call that prints the end of a bot's newest conversation (Claude's .jsonl files in
+ *  `dir`, ~/.claude/projects/<its folder>). */
+export function typedCall(dir, windows) {
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$f=Get-ChildItem -LiteralPath ${psQuote(native(dir, true))} -Filter *.jsonl -File -EA 0|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 1;if($f){Get-Content -LiteralPath $f.FullName -Tail 300 -Encoding UTF8};exit 0`]];
+  return ["sh", ["-c", `f=$(ls -t "$1"/*.jsonl 2>/dev/null | head -n 1); [ -n "$f" ] && tail -n 300 "$f"; true`, "sh", dir]];
+}
+/** When the person last typed to the bot, in ms, from the end of its conversation (typedCall); 0
+ *  when not there. Not what reaches it otherwise: sub-agents' notes and other messages (<hc …>),
+ *  tool results, commands and what Claude adds itself all start with "<" or aren't typed text. */
+export function lastTyped(stdout) {
+  let at = 0;
+  for (const line of (stdout ?? "").split(/\r?\n/)) {
+    if (!line.includes('"user"')) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (e?.type !== "user" || e.isMeta || e.isSidechain || e.message?.role !== "user") continue;
+    const c = e.message.content;
+    const text = typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b?.type === "tool_result") ? c.filter((b) => b?.type === "text").map((b) => b.text).join("\n") : "";
+    const s = text.trim();
+    if (!s || s.startsWith("<") || s.startsWith("[Request interrupted")) continue;
+    const t = Date.parse(e.timestamp ?? "");
+    if (t > at) at = t;
+  }
+  return at;
+}
+
+// ---- Unread dots on the panel's Tasks and Memory --------------------------------------------
+/** What the Tasks tab shows that counts as news: each item's state, by file name (a changed Result alone isn't). */
+export const tasksSeen = (items) => Object.fromEntries(items.map((i) => [base(i.file), i.state]));
+/** Whether a tab has news since `seen` (undefined: never seen, so nothing is news). Tasks: an item
+ *  not seen before or in another state; Memory: a memory file newer than the newest seen. */
+export function unread(tab, seen, now) {
+  if (seen === undefined || seen === null || now === undefined || now === null) return false;
+  if (tab === "mem") return now > seen;
+  return Object.entries(now).some(([f, s]) => seen[f] !== s);
+}
+/** The rows of a tab that are news since `seen`, when the person comes to it: Tasks, the item files
+ *  new or in another state; Memory (`now`: Map(file -> ms)), the memory files changed after it. */
+export function newRows(tab, seen, now) {
+  if (seen === undefined || seen === null || !now) return [];
+  if (tab === "mem") return [...now].filter(([, at]) => at > seen).map(([f]) => f);
+  return Object.entries(now).filter(([f, s]) => seen[f] !== s).map(([f]) => f);
+}
+/** What changes when the panel goes from `prev` to `cur` ({ id, tab, seeing }: whether the person
+ *  can see that bot's tab now: the panel open on it and Herdr in front). `mark`: what counts as seen
+ *  (the tab seen now, whatever changed in it, and one just left, seen up to leaving); `enter`: the
+ *  tab come to (its rows that were news get their dots); `leave`: the rows' dots go. */
+export function seenNow(prev, cur) {
+  const same = prev?.seeing && cur?.seeing && prev.id === cur.id && prev.tab === cur.tab;
+  const mark = [];
+  if (cur?.seeing && cur.id) mark.push({ id: cur.id, tab: cur.tab });
+  if (prev?.seeing && prev.id && !same) mark.push({ id: prev.id, tab: prev.tab });
+  return { mark, enter: cur?.seeing && cur.id && !same ? { id: cur.id, tab: cur.tab } : null, leave: Boolean(prev?.seeing && !same) };
 }

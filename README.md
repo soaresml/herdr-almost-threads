@@ -99,8 +99,11 @@ and listed under [Releases](https://github.com/Hon-Lu/herdr-threads/releases).
 Bots for whatever layout you use: each one is a Claude Code that keeps running in its own folder.
 Tell it what you want; it hands the work to sub-agents in your projects, checks it, and remembers.
 
-- **Tasks.** What needs you comes first, with its answers as buttons. Then the work in progress:
-  click one to see its result and its sub-agents, and click a sub-agent to look at it. Work that
+- **Tasks.** What needs you comes first: a decision the bot waits for (answer it in the bot's
+  conversation; it greys out once you have) or a sub-agent waiting for your approval. Each task
+  follows what really runs and says when it last changed. Then the work in progress: click one to
+  see its result, where files, links, commits and PRs open, and its sub-agents. Tasks and Memory
+  get a dot when something changed that you haven't seen yet. Work that
   is stuck says why, with a button to ask the bot about it. Work finished over 30 days ago moves
   to the bot's `work/archive/`. The @
   on any task, sub-agent or memory puts it in the bot's input, to say what to do with it.
