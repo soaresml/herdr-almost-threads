@@ -71,6 +71,16 @@ export async function writeText(path, text, expected, on) {
   return null;
 }
 
+/** Writes a file there whole without reading it first: for one the mod alone writes, once the
+ *  caller knows it differs. */
+export async function writeOver(path, text, on) {
+  if (!on) return writeTextFile(path, text, await readText(path, null));
+  const w = await reach(on);
+  if (!w) throw new Error(`${on} can't be reached.`);
+  await api("file.write", { path: native(path, w.windows), data: b64(text), on });
+  return null;
+}
+
 /** Writes a file whole; false when it changed meanwhile. */
 export async function put(path, text, on) {
   const old = await readText(path, on);
@@ -85,12 +95,14 @@ export async function lists(dirs, on) {
   const w = await reach(on);
   if (!w) throw new Error(`${on} can't be reached.`);
   const r = await run(...listCall(dirs, w.windows), on, { timeout: 30000 });
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0] || `Couldn't list folders on ${on}.`);
   return parseList(r.stdout, dirs.length);
 }
 export const names = async (dir, on) => (await lists([dir], on).catch(() => [null]))[0] ?? [];
 export const exists = async (dir, on) => (await lists([dir], on).catch(() => [null]))[0] !== null;
 
-/** The bots' folder there (`root`): { bots: Map(bot -> the files in its work/), trash: [removed bots' folders] }.
+/** The bots' folder there (`root`): { bots: Map(bot -> the files in its work/), trash: [removed bots' folders] },
+ *  and on another machine `texts`, the files a read needs (core.js scanCall), from the same call.
  *  Throws when the machine can't be reached, so its bots stay as last read. */
 export async function scan(root, on) {
   if (!on) {

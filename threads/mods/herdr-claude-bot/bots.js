@@ -7,8 +7,8 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, keyOf, splitKey, machineOf, bareAddress, native } from "./core.js";
-import { machinesNow, where, reach, api, run as runOn, readText, writeText, put, lists, names, exists, scan } from "./place.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native } from "./core.js";
+import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
 export const SPACE = "herdr-claude-bots";
 /** The bots' folder on a machine (null: this computer); null while that machine's home is unknown. */
@@ -44,20 +44,26 @@ export const memDirOf = (id) => { const d = dirOf(id), h = homeOf(machineOfBot(i
 async function loadOn(on) {
   const w = await reach(on);
   if (!w) throw new Error(`${on} can't be reached.`);
+  // There, one program call brings every file this needs (found.texts); here, each is read.
   const rt = `${w.home}/.herdr-claude-bot`, found = await scan(rt, on), out = [];
   for (const folder of [...found.bots.keys()].sort()) {
     const dir = `${rt}/bots/${folder}`;
+    const text = (file) => (found.texts ? Promise.resolve(found.texts.get(`${folder}/${file}`) ?? null) : read(`${dir}/${file}`, on));
     let cfg = null;
-    try { cfg = JSON.parse((await read(`${dir}/bot.json`, on)) ?? "null"); } catch {}
+    try { cfg = JSON.parse((await text("bot.json")) ?? "null"); } catch {}
     if (!cfg?.name) continue;
     // Only work/'s own files: its folders (reports, archive/) hold no items.
     const files = found.bots.get(folder).filter((n) => n.endsWith(".md"));
-    const texts = await Promise.all(files.map((n) => read(`${dir}/work/${n}`, on)));
+    const texts = await Promise.all(files.map((n) => text(`work/${n}`)));
     const items = files.map((n, i) => parseWork(texts[i], `${dir}/work/${n}`)).filter(Boolean);
-    // What its next conversation is told (the SessionStart hook prints it).
-    if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) await put(`${dir}/.claude/open-work.txt`, openWorkText(items), on);
+    // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
+    if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
+      const want = openWorkText(items);
+      if (!found.texts) await put(`${dir}/.claude/open-work.txt`, want, on);
+      else if (!sameText(found.texts.get(`${folder}/.claude/open-work.txt`) ?? null, want)) await writeOver(`${dir}/.claude/open-work.txt`, want, on).catch(() => {});
+    }
     // Its memory is read only while the Memory tab shows it (memory.js).
-    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, memDir: memoryDir(w.home, dir), claude: await read(`${dir}/CLAUDE.md`, on) });
+    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, memDir: memoryDir(w.home, dir), claude: await text("CLAUDE.md") });
   }
   return { out, removed: found.trash.filter((n) => removedOf(n)).length };
 }
@@ -451,12 +457,15 @@ export async function removedList() {
   const out = [];
   for (const on of machinesNow()) {
     if (!(await reach(on))) continue;
-    const rt = root(on), gone = (await names(`${rt}/trash`, on)).map((name) => ({ name, r: removedOf(name) })).filter((x) => x.r);
+    // There: the removed bots and their bot.json in one call, then their memory folders in one more.
+    const rt = root(on), found = on ? await scan(rt, on).catch(() => null) : null;
+    if (on && !found) continue;
+    const gone = (found ? found.trash : await names(`${rt}/trash`, on)).map((name) => ({ name, r: removedOf(name) })).filter((x) => x.r);
     if (!gone.length) continue;
     const mems = await lists(gone.map((x) => memoryDir(homeOf(on), `${rt}/bots/${x.r.id}`)), on).catch(() => gone.map(() => null));
     for (const [i, { name, r }] of gone.entries()) {
       let cfg = null;
-      try { cfg = JSON.parse((await read(`${rt}/trash/${name}/bot.json`, on)) ?? "null"); } catch {}
+      try { cfg = JSON.parse((found ? found.texts.get(`trash/${name}/bot.json`) ?? null : await read(`${rt}/trash/${name}/bot.json`, on)) ?? "null"); } catch {}
       const memories = (mems[i] ?? []).filter((n) => n.endsWith(".md") && n !== "MEMORY.md").length;
       // `key`: what restore and purge take ("<machine>/<folder>" there).
       out.push({ key: keyOf(on, name), name, on, id: r.id, at: r.at, title: cfg?.name || r.id, look: lookOf(cfg ?? {}, r.id), memories });
@@ -481,8 +490,10 @@ export async function restore(key) {
   const { on, name } = splitKey(key), r = removedOf(name);
   if (!(await reach(on))) throw new Error(`${on} can't be reached.`);
   const rt = root(on);
-  if (!r || !(await exists(`${rt}/trash/${name}`, on))) throw new Error("It isn't among the removed bots any more.");
-  if (await exists(`${rt}/bots/${r.id}`, on)) throw new Error("A bot with the same folder is in the list already.");
+  // Both folders in one listing (one program call there).
+  const [gone, back] = r ? await lists([`${rt}/trash/${name}`, `${rt}/bots/${r.id}`], on) : [null, null];
+  if (!gone) throw new Error("It isn't among the removed bots any more.");
+  if (back) throw new Error("A bot with the same folder is in the list already.");
   await moveFolder(`${rt}/trash/${name}`, `${rt}/bots/${r.id}`, on);
   justRemoved.delete(keyOf(on, r.id));
   changed();
@@ -508,13 +519,15 @@ export async function purge(key) {
   const { on, name } = splitKey(key);
   if (!(await reach(on))) throw new Error(`${on} can't be reached.`);
   const h = homeOf(on), rt = root(on);
-  const kept = await names(`${rt}/bots`, on);
-  const others = (await names(`${rt}/trash`, on)).filter((n) => n !== name).map((n) => removedOf(n)?.id).filter(Boolean);
+  // A listing that fails throws: with no list of kept bots, a folder they share could look free.
+  const [bs, tr] = await lists([`${rt}/bots`, `${rt}/trash`], on);
+  const kept = bs ?? [], others = (tr ?? []).filter((n) => n !== name).map((n) => removedOf(n)?.id).filter(Boolean);
   const t = purgeTargets(h, rt, name, [...kept, ...others]);
   if (!t) throw new Error("That isn't a removed bot's folder.");
   const paths = [t.folder, t.claude].filter(Boolean);
   if (!paths.every((p) => deletable(p, h, rt))) throw new Error("Its paths didn't check out, so nothing was deleted.");
-  for (const p of paths) if (await exists(p, on)) await recycle(p, on);
+  const there = await lists(paths, on);
+  for (const [i, p] of paths.entries()) if (there[i]) await recycle(p, on);
   changed();
 }
 

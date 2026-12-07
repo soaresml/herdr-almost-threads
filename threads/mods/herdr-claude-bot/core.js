@@ -332,25 +332,41 @@ export function b64(text) {
 
 const psQuote = (s) => `'${s.replace(/'/g, "''")}'`;
 const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
-/** The program call that lists a bots' folder on a machine, in one go: "B\t<bot>" for each bot's
- *  folder, "W\t<bot>\t<file>" for each file in its work/, "T\t<name>" for each removed bot. */
+/** The program call that reads a bots' folder on a machine in one go, each line kind after \x1e:
+ *  "B\t<bot>" for each bot's folder, "W\t<bot>\t<file>" for each file in its work/, "T\t<name>" for
+ *  each removed bot, and "C\t<bot>\t<file>" before the text of its bot.json, CLAUDE.md,
+ *  .claude/open-work.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
 export function scanCall(root, windows) {
-  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$r=${psQuote(native(root, true))};`
-    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{"B\`t$($_.Name)";$b=$_.Name;Get-ChildItem -LiteralPath (Join-Path $_.FullName 'work') -File -Force -EA 0|%{"W\`t$b\`t$($_.Name)"}};`
-    + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"T\`t$($_.Name)"};exit 0`]];
-  return ["sh", ["-c", `r="$1"; for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf 'B\\t%s\\n' "$n"; for f in "$b"work/*; do [ -f "$f" ] && printf 'W\\t%s\\t%s\\n' "$n" "$(basename "$f")"; done; done; for t in "$r"/trash/*/; do [ -d "$t" ] && printf 'T\\t%s\\n' "$(basename "$t")"; done; true`, "sh", root]];
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
+    + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0}};`
+    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');`
+    + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
+    + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
+  return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; cat "$3"; printf '\\n'; }; }; `
+    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; `
+    + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); printf '\\036W\\t%s\\t%s\\n' "$n" "$w"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
+    + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
 }
-/** What scanCall printed: { bots: Map(bot -> its work/ files), trash: [names] }. */
+/** What scanCall printed: { bots: Map(bot -> its work/ files), trash: [names], texts: Map("<bot>/<file>"
+ *  or "trash/<name>/bot.json" -> its text, lines joined by \n, without the newlines at its end) }. */
 export function parseScan(stdout) {
-  const bots = new Map(), trash = [];
+  const bots = new Map(), trash = [], texts = new Map();
+  let cur = null;
+  const end = () => { if (cur) texts.set(cur.key, cur.lines.join("\n").replace(/\n+$/, "")); cur = null; };
   for (const line of (stdout ?? "").split(/\r?\n/)) {
-    const [kind, a, b] = line.split("\t");
+    if (!line.startsWith("\x1e")) { cur?.lines.push(line); continue; }
+    end();
+    const [kind, a, b] = line.slice(1).split("\t");
     if (kind === "B" && a) { if (!bots.has(a)) bots.set(a, []); }
     else if (kind === "W" && a && b) { if (!bots.has(a)) bots.set(a, []); bots.get(a).push(b); }
     else if (kind === "T" && a) trash.push(a);
+    else if (kind === "C" && a && b) cur = { key: `${a}/${b}`, lines: [] };
   }
-  return { bots, trash };
+  end();
+  return { bots, trash, texts };
 }
+/** Two texts the same but for line ends and the newlines at their end (what parseScan keeps of a file). */
+export const sameText = (a, b) => a !== null && b !== null && (a ?? "").replace(/\r\n/g, "\n").replace(/\n+$/, "") === (b ?? "").replace(/\r\n/g, "\n").replace(/\n+$/, "");
 
 /** The program call that lists folders on a machine: "D\t<i>" before the names in the i-th folder, nothing for one that isn't there. */
 export function listCall(dirs, windows) {

@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -245,11 +245,18 @@ ok("base64 of UTF-8 text, as file.write takes it", () => {
 });
 
 ok("the scan of a bots' folder, as printed", () => {
-  const r = parseScan("B\ta-bot\nW\ta-bot\t001-x.md\nW\ta-bot\tREADME.txt\r\nB\tempty\nT\told-1700000000000\n\njunk\n");
+  const r = parseScan("\x1eB\ta-bot\n\x1eC\ta-bot\tbot.json\n{\"name\": \"A\"}\n\n\x1eW\ta-bot\t001-x.md\n\x1eC\ta-bot\twork/001-x.md\n---\r\nB\tnot a mark\r\n\x1eW\ta-bot\tREADME.txt\r\n\x1eB\tempty\n\x1eT\told-1700000000000\n\x1eC\ttrash/old-1700000000000\tbot.json\n{}\n");
   assert.deepEqual([...r.bots.keys()], ["a-bot", "empty"]);
   assert.deepEqual(r.bots.get("a-bot"), ["001-x.md", "README.txt"]);
   assert.deepEqual(r.bots.get("empty"), []);
   assert.deepEqual(r.trash, ["old-1700000000000"]);
+  assert.equal(r.texts.get("a-bot/bot.json"), '{"name": "A"}');
+  assert.equal(r.texts.get("a-bot/work/001-x.md"), "---\nB\tnot a mark");
+  assert.equal(r.texts.get("trash/old-1700000000000/bot.json"), "{}");
+  assert.equal(r.texts.has("a-bot/CLAUDE.md"), false);
+  assert.ok(sameText("a\r\nb\r\n", "a\nb\n\n"));
+  assert.ok(!sameText(null, "x"));
+  assert.ok(!sameText("a\n", "b\n"));
   assert.deepEqual(parseList("D\t0\na.md\nb.md\nD\t2\n", 3), [["a.md", "b.md"], null, []]);
   const h = parseHeads("\x1eD\t1\n\x1eF\t1700000000000\ta.md\n---\nname: a\n---\n\x1eF\t5\tb.md\nD\t0\n\x1eD\t9\n\x1eF\t1\tx.md\n", 2);
   assert.equal(h[0], null);
@@ -266,16 +273,31 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
   try {
     mkdirSync(`${root}/bots/a-bot/work/archive`, { recursive: true });
     writeFileSync(`${root}/bots/a-bot/work/001-x.md`, "x");
-    writeFileSync(`${root}/bots/a-bot/bot.json`, "{}");
+    writeFileSync(`${root}/bots/a-bot/bot.json`, '{ "name": "專案 A" }\n');
+    writeFileSync(`${root}/bots/a-bot/CLAUDE.md`, "# A\r\n\r\n## Projects\r\n");
+    writeFileSync(`${root}/bots/a-bot/work/002-y.md`, "---\ntitle: Y\n---\n## Result\nno newline at the end");
+    writeFileSync(`${root}/bots/a-bot/work/notes.txt`, "not read");
+    mkdirSync(`${root}/bots/a-bot/.claude`, { recursive: true });
+    writeFileSync(`${root}/bots/a-bot/.claude/open-work.txt`, "No open work items in work/.\n");
     mkdirSync(`${root}/bots/new-bot`, { recursive: true });
     mkdirSync(`${root}/trash/gone-1700000000000`, { recursive: true });
+    writeFileSync(`${root}/trash/gone-1700000000000/bot.json`, '{"name":"Gone"}');
     const go = ([cmd, args]) => spawnSync(windows ? cmd : sh, args, { encoding: "utf8" });
     const r = parseScan(go(scanCall(root, windows)).stdout);
     assert.deepEqual([...r.bots.keys()].sort(), ["a-bot", "new-bot"]);
-    assert.deepEqual(r.bots.get("a-bot"), ["001-x.md"]);
+    assert.deepEqual(r.bots.get("a-bot").sort(), ["001-x.md", "002-y.md", "notes.txt"]);
     assert.deepEqual(r.trash, ["gone-1700000000000"]);
+    // Every file a read needs, from the same call; .md work files only.
+    assert.equal(JSON.parse(r.texts.get("a-bot/bot.json")).name, "專案 A");
+    assert.equal(r.texts.get("a-bot/CLAUDE.md"), "# A\n\n## Projects");
+    assert.equal(r.texts.get("a-bot/work/001-x.md"), "x");
+    assert.equal(r.texts.get("a-bot/work/002-y.md"), "---\ntitle: Y\n---\n## Result\nno newline at the end");
+    assert.equal(r.texts.has("a-bot/work/notes.txt"), false);
+    assert.ok(sameText(r.texts.get("a-bot/.claude/open-work.txt"), _owt([])));
+    assert.equal(r.texts.has("new-bot/bot.json"), false);
+    assert.equal(r.texts.get("trash/gone-1700000000000/bot.json"), '{"name":"Gone"}');
     const l = parseList(go(listCall([`${root}/bots/a-bot/work`, `${root}/nowhere`, `${root}/trash`], windows)).stdout, 3);
-    assert.deepEqual(l[0].sort(), ["001-x.md", "archive"]);
+    assert.deepEqual(l[0].sort(), ["001-x.md", "002-y.md", "archive", "notes.txt"]);
     assert.equal(l[1], null);
     assert.deepEqual(l[2], ["gone-1700000000000"]);
     // Memory folders in one call: each .md file's time and first 40 lines; nothing for a missing folder.

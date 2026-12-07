@@ -465,8 +465,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   mod runs where Herdr's window is, so another machine's bots are read, written and started
   through herdr-core (`readTextFile` and `exec` with `on`, `file.write`, `terminal.run` with `on`):
   its home and system are asked once (`cmd /c echo %USERPROFILE%`, else `$HOME`), one PowerShell
-  or sh call lists its `bots/`, `work/` and `trash/`, and it is read every 30 s (nothing there can
-  be watched). Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
+  or sh call lists its `bots/`, `work/` and `trash/` and brings every bot's `bot.json`, `CLAUDE.md`,
+  `.claude/open-work.txt` and `work/*.md` (and each removed one's `bot.json`), and it is read every
+  30 s (nothing there can be watched). Its `open-work.txt` is written only when it differs;
+  Recently removed, restoring and deleting there list what they need in one call each. Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
   machine's terminals count for it. A machine that can't be reached keeps its bots as last read.
   There, the Memory tab reads all the bot's memory folders in one program call (each file's name,
   time and first 40 lines) and again every 15 s. A folder not read yet shows "Reading…", one
