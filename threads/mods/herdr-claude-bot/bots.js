@@ -29,6 +29,7 @@ let loadedAt = 0, loadedSig = "", archivedAt = 0, readingSince = 0, reader = nul
 // Bots removed in the last minute (key -> when): a read that began before would write their
 // open-work.txt back, and a write there makes the folders it needs.
 const justRemoved = new Map();
+let lastRemovedBy = {};
 export const list = () => bots;
 export const get = (id) => bots.find((b) => b.id === id) ?? null;
 export const isStarting = (id) => starting.has(id);
@@ -73,16 +74,20 @@ async function load() {
   const got = await Promise.all(machinesNow().map((on) => loadOn(on).catch(() => null)));
   const out = [];
   let removed = 0;
+  const removedBy = {}; // machine ("" for this computer) -> how many removed bots it keeps
   machinesNow().forEach((on, i) => {
-    if (got[i]) { out.push(...got[i].out); removed += got[i].removed; }
-    else out.push(...bots.filter((b) => b.on === on));
+    if (got[i]) { out.push(...got[i].out); removed += got[i].removed; removedBy[on ?? ""] = got[i].removed; }
+    else { out.push(...bots.filter((b) => b.on === on)); removedBy[on ?? ""] = lastRemovedBy[on ?? ""] ?? 0; }
   });
+  lastRemovedBy = removedBy;
   bots = out; everRead = true;
   // The other copies redraw when this changes, so only when what was read did.
   const sig = JSON.stringify(out);
   if (sig !== loadedSig) { loadedSig = sig; setShared("herdr-claude-bot.rev", Date.now()); }
   // How many removed bots there are, for the lists' "Recently removed" (shown while there are any).
+  // "removed": all machines' (a list of every machine's bots); "removedBy": each machine's, for a list of one machine's.
   if ((shared("herdr-claude-bot.removed") ?? 0) !== removed) setShared("herdr-claude-bot.removed", removed);
+  if (JSON.stringify(shared("herdr-claude-bot.removedBy") ?? null) !== JSON.stringify(removedBy)) setShared("herdr-claude-bot.removedBy", removedBy);
 }
 
 /** Reads now, for this copy alone. */
@@ -453,9 +458,10 @@ export function stoppingWith(id) {
 // ---- Removed bots ------------------------------------------------------------------------------
 
 /** Removed bots, newest first: [{ name (its folder in trash/), id, at, title, look, memories }]. */
-export async function removedList() {
+export async function removedList(machine) {
   const out = [];
-  for (const on of machinesNow()) {
+  // `machine`: only that one's (null: this computer's); left out: every machine's.
+  for (const on of machine === undefined ? machinesNow() : [machine]) {
     if (!(await reach(on))) continue;
     // There: the removed bots and their bot.json in one call, then their memory folders in one more.
     const rt = root(on), found = on ? await scan(rt, on).catch(() => null) : null;

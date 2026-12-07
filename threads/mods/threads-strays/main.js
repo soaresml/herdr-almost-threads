@@ -12,7 +12,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay, hc, notify } from "herdr";
 import { strays, icon, programIcon, folderLabel, ago, unwatch, ICON } from "./model.js";
 import { jumpTo } from "./actions.js";
-import { STRAYS, strayReason, commandLine, listRows } from "./strays.js";
+import { STRAYS, strayReason, commandLine, listRows, machineOfAddress } from "./strays.js";
 
 const ROW = 54, GAP = 2;
 const FOLD = { duration: 180, easing: "ease-out" };
@@ -71,7 +71,11 @@ export default class Strays extends View {
   }
 
   /** What to list now (strays.js's list; one being ended stays in its place until it has folded). */
-  rows() { return listRows(strays(), { held: this.held, done: this.done, order: this.order }); }
+  /** props.machine: only that machine's ("" for this computer), as the sidebar counts them; left out: every machine's. */
+  rows() {
+    const m = props()?.machine, mine = m === undefined || m === null ? strays() : strays().filter((s) => machineOfAddress(s.address) === (m || null));
+    return listRows(mine, { held: this.held, done: this.done, order: this.order });
+  }
 
   row(t, s) {
     const k = s.k;

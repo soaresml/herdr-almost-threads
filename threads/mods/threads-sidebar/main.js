@@ -219,6 +219,11 @@ export default class Sidebar extends View {
    *  the machine in view (an older engine says no machine: this computer's), and not among search
    *  results; its + makes one there. */
   botsHere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) === (this.view ?? null)); }
+  /** How many removed bots the machine in view keeps (an older engine counts only this computer's). */
+  removedHere() {
+    const by = shared("herdr-claude-bot.removedBy");
+    return by ? by[this.view ?? ""] ?? 0 : this.view ? 0 : shared("herdr-claude-bot.removed") ?? 0;
+  }
   bots(t) {
     const list = this.botsHere();
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
@@ -237,11 +242,11 @@ export default class Sidebar extends View {
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
             .child(div().truncate().text_size(12).text_color(color).child(b.note)));
       }))
-      // Removed bots (herdr-claude-bot keeps the count): its Recently removed dialog.
-      .when((shared("herdr-claude-bot.removed") ?? 0) > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+      // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
+      .when(this.removedHere() > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
         .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } }))
-        .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(shared("herdr-claude-bot.removed"))))));
+        .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed", machine: this.view ?? "" } }))
+        .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere())))));
   }
 
   rows(t, all) {
@@ -552,7 +557,7 @@ export default class Sidebar extends View {
     return h_flex().flex_none().px(8).pb(4).child(h_flex().id("strays").flex_1().h(30).px(8).gap(8).items_center().rounded(7).cursor_pointer()
       .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Agents and terminals whose parent ended and whose tab is gone: look at them, or end them")
-      .on_click(() => openOverlay({ mod: STRAYS.mod, kind: "dialog", frame: "none", width: 520 }))
+      .on_click(() => openOverlay({ mod: STRAYS.mod, kind: "dialog", frame: "none", width: 520, props: { machine: this.view ?? "" } }))
       .child(icon("terminal", 13)).child(div().flex_1().child(STRAYS.line(n))));
   }
 
@@ -608,7 +613,8 @@ export default class Sidebar extends View {
     const body = names.length && !all.length && !this.query.trim() ? [this.emptyMachine(t)] : this.rows(t, all);
     // agent.next / agent.prev walk the threads as listed.
     setAgentOrder(this.visible.flatMap((th) => th.agents.map((a) => a.address)));
-    const lost = strays().length;
+    // Only the machine in view's, as its list (threads-strays, props.machine) shows them.
+    const lost = strays().filter((s) => machineOfAddress(s.address) === (this.view ?? null)).length;
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(h_flex().flex_none().px(10).pb(6).gap(2).items_center()
         .child(h_flex().id("search").flex_1().min_w(0).h(32).px(8).gap(8).items_center().rounded(6)

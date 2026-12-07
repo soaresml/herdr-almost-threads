@@ -49,6 +49,8 @@ const removedRow = (t, id) => h_flex().id(id).flex_none().h(30).mt(4).px(8).gap(
 /** A bot's face: its picture on a tile of its colour. */
 const face = (look, size) => div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg(look.color + "33").flex().items_center().justify_center()
   .child(image(`mods/herdr-claude-bot/avatars/${look.avatar}.png`).size(Math.round(size * 0.9)));
+/** Which machine's removed bots the dialog lists: props.machine ("" for this computer), else every machine's. */
+const removedOn = () => { const m = props()?.machine; return m === undefined || m === null ? undefined : m || null; };
 /** Recently removed: bring a removed bot back, or delete it for good. */
 const removedDialog = () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed" } });
 /** The New bot dialog: on this computer, or on `machine`. */
@@ -212,7 +214,7 @@ export default class Bots extends View {
     }
     if (["menu", "remove", "edit", "more", "clear", "removed"].includes(this.part)) {
       this.handle = cx.focus_handle();
-      if (this.part === "removed") { this.gone = null; this.armed = null; this.busy = null; cx.spawn(async (cx) => { this.gone = await B.removedList(); cx.notify(); }); }
+      if (this.part === "removed") { this.gone = null; this.armed = null; this.busy = null; cx.spawn(async (cx) => { this.gone = await B.removedList(removedOn()); cx.notify(); }); }
       if (this.part === "edit") {
         this.newName = InputState.new({ placeholder: "Name" });
         this.newName.on("submit", (_e, cx) => this.save(cx));
@@ -908,7 +910,7 @@ export default class Bots extends View {
       if (this.busy) return;
       this.busy = name; this.error = null; this.armed = null; cx.notify();
       cx.spawn(async (cx) => {
-        try { await work(); this.gone = await B.removedList(); if (!this.gone.length) { close(); return; } }
+        try { await work(); this.gone = await B.removedList(removedOn()); if (!this.gone.length) { close(); return; } }
         catch (e) { this.error = String(e?.message ?? e); }
         this.busy = null; cx.notify();
       });

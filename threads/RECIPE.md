@@ -54,8 +54,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
   listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents that
   stop with it; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results.
-  While any are removed, a last 30 px row in `dim` (trash icon, "Recently removed", the count) opens
-  the Recently removed dialog (520 px, a 48 px title bar): each removed bot with its face, when, and
+  While the listed machine keeps any removed bots (`herdr-claude-bot.removedBy`, per machine), a last
+  30 px row in `dim` (trash icon, "Recently removed", that machine's count) opens the Recently
+  removed dialog for that machine only (520 px, a 48 px title bar): each removed bot with its face, when, and
   how many memories it has; Restore (refused when a bot with its handle is in the list); a red trash
   icon that turns into "Delete forever?" for 4 s, and deletes on a second click. Deleting sends its
   folder, and Claude's folder for it (memory and conversations) unless another bot kept or removed
@@ -108,7 +109,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   partial).
 - **N without a tab** (`threads-strays`), only while there are any: over the footer, 8 px in, a
   30 px row like Recently removed (7 px corners, 12.5 px `dim`, `terminal` 13 px, "2 without a
-  tab"); a click opens the Strays list (see "Strays"). With none, the sidebar is as before.
+  tab"); a click opens the Strays list (see "Strays"). Both count and list only the listed
+  machine's. With none, the sidebar is as before.
 - **Footer**, 44 px: Settings and Add machine, and at its right end the version button.
   - **Version button**, 26 px, 8 px in, 7 px corners, 12 px medium `dim`: "Threads 0.1.0";
     a 12 px `chevron-up` after it, always (at 70 % at rest: it reads as a menu, not a label);
