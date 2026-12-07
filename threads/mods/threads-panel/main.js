@@ -110,8 +110,10 @@ export default class PanelTabs extends View {
     const watching = shared("threads.watching");
     const subs = th?.subs.filter((k) => k.agent) ?? [];
     const bot = botShown();
-    // The bot's tab went away (another tab is in view): its panel goes with it.
-    if (active === "bot-work" && !bot) { if (!this.leftBot) { this.leftBot = true; run("layout.select", { stack: "panel-body", child: "agents" }); } }
+    // The bot's tab went away (another tab is in view): its panel goes with it. Not while a bot was
+    // just asked for (a click on it): its tab is on the way, a started one's a moment later.
+    const asked = shared("herdr-claude-bot.open"), coming = asked && Date.now() - asked.at < 15000;
+    if (active === "bot-work" && !bot && !coming) { if (!this.leftBot) { this.leftBot = true; run("layout.select", { stack: "panel-body", child: "agents" }); } }
     else this.leftBot = false;
     return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
       .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()

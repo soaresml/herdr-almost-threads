@@ -22,6 +22,17 @@ const STATE = {
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
 /** Whether the layout shows this mod's work part: no hidden node above it, and each stack above it
  *  on its branch. Not in the layout (a dialog, a window): shown while open. */
+/** Whether the layout has this mod's engine part where it is drawn (no hidden node above it): then
+ *  it alone takes a request to show a bot, as the other copies come and go (the panel's Bots tab is
+ *  put away while the bot's tab isn't shown, and a copy put away drops what it was waiting for). */
+function engineShown() {
+  const walk = (node) => {
+    if (node?.content?.mod === "herdr-claude-bot" && node.content.props?.part === "engine") return !node.hidden;
+    for (const c of node?.children ?? []) { const r = walk(c); if (r !== undefined) return r && !node.hidden; }
+    return undefined;
+  };
+  return walk(layout()) === true;
+}
 function workShown() {
   if (window()?.visible === false) return false;
   const walk = (node) => {
@@ -238,7 +249,7 @@ export default class Bots extends View {
     this.reply.on("submit", (_e, cx) => { const i = this.replyTo, text = this.reply.value().trim(); if (i && text) this.answer(i, text, cx); });
     if (checking()) return;
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
-    cx.timer.every(2000, (cx) => { this.serve(cx); this.hideMemory(); });
+    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); });
     this.serve(cx);
   }
 
@@ -255,6 +266,14 @@ export default class Bots extends View {
   }
 
   serve(cx) { cx.spawn(async (cx) => { await B.tick(this, cx); }); }
+  /** A bot another mod asked for (a click on it): a running one's tab is shown at once; one that isn't
+   *  running is read and started. Asked as this draws, and every 2 s (nothing may draw meanwhile).
+   *  The engine part takes it when the layout shows one: the others come and go. */
+  takeOpen(cx) {
+    if (this.part !== "engine" && engineShown()) return;
+    const want = B.takeOpen();
+    if (want && !B.revealNow(want, cx)) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
+  }
   /** The machine of the bot shown (null: this computer). */
   get on() { return B.machineOfBot(this.id ?? props()?.id ?? ""); }
   async close() { B.release(this); for (const w of this.watches?.values() ?? []) w.cancel(); }
@@ -979,9 +998,7 @@ export default class Bots extends View {
     if (this.part === "more") return this.moreMenu(t);
     if (this.part === "clear") return this.clearDialog(t);
     if (this.part === "removed") return this.removedDialog(t);
-    // A bot another mod asked for: handled after this frame.
-    const want = checking() ? null : B.takeOpen();
-    if (want) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
+    if (!checking()) this.takeOpen(cx);
     // Each change of what runs redraws this: the list other mods show follows it at once, not at the next tick.
     if (!checking()) cx.spawn(async () => B.publishNow());
     return this.part === "engine" ? div() : this.part === "list" ? this.listPart(t) : this.workPanel(t, cx);

@@ -244,6 +244,15 @@ export function takeOpen() {
   return want.id;
 }
 
+/** Shows a running bot's tab now, with no read first; false when it isn't known or running here
+ *  (then `open` reads, and starts it). */
+export function revealNow(id, cx) {
+  const term = get(id) ? terminalOf(id) : null;
+  if (!term?.agentRuns || !panes().some((p) => p.terminal === term.address)) return false;
+  reveal(term.address, 10, cx);
+  return true;
+}
+
 /** Which bot the shown tab is, null when it is none. */
 export function shownBot() {
   const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id;
@@ -360,6 +369,8 @@ function reveal(address, tries, cx) {
   const b = bots.find((x) => terminalOf(x.id)?.address === address);
   if (s && s.name !== "Bots") run("space.rename", { id: s.id, name: "Bots" });
   if (b && s?.tabs.find((t) => t.id === p.tab)?.name !== b.name) run("tab.rename", { id: p.tab, name: b.name });
+  // Its tab in the list other mods read now, not at the next tick (a panel shows its Bots tab by it).
+  if (loadedAt) publish();
 }
 
 /** Its rules and Claude settings, rewritten at each start and clear. */

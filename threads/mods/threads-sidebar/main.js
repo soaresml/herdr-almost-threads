@@ -219,6 +219,16 @@ export default class Sidebar extends View {
    *  the machine in view (an older engine says no machine: this computer's), and not among search
    *  results; its + makes one there. */
   botsHere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) === (this.view ?? null)); }
+  /** A click on a bot: its tab right away when it has one (as a tab's click), on whichever machine,
+   *  then herdr-claude-bot shows it there (or starts it: no tab yet) and the panel's Bots tab. Not
+   *  left to herdr-claude-bot alone: its reply can come late, and the panel puts its Bots tab away
+   *  while another tab is shown. */
+  showBot(b) {
+    const sp = b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
+    if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: b.tab }); }
+    setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() });
+    showPanel("bot-work");
+  }
   /** How many removed bots the machine in view keeps (an older engine counts only this computer's). */
   removedHere() {
     const by = shared("herdr-claude-bot.removedBy");
@@ -235,7 +245,7 @@ export default class Sidebar extends View {
         const color = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : t.dim;
         return h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
           .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
-          .on_click(() => { setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() }); showPanel("bot-work"); })
+          .on_click(() => this.showBot(b))
           .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id: b.id } }))
           .child(botFace(b, 28, t))
           .child(v_flex().flex_1().min_w(0)
@@ -506,7 +516,7 @@ export default class Sidebar extends View {
       const dot = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : null;
       return div().id(`rail-bot-${b.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
         .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
-        .on_click(() => { setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() }); showPanel("bot-work"); })
+        .on_click(() => this.showBot(b))
         .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 106, props: { part: "menu", id: b.id } }))
         .child(botFace(b, 22, t))
         .when(Boolean(dot), (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(dot)));

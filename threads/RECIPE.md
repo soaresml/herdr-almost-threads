@@ -51,7 +51,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   14 px under the bots a 28 px "Tabs" (or "Spaces", grouped) line in the same `dim` 12 px names the list,
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
-  it isn't running, and the panel's Bot tab. Its tab is in a space of its own, "Bots", which isn't
+  it isn't running, and the panel's Bot tab: a running bot's tab is selected by the click itself
+  (`space.select`, `tab.select`, on whichever machine), then herdr-claude-bot focuses it (or starts
+  it). Its tab is in a space of its own, "Bots", which isn't
   listed among the spaces. Right-click: Show, Edit…, Remove… (a dialog names the sub-agents that
   stop with it; the bot ends and its folder moves to `~/.herdr-claude-bot/trash`). Not among search results.
   While the listed machine keeps any removed bots (`herdr-claude-bot.removedBy`, per machine), a last
@@ -183,7 +185,7 @@ Right of that:
   says whose). Needing you first, then working; up to 5, then "n more in the Agents tab". A click
   peeks at it over the tab (`terminal.peek`), so a glance needs no side panel.
 - **Side panel**, 420 px (300–960), hidden until opened: a 44 px tab strip (Bot, only while a bot's
-  tab is shown: first, `bot-message-square` in `accent` and, while shown, "Bots"; then a divider; Agents n, Mentions,
+  tab is shown, or for 15 s after a click on a bot while its tab is on the way: first, `bot-message-square` in `accent` and, while shown, "Bots"; then a divider; Agents n, Mentions,
   Files, Changes: only the shown one keeps its label, the rest are icons; then one tab
   per watched sub-agent with its status dot and ×), New sub-agent and Close on the right. Under it:
   - **Agents**: the tab's agents as a tree (sub-agents can start their own, so it may run
@@ -506,6 +508,11 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   own `.md` files are work items. Every 6 hours, a done or canceled item nobody changed for 30
   days moves to `work/archive/` (never read, never deleted), so Finished holds the recent ones;
   the item with the highest number stays, so the bot's numbering goes on from it.
+- A request to show a bot (`herdr-claude-bot.open`, `{ id, at }`, good for 5 s) is taken by the
+  engine part when the layout shows one (the panel's copy is put away while the bot's tab isn't
+  shown, and a copy put away drops its pending work), else by any copy; asked as a copy draws and
+  every 2 s. A running bot's tab is shown at once, with no read first; one that isn't running is
+  read and started. Showing a bot writes the list other mods read at once, so a panel finds its tab.
 - The bot writes work items; the mod only reads them and checks them against what runs: Needs you,
   Stalled (nothing runs), No result (done without one), Working, Waiting, Done; a sub-agent no item
   names is Untracked. An answer is typed into the bot with `hc send`.
