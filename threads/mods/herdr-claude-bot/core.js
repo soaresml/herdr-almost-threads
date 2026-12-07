@@ -298,15 +298,20 @@ export function archivable(items, times, now) {
 }
 
 /** What a bot is told when a conversation starts, is cleared or compacted (its SessionStart hook
- *  prints this): its open work items, by file. `ownerOf(item)`: the conversation an item's
- *  sub-agents were started from, { term, session } (null: not known, everyone's); its line then
- *  ends "\t<term>\t<session>", and the hook (`openWorkHook`) marks it as another chat's in any other. */
-export function openWorkText(items, ownerOf = () => null) {
-  const open = items.filter((i) => i.status === "working" || i.status === "needs_you" || i.status === "waiting")
-    .sort((a, b) => base(a.file).localeCompare(base(b.file)));
+ *  prints this, .claude/open-work.txt): its open work items, by file. Only text for people: a hook
+ *  from before chats prints it as it is. */
+const openOf = (items) => items.filter((i) => i.status === "working" || i.status === "needs_you" || i.status === "waiting")
+  .sort((a, b) => base(a.file).localeCompare(base(b.file)));
+export function openWorkText(items) {
+  const open = openOf(items);
   if (!open.length) return "No open work items in work/.\n";
-  const owned = (i) => { const o = ownerOf(i); return o ? `\t${o.term || "-"}\t${o.session || "-"}` : ""; };
-  return `Open work items in work/ (read an item's file before you go on with it):\n${open.map((i) => `- ${base(i.file)}: ${i.title} (${i.status})${owned(i)}`).join("\n")}\n`;
+  return `Open work items in work/ (read an item's file before you go on with it):\n${open.map((i) => `- ${base(i.file)}: ${i.title} (${i.status})`).join("\n")}\n`;
+}
+/** Whose each open item is, beside it (.claude/open-work-owners.txt): "<file>\t<term>\t<session>"
+ *  lines for those `ownerOf(item)` knows ({ term, session } of the conversation its sub-agents were
+ *  started from; null: everyone's). The hook (`openWorkHook`) marks the others' in each conversation. */
+export function openWorkOwners(items, ownerOf) {
+  return openOf(items).map((i) => [i, ownerOf(i)]).filter(([, o]) => o).map(([i, o]) => `${base(i.file)}\t${o.term || "-"}\t${o.session || "-"}\n`).join("");
 }
 
 // ---- Chats: more conversations in one bot's folder ---------------------------------------------
@@ -321,8 +326,9 @@ const SESSION_OF = `sed -n 's/.*"session_id" *: *"\\([^"]*\\)".*/\\1/p' | head -
  *  a SessionStart hook prints goes to Claude). sh: Claude Code runs hooks in Git Bash on Windows. */
 export const sessionHook = (dir) => `[ -n "$HC_TERMINAL_ID" ] && s=$(${SESSION_OF}) && [ -n "$s" ] && printf '%s\\t%s\\n' "$HC_TERMINAL_ID" "$s" >> "${dir}/.claude/sessions.txt"; true`;
 /** The hook that tells a conversation the open work (openWorkText): a line another conversation's
- *  sub-agents work on (its terminal and session aren't this one's) ends " — another chat's". */
-export const openWorkHook = (dir) => `s=$(${SESSION_OF}); awk -F '\\t' -v t="$HC_TERMINAL_ID" -v s="$s" '{ if (NF < 3 || $2 == t || $3 == s) print $1; else print $1 " — another chat\\047s" }' "${dir}/.claude/open-work.txt"`;
+ *  sub-agents work on (openWorkOwners: its terminal and session aren't this one's) ends
+ *  " — another chat's". Without the owners' file, the list as it is. */
+export const openWorkHook = (dir) => `s=$(${SESSION_OF}); o=$(tr '\\n' '|' 2>/dev/null < "${dir}/.claude/open-work-owners.txt"); awk -v t="$HC_TERMINAL_ID" -v s="$s" -v o="$o" 'BEGIN { n = split(o, l, "|"); for (i = 1; i <= n; i++) { split(l[i], p, "\\t"); if (p[1] != "" && p[2] != t && p[3] != s) theirs[p[1]] = 1 } } { f = $0; sub(/^- /, "", f); sub(/:.*/, "", f); if (f in theirs) print $0 " — another chat\\047s"; else print }' "${dir}/.claude/open-work.txt"`;
 
 /** What the session hook wrote: Map(terminal, as its machine writes it -> the session it holds now). */
 export function parseSessions(text) {
@@ -491,15 +497,15 @@ const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
 /** The program call that reads a bots' folder on a machine in one go, each line kind after \x1e:
  *  "B\t<bot>" for each bot's folder, "W\t<bot>\t<file>\t<ms>" for each file in its work/ (when it last changed), "T\t<name>" for
  *  each removed bot, and "C\t<bot>\t<file>" before the text of its bot.json, CLAUDE.md,
- *  .claude/open-work.txt, .claude/chats.json, .claude/sessions.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
+ *  .claude/open-work.txt, .claude/open-work-owners.txt, .claude/chats.json, .claude/sessions.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
 export function scanCall(root, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
     + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0}};`
-    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');`
+    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');`
     + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
     + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
   return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; cat "$3"; printf '\\n'; }; }; `
-    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; `
+    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; `
     + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null); printf '\\036W\\t%s\\t%s\\t%s000\\n' "$n" "$w" "$m"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
     + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
 }

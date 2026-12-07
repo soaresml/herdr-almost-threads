@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -286,6 +286,7 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     mkdirSync(`${root}/bots/a-bot/.claude`, { recursive: true });
     writeFileSync(`${root}/bots/a-bot/.claude/open-work.txt`, "No open work items in work/.\n");
     writeFileSync(`${root}/bots/a-bot/.claude/chats.json`, '{"chats":[]}\n');
+    writeFileSync(`${root}/bots/a-bot/.claude/open-work-owners.txt`, "001-x.md\tt1\t-\n");
     writeFileSync(`${root}/bots/a-bot/.claude/sessions.txt`, "t1\taaaaaaaa-1\n");
     mkdirSync(`${root}/bots/new-bot`, { recursive: true });
     mkdirSync(`${root}/trash/gone-1700000000000`, { recursive: true });
@@ -305,6 +306,7 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     assert.equal(r.texts.has("a-bot/work/notes.txt"), false);
     // Its chats and the sessions its terminals hold, there too.
     assert.equal(r.texts.get("a-bot/.claude/chats.json"), '{"chats":[]}');
+    assert.equal(r.texts.get("a-bot/.claude/open-work-owners.txt"), "001-x.md\tt1\t-");
     assert.equal(parseSessions(r.texts.get("a-bot/.claude/sessions.txt")).get("t1"), "aaaaaaaa-1");
     assert.ok(sameText(r.texts.get("a-bot/.claude/open-work.txt"), _owt([])));
     assert.equal(r.texts.has("new-bot/bot.json"), false);
@@ -681,10 +683,10 @@ ok("chats: what a conversation is told of the open work, another chat's marked",
   const w = (file, status, title) => ({ file: `C:/b/work/${file}`, status, title, workers: [] });
   const items = [w("044-a.md", "working", "Mine"), w("045-b.md", "working", "Theirs"), w("046-c.md", "waiting", "Nobody's"), w("047-d.md", "done", "Old")];
   const owner = (i) => ({ "044-a.md": { term: "t1", session: S1 }, "045-b.md": { term: "", session: S2 } })[base(i.file)] ?? null;
-  const text = openWorkText(items, owner);
-  assert.equal(text, `Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine (working)\tt1\t${S1}\n- 045-b.md: Theirs (working)\t-\t${S2}\n- 046-c.md: Nobody's (waiting)\n`);
-  // Without owners, as before.
-  assert.doesNotMatch(openWorkText(items), /\t/);
+  // The list stays text for people (a hook from before chats prints it as it is); whose each is goes beside it.
+  assert.equal(openWorkText(items), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine (working)\n- 045-b.md: Theirs (working)\n- 046-c.md: Nobody's (waiting)\n");
+  assert.equal(openWorkOwners(items, owner), `044-a.md\tt1\t${S1}\n045-b.md\t-\t${S2}\n`);
+  assert.equal(openWorkOwners(items, () => null), "");
 });
 if (sh) ok("chats: the session hooks, run (sh)", () => {
   const dir = mkdtempSync(`${tmpdir()}/hcb-hook-`).replace(/\\/g, "/");
@@ -692,7 +694,13 @@ if (sh) ok("chats: the session hooks, run (sh)", () => {
     mkdirSync(`${dir}/.claude`, { recursive: true });
     const w = (file, status, title) => ({ file: `C:/b/work/${file}`, status, title, workers: [] });
     const owner = (i) => ({ "044-a.md": { term: "t1", session: S1 }, "045-b.md": { term: "t7", session: S2 } })[base(i.file)] ?? null;
-    writeFileSync(`${dir}/.claude/open-work.txt`, openWorkText([w("044-a.md", "working", "Mine"), w("045-b.md", "needs_you", "Theirs"), w("046-c.md", "waiting", "Nobody's")], owner));
+    const items = [w("044-a.md", "working", "Mine: a title with a colon"), w("045-b.md", "needs_you", "Theirs"), w("046-c.md", "waiting", "Nobody's")];
+    const list = openWorkText(items);
+    writeFileSync(`${dir}/.claude/open-work.txt`, list);
+    // A hook from before chats (cat), before the owners' file is there too: the list for people, as it is.
+    assert.equal(spawnSync(sh, ["-c", `cat "${dir}/.claude/open-work.txt"`], { encoding: "utf8" }).stdout, list);
+    assert.equal(spawnSync(sh, ["-c", openWorkHook(dir)], { input: "{}", encoding: "utf8" }).stdout.replace(/\r/g, ""), list);
+    writeFileSync(`${dir}/.claude/open-work-owners.txt`, openWorkOwners(items, owner));
     const hook = (cmd, term, session) => spawnSync(sh, ["-c", cmd], { input: JSON.stringify({ session_id: session, hook_event_name: "SessionStart", source: "startup", cwd: dir }), encoding: "utf8", env: { ...process.env, HC_TERMINAL_ID: term } });
     // The session one: nothing printed, a line written; a /clear writes the new one after it.
     let r = hook(sessionHook(dir), "t1", S1);
@@ -704,10 +712,10 @@ if (sh) ok("chats: the session hooks, run (sh)", () => {
     assert.equal(parseSessions(lines.join("\n")).get("t1"), S3);
     // The open work: in the bot's own conversation (t1, after a /clear: another session) the other chat's is marked.
     r = hook(openWorkHook(dir), "t1", S3);
-    assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine (working)\n- 045-b.md: Theirs (needs_you) — another chat's\n- 046-c.md: Nobody's (waiting)\n");
+    assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine: a title with a colon (working)\n- 045-b.md: Theirs (needs_you) — another chat's\n- 046-c.md: Nobody's (waiting)\n");
     // In that chat, resumed in another terminal (the same session): the bot's own is marked.
     r = hook(openWorkHook(dir), "t9", S2);
-    assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine (working) — another chat's\n- 045-b.md: Theirs (needs_you)\n- 046-c.md: Nobody's (waiting)\n");
+    assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine: a title with a colon (working) — another chat's\n- 045-b.md: Theirs (needs_you)\n- 046-c.md: Nobody's (waiting)\n");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 console.log(`\n${n} passed`);

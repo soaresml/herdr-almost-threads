@@ -492,7 +492,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   through herdr-core (`readTextFile` and `exec` with `on`, `file.write`, `terminal.run` with `on`):
   its home and system are asked once (`cmd /c echo %USERPROFILE%`, else `$HOME`), one PowerShell
   or sh call lists its `bots/`, `work/` and `trash/` and brings every bot's `bot.json`, `CLAUDE.md`,
-  `.claude/open-work.txt`, `.claude/chats.json`, `.claude/sessions.txt` and `work/*.md` (and each removed one's `bot.json`), and it is read every
+  `.claude/open-work.txt`, `.claude/open-work-owners.txt`, `.claude/chats.json`, `.claude/sessions.txt` and `work/*.md` (and each removed one's `bot.json`), and it is read every
   30 s (nothing there can be watched). Its `open-work.txt` is written only when it differs;
   Recently removed, restoring and deleting there list what they need in one call each. Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
   machine's terminals count for it. A machine that can't be reached keeps its bots as last read.
@@ -518,8 +518,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   (startup, compact, clear; a resumed conversation has it already) prints its open
   work items (file, title, status; working, needs_you, waiting), which the mod keeps in
   `.claude/open-work.txt` whenever it reads `work/` (sh: Git Bash on Windows): a line whose item
-  another conversation's sub-agents work on (its terminal and session end the line in the file;
-  `awk` compares them) ends " — another chat's"; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
+  another conversation's sub-agents work on (`open-work-owners.txt` beside it holds each item's
+  terminal and session, which `awk` compares; the list itself stays text for people, so a hook from
+  before chats, which `cat`s it, prints it right) ends " — another chat's"; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The mod reads `bots/` again when its folder watch sees a change that matters there (not
   pictures, not a bot's `.claude/` but its `sessions.txt`, not what is in `work/`'s own folders), else every 5 minutes

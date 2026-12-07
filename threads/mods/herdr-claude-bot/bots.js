@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack } from "./core.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
 export const SPACE = "herdr-claude-bots";
@@ -65,9 +65,12 @@ async function loadOn(on) {
     const saved = parseChats(chatsText), sessions = parseSessions(sessionsText);
     // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
     if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
-      const want = openWorkText(items, ownerFrom({ id: keyOf(on, folder), on, cfg, saved }));
-      if (!found.texts) await put(`${dir}/.claude/open-work.txt`, want, on);
-      else if (!sameText(found.texts.get(`${folder}/.claude/open-work.txt`) ?? null, want)) await writeOver(`${dir}/.claude/open-work.txt`, want, on).catch(() => {});
+      // The list for people, and whose each item is beside it (the hook marks another chat's).
+      const files = [["open-work.txt", openWorkText(items)], ["open-work-owners.txt", openWorkOwners(items, ownerFrom({ id: keyOf(on, folder), on, cfg, saved }))]];
+      for (const [name, want] of files) {
+        if (!found.texts) await put(`${dir}/.claude/${name}`, want, on);
+        else if (!sameText(found.texts.get(`${folder}/.claude/${name}`) ?? null, want)) await writeOver(`${dir}/.claude/${name}`, want, on).catch(() => {});
+      }
     }
     // Its memory is read only while the Memory tab shows it (memory.js).
     out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, saved, sessions, memDir: memoryDir(w.home, dir), claude: await text("CLAUDE.md") });
@@ -126,7 +129,7 @@ export function chatsOf(b, term = terminalOf(b.id)) {
   });
   return { live, earlier: r.earlier.map((c) => ({ id: c.id, title: c.title || `${b.name} chat`, at: c.at, session: c.session })), saved: r.saved };
 }
-/** Whose an open item is, for its line in open-work.txt: the bot's own conversation's or a chat's, { term, session }. */
+/** Whose an open item is, for open-work-owners.txt: the bot's own conversation's or a chat's, { term, session }. */
 function ownerFrom(b) {
   const main = terminals().find((k) => k.state === "live" && machineOf(k.address) === b.on && k.name === termNameOf(splitKey(b.id).name, b.cfg));
   return (i) => {
