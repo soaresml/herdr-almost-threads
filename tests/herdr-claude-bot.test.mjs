@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, inFlight, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -260,6 +260,22 @@ ok("the folder watch moves to a copy that ticks when its own stops", () => {
   assert.equal(tickPlan({ ...read, watcher: now - WATCH_LOST - 1 }).watch, true);
   assert.equal(tickPlan({ ...read, bots: 0, watcher: null }).watch, false);
 });
+ok("state files cut short or edited by hand keep only what has the right kind", () => {
+  // memory.json: anything at all, the panel gets plain objects.
+  for (const j of [null, 5, "x", [], {}, { dirs: "x", dots: 3 }, { dirs: { a: "x", b: [] }, dots: { bot: "x", b2: [] } }]) assert.deepEqual(cleanCache(j), { dirs: {}, dots: {} });
+  assert.deepEqual(cleanCache({ dirs: { "C:/m": { "a.md": { title: "A", at: 5, mtime: 4, sig: "z" }, "b.md": { title: 7, at: "x" }, "c.md": "junk" } }, seen: 99,
+    dots: { bot: { tasks: { "001.md": "done", "002.md": 5 }, mem: 1700 }, b2: { tasks: "x", mem: { f: "s", g: null } } } }),
+    { dirs: { "C:/m": { "a.md": { title: "A", at: 5, mtime: 4, sig: "z" }, "b.md": { title: "", at: 0, mtime: 0 } } },
+      dots: { bot: { tasks: { "001.md": "done" }, mem: 1700 }, b2: { mem: { f: "s" } } } });
+  // chats.json: a chat without an id goes; what is drawn is text.
+  const c = parseChats('{"chats":[null,1,{"id":{}},{"id":"c1","title":5,"session":7,"term":["t"],"open":"yes","at":"z"},{"id":"c2","title":"T","session":"s2","term":"t3","open":true,"at":4}],"workers":{"w":"main","x":5,"y":null}}');
+  assert.deepEqual(c.chats, [{ id: "c1", title: "5", session: "7", term: "", open: false, at: 0 }, { id: "c2", title: "T", session: "s2", term: "t3", open: true, at: 4 }]);
+  assert.deepEqual(c.workers, { w: "main" });
+  for (const t of [null, "", "{", "[]", "42", '{"chats":"x","workers":[1]}']) assert.deepEqual(parseChats(t), { chats: [], workers: {} });
+  // sessions.txt and work-made.txt: lines that don't read are skipped.
+  assert.deepEqual([...parseSessions("t9\tnot-a-session\n\0\0\nt8\t0123456789abcdef\n")], [["t8", "0123456789abcdef"]]);
+  assert.deepEqual([...parseMade("\0\n001-a.md\n002-b.md\t-\t-\n003-c.md\tt4\t-\n")], [["003-c.md", { term: "t4", session: "" }]]);
+});
 ok("work under way holds the next off only until it ends or runs out of time (a copy that closed never ends it)", () => {
   const f = inFlight(1000);
   const m = f.begin("a", 100);
@@ -345,7 +361,9 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     writeFileSync(`${root}/bots/a-bot/.claude/chats.json`, '{"chats":[]}\n');
     writeFileSync(`${root}/bots/a-bot/.claude/open-work-owners.txt`, "001-x.md\tt1\t-\n");
     writeFileSync(`${root}/bots/a-bot/.claude/sessions.txt`, "t1\taaaaaaaa-1\n");
-    mkdirSync(`${root}/bots/new-bot`, { recursive: true });
+    mkdirSync(`${root}/bots/new-bot/.claude`, { recursive: true });
+    // A file cut short with NUL bytes, or a line that would read as one of the call's own: neither breaks the call or the others.
+    writeFileSync(`${root}/bots/new-bot/.claude/chats.json`, '\0\0{"chats":\n\x1eB\tforged\n');
     mkdirSync(`${root}/trash/gone-1700000000000`, { recursive: true });
     writeFileSync(`${root}/trash/gone-1700000000000/bot.json`, '{"name":"Gone"}');
     const go = ([cmd, args]) => spawnSync(windows ? cmd : sh, args, { encoding: "utf8" });
@@ -367,6 +385,8 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     assert.equal(parseSessions(r.texts.get("a-bot/.claude/sessions.txt")).get("t1"), "aaaaaaaa-1");
     assert.ok(sameText(r.texts.get("a-bot/.claude/open-work.txt"), _owt([])));
     assert.equal(r.texts.has("new-bot/bot.json"), false);
+    assert.equal(r.texts.get("new-bot/.claude/chats.json"), '{"chats":\nB\tforged');
+    assert.deepEqual(parseChats(r.texts.get("new-bot/.claude/chats.json")), { chats: [], workers: {} });
     assert.equal(r.texts.get("trash/gone-1700000000000/bot.json"), '{"name":"Gone"}');
     const l = parseList(go(listCall([`${root}/bots/a-bot/work`, `${root}/nowhere`, `${root}/trash`], windows)).stdout, 3);
     assert.deepEqual(l[0].sort(), ["001-x.md", "002-y.md", "archive", "notes.txt"]);
@@ -378,9 +398,11 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     writeFileSync(`${root}/mem/MEMORY.md`, "- [a](a.md)");
     writeFileSync(`${root}/mem/no-end.md`, Array.from({ length: 60 }, (_, i) => `line ${i}`).join("\n"));
     writeFileSync(`${root}/mem/skip.txt`, "x");
+    writeFileSync(`${root}/mem/bad.md`, "---\nname: b\0\0\n---\n\x1eD\t7\n");
     const h = parseHeads(go(headsCall([`${root}/nowhere`, `${root}/mem`], windows)).stdout, 2);
     assert.equal(h[0], null);
-    assert.deepEqual([...h[1].keys()].sort(), ["MEMORY.md", "a.md", "no-end.md"]);
+    assert.deepEqual([...h[1].keys()].sort(), ["MEMORY.md", "a.md", "bad.md", "no-end.md"]);
+    assert.equal(h[1].get("bad.md").text.trim(), "---\nname: b\n---\nD\t7");
     assert.match(h[1].get("a.md").text, /^---\nname: a\ndescription: 中文的記憶\n---\nbody/);
     assert.ok(h[1].get("a.md").at > 1_600_000_000_000);
     assert.equal(h[1].get("no-end.md").text.split("\n").filter(Boolean).length, 40);
@@ -799,6 +821,15 @@ if (sh) ok("chats: the session hooks, run (sh)", () => {
     // In that chat, resumed in another terminal (the same session): the bot's own is marked.
     r = hook(openWorkHook(dir), "t9", S2);
     assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine: a title with a colon (working) — another chat's\n- 045-b.md: Theirs (needs_you)\n- 046-c.md: Nobody's (waiting)\n");
+    // The owners' file cut short, edited by hand or garbage: a line that doesn't read marks nothing.
+    const plain = list.replace(/\r/g, "");
+    for (const bad of ["046-c.md\n", "046-c.md\tt7\n", "\0\0\n\t\t\n", ""]) {
+      writeFileSync(`${dir}/.claude/open-work-owners.txt`, bad);
+      assert.equal(hook(openWorkHook(dir), "t1", S3).stdout.replace(/\r/g, ""), plain);
+    }
+    // Both gone: nothing printed, nothing failed.
+    rmSync(`${dir}/.claude/open-work-owners.txt`); rmSync(`${dir}/.claude/open-work.txt`);
+    assert.equal(hook(openWorkHook(dir), "t1", S3).stdout, "");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -10,7 +10,7 @@
 // neither is "no memories".
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
-import { memoryEntry, toRead, headsCall, parseHeads } from "./core.js";
+import { memoryEntry, toRead, headsCall, parseHeads, cleanCache } from "./core.js";
 import { fileTimes } from "./bots.js";
 import { reach, run } from "./place.js";
 
@@ -20,10 +20,11 @@ let cache = null, saved = null; // { dirs: { [dir]: { [name]: { title, at, mtime
 async function loadCache() {
   if (cache) return;
   saved = await readTextFile(FILE()).catch(() => null);
-  try { cache = JSON.parse(saved ?? "null"); } catch {}
-  if (!cache?.dirs) cache = { dirs: {}, dots: {} };
-  // TRANSITION(0.2): drops when the tab was last opened, kept before 0.1.5 (the dots say it now); 0.2 起移除
-  delete cache.seen;
+  let j = null;
+  try { j = JSON.parse(saved ?? "null"); } catch {}
+  // Only what has the right kind (core.js cleanCache); this also drops `seen`, when the tab was last
+  // opened, kept before 0.1.5 (the dots say it now).
+  cache = cleanCache(j);
 }
 async function save() {
   for (let tries = 0; tries < 3; tries++) {

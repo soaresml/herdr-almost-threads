@@ -88,6 +88,31 @@ export function memoryEntry(text, mtime, sig = memorySig(text)) {
 export const toRead = (known, names, times, again = new Set(), all = false) =>
   names.filter((n) => !(known[n]?.sig && !all && !again.has(n.toLowerCase()) && (times?.get(n) === undefined || known[n].mtime === times.get(n))));
 
+/** memory.json as read (any JSON, or null): { dirs: { [dir]: { [name]: { title, at, mtime, sig } } },
+ *  dots: { [botId]: { tasks: { file: state }, mem: { file: sum } | ms } } } with only what has the
+ *  right kind (a file cut short or edited by hand loses that part, never the panel). */
+export function cleanCache(j) {
+  const obj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  const strings = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === "string"));
+  const dirs = {}, dots = {};
+  for (const [dir, files] of Object.entries(obj(j?.dirs) ? j.dirs : {})) {
+    if (!obj(files)) continue;
+    const kept = {};
+    for (const [n, e] of Object.entries(files)) if (obj(e)) kept[n] = { title: typeof e.title === "string" ? e.title : "", at: num(e.at), mtime: num(e.mtime), ...(typeof e.sig === "string" ? { sig: e.sig } : {}) };
+    dirs[dir] = kept;
+  }
+  for (const [id, d] of Object.entries(obj(j?.dots) ? j.dots : {})) {
+    if (!obj(d)) continue;
+    const kept = {};
+    if (obj(d.tasks)) kept.tasks = strings(d.tasks);
+    // TRANSITION(0.2): mem as the newest time seen (0.1.4) stays readable (memNews); 0.2 起移除
+    if (obj(d.mem)) kept.mem = strings(d.mem); else if (Number.isFinite(d.mem)) kept.mem = d.mem;
+    dots[id] = kept;
+  }
+  return { dirs, dots };
+}
+
 /** Which memories are news since `seen` (what was last seen: file -> content sum; from before
  *  edits counted, the newest time seen; undefined: never seen, so nothing is news), of `now`
  *  (Map(file -> { sig, at })): Map(file -> "new" | "edited"). A file only written again or touched
@@ -417,7 +442,7 @@ export const sessionHook = (dir) => `[ -n "$HC_TERMINAL_ID" ] && s=$(${SESSION_O
 /** The hook that tells a conversation the open work (openWorkText): a line another conversation's
  *  sub-agents work on (openWorkOwners: its terminal and session aren't this one's) ends
  *  " — another chat's". Without the owners' file, the list as it is. */
-export const openWorkHook = (dir) => `s=$(${SESSION_OF}); o=$(tr '\\n' '|' 2>/dev/null < "${dir}/.claude/open-work-owners.txt"); awk -v t="$HC_TERMINAL_ID" -v s="$s" -v o="$o" 'BEGIN { n = split(o, l, "|"); for (i = 1; i <= n; i++) { split(l[i], p, "\\t"); if (p[1] != "" && p[2] != t && p[3] != s) theirs[p[1]] = 1 } } { f = $0; sub(/^- /, "", f); sub(/:.*/, "", f); if (f in theirs) print $0 " — another chat\\047s"; else print }' "${dir}/.claude/open-work.txt"`;
+export const openWorkHook = (dir) => `s=$(${SESSION_OF}); o=$(tr '\\n' '|' 2>/dev/null < "${dir}/.claude/open-work-owners.txt"); awk -v t="$HC_TERMINAL_ID" -v s="$s" -v o="$o" 'BEGIN { n = split(o, l, "|"); for (i = 1; i <= n; i++) { if (split(l[i], p, "\\t") >= 3 && p[1] != "" && p[2] != t && p[3] != s) theirs[p[1]] = 1 } } { f = $0; sub(/^- /, "", f); sub(/:.*/, "", f); if (f in theirs) print $0 " — another chat\\047s"; else print }' "${dir}/.claude/open-work.txt"`;
 
 /** What the session hook wrote: Map(terminal, as its machine writes it -> the session it holds now). */
 export function parseSessions(text) {
@@ -433,7 +458,14 @@ export function parseSessions(text) {
 export function parseChats(text) {
   let j = null;
   try { j = JSON.parse(text ?? "null"); } catch {}
-  return { chats: Array.isArray(j?.chats) ? j.chats.filter((c) => c?.id) : [], workers: j?.workers && typeof j.workers === "object" && !Array.isArray(j.workers) ? j.workers : {} };
+  // Written by the mod alone, but a file can be cut short or edited by hand: only what has the right
+  // kind is kept (a chat's name is drawn; a wrong kind there would break the panel).
+  const str = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  const chats = (Array.isArray(j?.chats) ? j.chats : []).filter((c) => c && typeof c === "object" && str(c.id))
+    .map((c) => ({ ...c, id: str(c.id), session: str(c.session) || null, term: str(c.term), title: str(c.title), open: c.open === true, at: Number.isFinite(c.at) ? c.at : 0 }));
+  const workers = {};
+  if (j?.workers && typeof j.workers === "object" && !Array.isArray(j.workers)) for (const [w, c] of Object.entries(j.workers)) if (typeof c === "string" && c) workers[w] = c;
+  return { chats, workers };
 }
 
 /** A conversation's name from its terminal's title (Claude sets it to the conversation's, /rename's
@@ -635,11 +667,11 @@ const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
  *  .claude/open-work.txt, .claude/open-work-owners.txt, .claude/chats.json, .claude/sessions.txt, .claude/work-made.txt, .claude/accepted-before and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
 export function scanCall(root, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
-    + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0}};`
+    + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0|%{$_ -replace "[\`0$s]",''}}};`
     + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');C $b '.claude/work-made.txt' (Join-Path $d '.claude\\work-made.txt');C $b '.claude/accepted-before' (Join-Path $d '.claude\\accepted-before');`
     + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
     + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
-  return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; cat "$3"; printf '\\n'; }; }; `
+  return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; tr -d '\\000\\036' < "$3"; printf '\\n'; }; }; `
     + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; c "$n" .claude/work-made.txt "\${b}.claude/work-made.txt"; c "$n" .claude/accepted-before "\${b}.claude/accepted-before"; `
     + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null); printf '\\036W\\t%s\\t%s\\t%s000\\n' "$n" "$w" "$m"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
     + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
@@ -676,8 +708,8 @@ export function listCall(dirs, windows) {
  *  40 lines (its header is all the Memory tab needs). */
 export function headsCall(dirs, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$i=0;foreach($d in @(${dirs.map((d) => psQuote(native(d, true))).join(",")})){if(Test-Path -LiteralPath $d -PathType Container){"$($s)D\`t$i";`
-    + `Get-ChildItem -LiteralPath $d -File -Filter *.md -Force -EA 0|%{"$($s)F\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$((Get-FileHash -LiteralPath $_.FullName -Algorithm MD5 -EA 0).Hash)\`t$($_.Name)";Get-Content -LiteralPath $_.FullName -TotalCount 40 -Encoding UTF8 -EA 0}};$i++};exit 0`]];
-  return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf '\\036D\\t%s\\n' "$i"; for f in "$d"/*.md; do [ -f "$f" ] || continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); c=$(cksum < "$f" | cut -d " " -f 1); printf '\\036F\\t%s000\\t%s\\t%s\\n' "$t" "$c" "$(basename "$f")"; head -n 40 "$f"; printf '\\n'; done; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
+    + `Get-ChildItem -LiteralPath $d -File -Filter *.md -Force -EA 0|%{"$($s)F\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$((Get-FileHash -LiteralPath $_.FullName -Algorithm MD5 -EA 0).Hash)\`t$($_.Name)";Get-Content -LiteralPath $_.FullName -TotalCount 40 -Encoding UTF8 -EA 0|%{$_ -replace "[\`0$s]",''}}};$i++};exit 0`]];
+  return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf '\\036D\\t%s\\n' "$i"; for f in "$d"/*.md; do [ -f "$f" ] || continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); c=$(cksum < "$f" | cut -d " " -f 1); printf '\\036F\\t%s000\\t%s\\t%s\\n' "$t" "$c" "$(basename "$f")"; head -n 40 "$f" | tr -d '\\000\\036'; printf '\\n'; done; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
 }
 /** What headsCall printed: for each folder Map(name -> { at, sig, text }), or null when it isn't there. */
 export function parseHeads(stdout, n) {
