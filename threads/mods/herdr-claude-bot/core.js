@@ -139,7 +139,9 @@ export function newsText(kinds) {
 
 // ---- Removed bots (trash/<code>-<time>) ------------------------------------------------------
 
-const slashes = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+/** A path with / and no / at its end, and without the \\?\ before it that a folder watch gives on
+ *  Windows (else no path it gives would be under the folder watched). */
+export const slashes = (p) => (p ?? "").replace(/\\/g, "/").replace(/^\/\/\?\//, "").replace(/\/+$/, "");
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A removed bot's folder name in trash/: its code and when it was removed; null when it isn't one. */

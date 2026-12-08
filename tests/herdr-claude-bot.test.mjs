@@ -230,6 +230,9 @@ ok("the bots' watch reads again only on changes that matter", () => {
   assert.equal(worthReading(`${r}/bots/x/work/files/017-report.md`, r), false);
   assert.equal(worthReading(`${r}/bots/x/work/archive/001-a.md`, r), false);
   assert.equal(worthReading(`${r}/bots/x/.claude/settings.local.json`, r), false);
+  // As a folder watch gives them on Windows: \\?\ before the path (before, every change read all again).
+  assert.equal(worthReading("\\\\?\\C:\\Users\\me\\.herdr-claude-bot\\bots\\x\\.claude\\open-work-owners.txt", "C:/Users/me/.herdr-claude-bot"), false);
+  assert.equal(worthReading("\\\\?\\C:\\Users\\me\\.herdr-claude-bot\\bots\\x\\work\\012-a.md", "C:/Users/me/.herdr-claude-bot"), true);
   // The session hook's file: a /clear in the bot's own conversation changes what a start resumes.
   assert.equal(worthReading(`${r}/bots/x/.claude/sessions.txt`, r), true);
   assert.equal(worthReading(`${r}/bots/x/.claude/chats.json`, r), false);

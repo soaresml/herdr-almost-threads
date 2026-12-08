@@ -10,7 +10,7 @@
 // neither is "no memories".
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
-import { memoryEntry, toRead, headsCall, parseHeads, cleanCache } from "./core.js";
+import { memoryEntry, toRead, headsCall, parseHeads, cleanCache, slashes } from "./core.js";
 import { fileTimes } from "./bots.js";
 import { reach, run } from "./place.js";
 
@@ -105,8 +105,8 @@ export async function refresh(id, dirs, on, now = false) {
   const times = await fileTimes(dirs).catch(() => null);
   for (const d of dirs) await scan(d, null, null, times ? times.get(norm(d)) ?? new Map() : null);
 }
-// A watch may spell a path with backslashes or in another case (Windows).
-const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+// A watch may spell a path with backslashes, \\?\ before it, or in another case (Windows).
+const norm = (p) => slashes(p).toLowerCase();
 
 /** Whether a folder is there (Herdr's fs has no stat: listing it says). */
 export const exists = (dir) => fs.readdir(dir).then(() => true, () => false);
