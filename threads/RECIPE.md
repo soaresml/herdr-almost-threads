@@ -489,7 +489,14 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   ways do the rest: + (or New chat in its menus: `<handle>.2`, `.3`…, a new tab at the end) starts
   one, dragging a tab first makes it the main (its session goes in `bot.json`, which the next start
   resumes, with `--name`), closing the first makes the next one the main, and closing the space
-  stops the bot. Its SessionStart hook writes which session each terminal holds
+  stops the bot. A bot from 0.1.5 or before, still in the shared Bots space, is moved as it runs
+  (TRANSITION(0.2), bots.js `migrate`, the engine's copy only): the bot in view first, then each
+  bot's terminals one at a time, main first (`terminal.park`, then `hc label` with its space and a
+  new tab; Herdr shows it there), and the view follows to the tab that was shown. Another
+  terminal in the Bots space is left there. One that can't be moved (a Herdr without
+  `terminal.park`, a herdr-core without `hc label`: tested with Herdr 0.1.20 and herdr-core 0.1.23)
+  stays as it was, with a warning to update, and isn't tried again until Herdr reloads the mod;
+  syncing its chats waits only while one moves. Its SessionStart hook writes which session each terminal holds
   (`HC_TERMINAL_ID`, at every start, clear, compaction and resume) to `.claude/sessions.txt`; the mod
   keeps the chats in `.claude/chats.json` in the rows' order (core.js `syncChats`): a terminal is
   the chat whose session it holds, else the open one it was (a /clear), else a new one. Closed or

@@ -321,8 +321,10 @@ function chatsSync() {
   for (const b of bots) {
     if (syncing.has(b.id) || !b.saved) continue;
     // Not while it starts (its chats come back one by one: those not back yet aren't closed), here
-    // or in another copy, nor while it still has a terminal in the shared Bots space (TRANSITION(0.2): migrate; 0.2 起移除).
-    if (isStarting(b.id) || (shared("herdr-claude-bot.bots") ?? []).some((x) => x.id === b.id && x.starting) || inOldSpace(b).length) continue;
+    // or in another copy, nor while migrate moves it (TRANSITION(0.2); 0.2 起移除). One migrate couldn't
+    // move (an older Herdr) is synced as it is: its chats outside its space stay as they were.
+    const moving = shared("herdr-claude-bot.moving");
+    if (isStarting(b.id) || (shared("herdr-claude-bot.bots") ?? []).some((x) => x.id === b.id && x.starting) || (moving?.id === b.id && Date.now() - moving.at < 60000)) continue;
     const term = terminalOf(b.id), chats = chatsOf(b), main = term ? bareAddress(term.address) : null;
     const named = new Set(b.items.flatMap((i) => i.workers));
     const subs = terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on && k.parent)
@@ -804,31 +806,42 @@ function inOldSpace(b) {
     && (k.name === main || (k.program?.key === "claude" && key(k.cwd) === key(b.dir))))
     .sort((x, y) => Number(y.name === main) - Number(x.name === main) || (x.created_ms ?? 0) - (y.created_ms ?? 0));
 }
-/** Whether any terminal is still in the shared Bots space. */
-export const oldSpaceLeft = () => terminals().some((k) => k.state === "live" && k.labels?.["herdr.space"] === SPACE);
+/** Whether a bot's terminal is still in the shared Bots space, to move (not another terminal there,
+ *  nor a bot migrate couldn't move). */
+export const oldSpaceLeft = () => terminals().some((k) => k.state === "live" && k.labels?.["herdr.space"] === SPACE) && bots.some((b) => !stuck.has(b.id) && inOldSpace(b).length);
 /** Moves each bot's tabs from the shared Bots space to its own, main first, as they run (a pane
  *  taken away and the terminal labelled with its new place; Herdr shows it there). One pass a bot
  *  at a time; a terminal found later (not known as Claude yet) moves at a later pass. */
-const moving = inFlight(120000);
+const moving = inFlight(120000), stuck = new Set();
 export async function migrate(cx) {
-  for (const b of bots) {
-    const ks = inOldSpace(b);
-    const mark = ks.length ? moving.begin(b.id) : null;
+  // The bot in view first: the Bots space then still shows another's tab, not a jump elsewhere.
+  const inView = (ks) => spaces().find((s) => s.active)?.tabs.some((t) => t.active && panes().some((p) => p.tab === t.id && ks.some((k) => k.address === p.terminal)));
+  const todo = bots.map((b) => ({ b, ks: inOldSpace(b) })).filter((x) => x.ks.length && !stuck.has(x.b.id)).sort((x, y) => Number(inView(y.ks)) - Number(inView(x.ks)));
+  for (const { b } of todo) {
+    const ks = inOldSpace(b), mark = ks.length ? moving.begin(b.id) : null;
     if (!mark) continue;
-    // The Bots space in view: its bot's own space is, after (Herdr shows another once the old one closes).
-    const shown = spaces().find((s) => s.active)?.tabs.some((t) => t.active && panes().some((p) => p.tab === t.id && ks.some((k) => k.address === p.terminal)));
+    // The Bots space in view: its bot's own space is, after, at the tab that was shown (Herdr shows
+    // another space once the old one closes).
+    const shown = inView(ks) && ks.find((k) => panes().some((p) => p.terminal === k.address && spaces().find((s) => s.active)?.tabs.some((t) => t.active && t.id === p.tab)))?.address;
     try {
       for (const k of ks) {
+        setShared("herdr-claude-bot.moving", { id: b.id, at: Date.now() });
         run("terminal.park", { terminal: k.address });
         for (let n = 0; n < 40 && panes().some((p) => p.terminal === k.address); n++) await cx.sleep(150);
-        await hc(["label", k.address, `herdr.space=${spaceLocal(b.folder)}`, `herdr.tab=${tabId(b)}`]);
+        // A Herdr without terminal.park (or a herdr-core without hc label): left where it is, as before.
+        if (panes().some((p) => p.terminal === k.address)) throw new Error("park");
+        const r = await hc(["label", k.address, `herdr.space=${spaceLocal(b.folder)}`, `herdr.tab=${tabId(b)}`]);
+        if (r?.code !== 0) { run("terminal.keep", { terminal: k.address }); throw new Error("label"); }
         // One at a time, so its tabs keep their order.
         for (let n = 0; n < 60 && !panes().some((p) => p.terminal === k.address); n++) await cx.sleep(150);
       }
       const sp = spaces().find((s) => s.id === spaceOf(b.id));
       if (sp && sp.name !== b.name) run("space.rename", { id: sp.id, name: b.name });
-      if (sp && shown) run("space.select", { id: sp.id });
-    } catch {} finally { moving.done(b.id, mark); }
+      if (sp && shown) { run("space.select", { id: sp.id }); const p = panes().find((x) => x.terminal === shown); if (p) run("tab.select", { id: p.tab }); }
+    } catch {
+      stuck.add(b.id);
+      notify({ title: `${b.name} stays in the Bots space`, body: "Update Herdr and herdr-core to give each bot a space of its own.", level: "warning" });
+    } finally { moving.done(b.id, mark); setShared("herdr-claude-bot.moving", null); }
   }
 }
 

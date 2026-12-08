@@ -129,7 +129,9 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
 Install: copy `herdr-claude-bot/mods/herdr-claude-bot` into `~/.config/herdr-app/mods/`, or ask
 your agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/herdr-claude-bot".
 "Bots: work and memory" in the palette opens it. Inside the Threads layout it is already included,
-with the bots in the sidebar and their Tasks and Memory in the side panel.
+with the bots in the sidebar and their Tasks and Memory in the side panel. Tested with Herdr 0.1.20
+and herdr-core 0.1.23; giving each bot from 0.1.5 or before a space of its own needs those (an
+older Herdr leaves them in the shared Bots space and says so).
 
 ## threads-files
 
