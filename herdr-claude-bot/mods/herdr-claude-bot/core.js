@@ -543,10 +543,10 @@ export function forgetChat(saved, chat, now, back = false) {
 /** How the bot's own conversation starts: by its session, resumed when Claude has it and the
  *  session hook wrote it down (bot.json `tracked`), else a new one by that id (never the folder's
  *  latest: that may be one of its chats); a bot from before that goes on with its folder's latest;
- *  with nothing kept, or `fresh` (Clear), a new one by that id. `kept`: the session ids
+ *  with nothing kept, a new one by that id. `kept`: the session ids
  *  Claude keeps for the folder. */
-export function mainStart({ session, tracked, kept, fresh }) {
-  if (fresh || !kept.size) return ["--session-id", session];
+export function mainStart({ session, tracked, kept }) {
+  if (!kept.size) return ["--session-id", session];
   if (tracked) return kept.has(session) ? ["--resume", session] : ["--session-id", session];
   // TRANSITION(0.2): a bot whose session the hook never wrote down (started before 0.1.4's chats) goes on with its folder's latest conversation; 0.2 起移除
   return ["--continue"];

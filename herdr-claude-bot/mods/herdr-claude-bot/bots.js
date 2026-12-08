@@ -619,7 +619,7 @@ async function conversations(dir, on) {
 }
 
 // Keeping Claude Code fullscreen. Started fullscreen, Claude keeps a boot record until it has been up
-// 10 s; a bot's terminal ended sooner (its trust prompt left, Clear, a restart) leaves the record, the
+// 10 s; a bot's terminal ended sooner (its trust prompt left, a restart) leaves the record, the
 // next start falls back to the classic screen, and a second turns fullscreen off for that Claude
 // version. CLAUDE_CODE_NO_FLICKER=1 renders fullscreen without the record. Only for people whose
 // Claude setting already says "tui": "fullscreen" (as threads-new does).
@@ -664,7 +664,7 @@ function reveal(address, tries, cx, select = true, index = null) {
   if (loadedAt) publish();
 }
 
-/** Its rules and Claude settings, rewritten at each start and clear. */
+/** Its rules and Claude settings, rewritten at each start. */
 async function writeRules(b) {
   const dir = b.dir, projects = projectsOf(b.claude), h = homeOf(b.on);
   // At once: on another machine each is a few calls there.
@@ -675,30 +675,13 @@ async function writeRules(b) {
   ]);
 }
 
-/** Clears a bot's conversation in its own terminal, as /clear typed there: the same address, so
- *  what it started keeps running and still reports to it. Not running: a new one at its start. */
-export async function clear(id, cx) {
-  // A reloaded module knows no bot yet: its terminal's name is in its bot.json.
-  if (!get(id)) await load();
-  const term = terminalOf(id);
-  if (!term?.agentRuns) { await open(id, cx, true); return; }
-  await load();
-  const b = get(id);
-  if (!b) return;
-  await writeRules(b);
-  // Stopped first when it is busy: /clear waits otherwise.
-  if (term.status !== "idle" && term.status !== "done") await hc(["interrupt", term.address]).catch(() => {});
-  const r = await hc(["send", term.address, "/clear"]).catch((e) => ({ code: 1, stderr: String(e), stdout: "" }));
-  if (r.code !== 0) notify({ title: "Couldn't clear it", body: (r.stderr || r.stdout).trim().split("\n")[0], level: "error" });
-}
-
-/** Show a bot, starting its agent when it isn't running. `fresh`: a new conversation. */
-export async function open(id, cx, fresh = false) {
+/** Show a bot, starting its agent when it isn't running. */
+export async function open(id, cx) {
   // A reloaded module knows no bot yet: its terminal's name is in its bot.json, and without it a
   // running bot looks stopped and a second one would be started.
   if (!get(id)) await load();
   const term = terminalOf(id);
-  if (term?.agentRuns && !fresh) { if (!revealNow(id, cx)) reveal(term.address, 10, cx); return; }
+  if (term?.agentRuns) { if (!revealNow(id, cx)) reveal(term.address, 10, cx); return; }
   const mark = starting.begin(id);
   if (!mark) return;
   // The lists say "Starting…" under it meanwhile (on another machine a start takes many slow calls).
@@ -708,7 +691,7 @@ export async function open(id, cx, fresh = false) {
     const b = get(id);
     if (!b) throw new Error("This bot's folder is gone.");
     const dir = b.dir, on = b.on;
-    if (fresh || !b.session) {
+    if (!b.session) {
       b.session = crypto.randomUUID();
       if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n", on))) throw new Error("bot.json changed meanwhile. Try again.");
     }
@@ -717,15 +700,15 @@ export async function open(id, cx, fresh = false) {
     // session was never written down (a bot from before chats) goes on with the folder's latest
     // (TRANSITION(0.2): core.js mainStart's --continue; 0.2 起移除).
     // Asked while its files are written (another machine's calls are slow).
-    const [kept] = await Promise.all([fresh ? new Set() : conversations(dir, on), writeRules(b)]);
-    const which = mainStart({ session: b.session, tracked: b.cfg.tracked, kept, fresh });
+    const [kept] = await Promise.all([conversations(dir, on), writeRules(b)]);
+    const which = mainStart({ session: b.session, tracked: b.cfg.tracked, kept });
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
     // --name: its name in Claude's /resume and on the phone (Remote Control).
     const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...which];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
     // The chats open when its space closed come back with it, after it and in their order (those Claude kept).
     const running = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === on).map((k) => bareAddress(k.address)));
-    const back = fresh ? [] : chatsBack(chatsOf(b).saved.chats, kept, running, b.session);
+    const back = chatsBack(chatsOf(b).saved.chats, kept, running, b.session);
     const address = await startIn(b, argv, termName(id), tabId(b));
     changed();
     reveal(address, 40, cx);

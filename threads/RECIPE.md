@@ -66,9 +66,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   resumes it in its place (`herdr-claude-bot.chat`; its tab moved there), `x` takes it off the list
   (`herdr-claude-bot.forget`; Claude keeps the conversation), with no question: for 5 s an "Undo"
   row stands where it was ("Removed "<name>"", 12 px `dim`, Undo in `foreground`). Right-click (and
-  the rail's): Show, New chat, Edit…, Clear conversation…, Clear closed chats (while it lists any),
+  the rail's): Show, New chat, Edit…, Clear closed chats (while it lists any),
   Remove… (a dialog names the sub-agents that stop with it; the bot ends, its space closes and its
-  folder moves to `~/.herdr-claude-bot/trash`); a 220 px popup, 168 px tall (199 with the sixth
+  folder moves to `~/.herdr-claude-bot/trash`); a 220 px popup, 137 px tall (168 with the fifth
   row). Herdr's own tab and terminal menus, keys, + and renaming do what they always do. Not among search results.
   While the listed machine keeps any removed bots (`herdr-claude-bot.removedBy`, per machine), a last
   30 px row in `dim` (trash icon, "Recently removed", that machine's count) opens the Recently
@@ -612,12 +612,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   else `dim`: "Idle", "Not running"; on Memory also
   "· 2 new, 3 edited", what was news when the person came to it: core.js `newsText`). Then Tasks and Memory (the only Start is in Tasks), and "…": New chat
   (`message-square-plus`; asked of the engine through shared "herdr-claude-bot.chat"), Open CLAUDE.md,
-  Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
-  like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
-  work stops when it is working); Clear asks the panel through shared "herdr-claude-bot.fresh", since
-  closing a dialog ends what it started. The panel rewrites its rules, interrupts it if busy, and
-  types /clear into its own terminal: the same address, so its sub-agents keep running and still
-  report to it. Not running: it starts with a new conversation.
+  Open its folder (a popup 101 px tall, 70 on another machine, where there is no folder to open).
 - Its sub-agents are started without `--outlive-parent`: they end with the bot (Remove names
   them first). One the person starts to outlive it, and that loses its tab, is a stray.
 - Tasks are its work items, under 12 px `dim` labels like Memory's. Work items and memories are

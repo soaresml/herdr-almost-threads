@@ -47,15 +47,14 @@ function workShown() {
   };
   return walk(layout()) ?? true;
 }
-// The sidebar of threads opens the same menu, as tall: 5 rows, a sixth while it has closed chats
+// The sidebar of threads opens the same menu, as tall: 4 rows, a fifth while it has closed chats
 // listed (threads-sidebar/main.js, and the list part here).
-const botMenu = (id, closed = false) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: closed ? 199 : 168, props: { part: "menu", id } });
-/** What else there is to do with a bot: its CLAUDE.md and folder, and clearing its conversation. */
-const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: B.machineOfBot(id) ? 107 : 138, props: { part: "more", id } });
+const botMenu = (id, closed = false) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: closed ? 168 : 137, props: { part: "menu", id } });
+/** What else there is to do with a bot: a new chat, its CLAUDE.md and folder. */
+const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: B.machineOfBot(id) ? 70 : 101, props: { part: "more", id } });
 /** Asks the engine for a chat of a bot: a new one, or a closed one back (`chat`). Not started from
  *  the menu itself: closing it would end what it started. */
 const chatOf = (id, chat = null) => setShared("herdr-claude-bot.chat", { id, chat, at: Date.now() });
-const clearOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "clear", id } });
 /** Its name, picture and colour, in one dialog. */
 const editOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 600, props: { part: "edit", id } });
 /** The lists' last line while there are removed bots: opens Recently removed. */
@@ -229,7 +228,7 @@ export default class Bots extends View {
       this.name.focus();
       return;
     }
-    if (["menu", "remove", "edit", "more", "clear", "removed"].includes(this.part)) {
+    if (["menu", "remove", "edit", "more", "removed"].includes(this.part)) {
       this.handle = cx.focus_handle();
       if (this.part === "removed") { this.gone = null; this.armed = null; this.busy = null; cx.spawn(async (cx) => { this.gone = await B.removedList(removedOn()); cx.notify(); }); }
       if (this.part === "edit") {
@@ -826,9 +825,6 @@ export default class Bots extends View {
     const seg = (id, label, dot) => div().id(`seg-${id}`).h(26).px(10).gap(6).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; this.dots(v, cx); cx.notify(); }).child(label).when(dot, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.done)));
     const off = v.status === "off", color = v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim;
-    // A new conversation the "…" menu asked for, once.
-    const fresh = shared("herdr-claude-bot.fresh");
-    if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.clear(v.id, cx); cx.notify(); }); }
     const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
     const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
     // On Memory, what was news when the person came to it: "2 new, 3 edited".
@@ -1008,9 +1004,7 @@ export default class Bots extends View {
       .child(row("mo-chat", "message-square-plus", "New chat", () => chatOf(id)))
       .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`, this.on)))
       // The system's file manager sees this computer only.
-      .when(!this.on, (el) => el.child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id)))))
-      .child(div().h(1).mx(4).my(2).bg(t.border))
-      .child(row("mo-clear", "eraser", "Clear conversation…", () => clearOf(id), t.ansi1));
+      .when(!this.on, (el) => el.child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id)))));
   }
 
   menu(t) {
@@ -1022,7 +1016,6 @@ export default class Bots extends View {
       .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
       .child(row("bm-chat", "message-square-plus", "New chat", null, () => chatOf(id)))
       .child(row("bm-edit", "pencil", "Edit…", null, () => editOf(id)))
-      .child(row("bm-clear", "eraser", "Clear conversation…", null, () => clearOf(id)))
       // Its closed chats off the list at once (Claude keeps them: /resume still finds them).
       .when(closed, (el) => el.child(row("bm-forget", "x", "Clear closed chats", null, () => setShared("herdr-claude-bot.forget", { id, chat: "*", at: Date.now() }))))
       .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
@@ -1072,25 +1065,6 @@ export default class Bots extends View {
           .child(this.error ?? `${this.on ? `${this.on}: ` : ""}~/.herdr-claude-bot/bots/${b.folder}`))
         .child(this.button(t, "ed-cancel", "Cancel", () => { if (!this.busy) close(); }))
         .child(this.button(t, "ed-save", this.busy ? "Saving…" : "Save", (_e, cx) => this.save(cx), true)));
-  }
-
-  /** Clearing a bot's conversation (like /clear): asks first, says what stays. The Work panel does it
-   *  (shared "herdr-claude-bot.fresh"), since closing this dialog would end anything it started. */
-  clearDialog(t) {
-    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
-    const busy = b && B.view(id)?.status === "working";
-    const line = (text, color) => div().text_size(13).text_color(color ?? t.muted).child(text);
-    return v_flex().id("bot-clear").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).text_color(t.foreground).overflow_hidden().track_focus(this.handle)
-      .on_key_down((e) => { if (e.key === "escape") close(); })
-      .child(v_flex().px(18).py(16).gap(8)
-        .child(div().text_size(15).font_semibold().child(b ? `Clear ${b.name}'s conversation?` : this.ready ? "This bot is already gone." : "One moment…"))
-        .when(Boolean(b), (el) => el.child(line("It starts over with an empty conversation, like /clear. Its memory, CLAUDE.md and tasks stay, and its sub-agents keep running.")))
-        .when(Boolean(busy), (el) => el.child(line("It is working now: what it was doing will stop.", t.blocked))))
-      .child(h_flex().h(56).px(16).gap(8).items_center().justify_end().border_t(1).border_color(t.border)
-        .child(this.button(t, "cl-cancel", b ? "Cancel" : "Close", close))
-        .when(Boolean(b), (el) => el.child(div().id("cl-go").h(28).px(11).flex().flex_none().items_center().rounded(7).cursor_pointer().text_size(12.5).font_semibold()
-          .bg(t.blocked + "26").text_color(t.blocked).hover((s) => s.opacity(0.88))
-          .on_click(() => { setShared("herdr-claude-bot.fresh", { id, at: Date.now() }); close(); }).child("Clear"))));
   }
 
   /** Recently removed: each removed bot with when, and how many memories it would lose; Restore,
@@ -1169,7 +1143,6 @@ export default class Bots extends View {
     if (this.part === "remove") return this.removeDialog(t);
     if (this.part === "edit") return this.editDialog(t);
     if (this.part === "more") return this.moreMenu(t);
-    if (this.part === "clear") return this.clearDialog(t);
     if (this.part === "removed") return this.removedDialog(t);
     if (!checking()) this.takeOpen(cx);
     // Each change of what runs redraws this: the list other mods show follows it at once, not at the next tick.

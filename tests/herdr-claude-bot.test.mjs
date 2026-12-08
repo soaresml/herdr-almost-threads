@@ -813,15 +813,14 @@ ok("chats: closed ones listed: the last few, only those with a session, not take
 ok("chats: how the bot's own conversation starts, and which chats come back with it", () => {
   const kept = new Set([S1, S2]);
   // Its own session, never the folder's latest (which may be a chat's).
-  assert.deepEqual(mainStart({ session: S1, tracked: true, kept, fresh: false }), ["--resume", S1]);
+  assert.deepEqual(mainStart({ session: S1, tracked: true, kept }), ["--resume", S1]);
   // A bot from before the hook: as before, the folder's latest.
-  assert.deepEqual(mainStart({ session: S1, tracked: undefined, kept, fresh: false }), ["--continue"]);
+  assert.deepEqual(mainStart({ session: S1, tracked: undefined, kept }), ["--continue"]);
   // Its session not in Claude's folder (it never said anything): a new one by its id, never the
   // folder's latest (one of its chats' may be).
-  assert.deepEqual(mainStart({ session: S3, tracked: true, kept, fresh: false }), ["--session-id", S3]);
-  // Nothing kept, or Clear: a new one by its id.
-  assert.deepEqual(mainStart({ session: S3, tracked: true, kept: new Set(), fresh: false }), ["--session-id", S3]);
-  assert.deepEqual(mainStart({ session: S3, tracked: true, kept, fresh: true }), ["--session-id", S3]);
+  assert.deepEqual(mainStart({ session: S3, tracked: true, kept }), ["--session-id", S3]);
+  // Nothing kept: a new one by its id.
+  assert.deepEqual(mainStart({ session: S3, tracked: true, kept: new Set() }), ["--session-id", S3]);
   const chats = [
     { id: "a", session: S1, term: "t5", open: true },
     { id: "b", session: S2, term: "t6", open: true }, // running already

@@ -21,8 +21,7 @@ Each machine Herdr is connected to keeps its own `~/.herdr-claude-bot`: its bots
   start resumes the bot's own conversation by its session, never the folder's latest, and the
   chats that were open come back with it.
 - Remove a bot: right-click it. Its folder moves to `~/.herdr-claude-bot/trash`; nothing is deleted.
-  Its sub-agents end with it (the dialog names them). Clear conversation clears it in place: its
-  sub-agents keep running.
+  Its sub-agents end with it (the dialog names them).
 - New bot: the + in the list. Its handle (lowercase, fixed for good) names its folder and terminal;
   its name, in any language, can change. Claude asks once whether to trust the bot's folder.
 

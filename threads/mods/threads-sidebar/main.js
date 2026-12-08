@@ -215,10 +215,10 @@ export default class Sidebar extends View {
 
   // A bot's tabs: every tab of its space (an older engine sends only its own).
   isBot(th) { return (shared("herdr-claude-bot.bots") ?? []).some((b) => (b.tabs ?? [b.tab]).includes(th.id)); }
-  /** A bot's menu (herdr-claude-bot's), as tall as its rows: a sixth while it has closed chats listed. */
+  /** A bot's menu (herdr-claude-bot's), as tall as its rows: a fifth while it has closed chats listed. */
   botMenu(b) {
     const closed = (b.rows ?? []).some((c) => !c.open);
-    openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: closed ? 199 : 168, props: { part: "menu", id: b.id } });
+    openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: closed ? 168 : 137, props: { part: "menu", id: b.id } });
   }
 
   /** Bots (herdr-claude-bot): each with what it needs; a click shows it and its Work panel. Those on
