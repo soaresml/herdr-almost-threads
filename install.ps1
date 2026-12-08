@@ -30,15 +30,33 @@ if ($Sync) { Write-Host 'Synced' $shared.Count 'shared files into' $users.Count 
 if (-not (Test-Path $home_)) { throw "Herdr App home not found: $home_ (start Herdr once first)" }
 foreach ($d in 'mods', 'layouts', 'themes') { New-Item -ItemType Directory -Force (Join-Path $home_ $d) | Out-Null }
 
-Get-ChildItem (Join-Path $repo 'mods') -Directory | ForEach-Object {
-  $dest = Join-Path $home_ "mods\$($_.Name)"
-  New-Item -ItemType Directory -Force $dest | Out-Null
-  Copy-Item -Recurse -Force (Join-Path $_.FullName '*') $dest
+# Herdr reloads a mod at each save of one of its files, and may read a file while it is being
+# written (a mod that loaded half a file stays broken until one of its files changes again). So a
+# file is copied only when it differs, through a temporary name and a rename (never half there),
+# and each mod's main.js last, so its last reload finds the rest new already.
+$staging = Join-Path $home_ 'data\threads-install'
+New-Item -ItemType Directory -Force $staging | Out-Null
+function Install-File($from, $to) {
+  if ([IO.File]::Exists($to)) {
+    $a = [IO.File]::ReadAllBytes($from); $b = [IO.File]::ReadAllBytes($to)
+    if ($a.Length -eq $b.Length -and [Linq.Enumerable]::SequenceEqual([byte[]]$a, [byte[]]$b)) { return }
+  }
+  New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+  $tmp = Join-Path $staging ([IO.Path]::GetRandomFileName())
+  Copy-Item -LiteralPath $from $tmp -Force
+  Move-Item -LiteralPath $tmp $to -Force
 }
-Copy-Item -Force (Join-Path $repo 'themes\threads.json') (Join-Path $home_ 'themes\threads.json')
-Copy-Item -Force (Join-Path $repo 'layouts\threads.svg') (Join-Path $home_ 'layouts\threads.svg')
+Get-ChildItem (Join-Path $repo 'mods') -Directory | ForEach-Object {
+  $src = $_.FullName
+  $dest = Join-Path $home_ "mods\$($_.Name)"
+  Get-ChildItem -LiteralPath $src -Recurse -File | Sort-Object { $_.FullName -eq (Join-Path $src 'main.js') } | ForEach-Object {
+    Install-File $_.FullName (Join-Path $dest $_.FullName.Substring($src.Length + 1))
+  }
+}
+Install-File (Join-Path $repo 'themes\threads.json') (Join-Path $home_ 'themes\threads.json')
+Install-File (Join-Path $repo 'layouts\threads.svg') (Join-Path $home_ 'layouts\threads.svg')
 # The installed layout file also changes at run time (the panel's watch tab): never copy it back here.
-Copy-Item -Force (Join-Path $repo 'layouts\threads.json') (Join-Path $home_ 'layouts\threads.json')
+Install-File (Join-Path $repo 'layouts\threads.json') (Join-Path $home_ 'layouts\threads.json')
 
 # Mods this layout no longer has (threads-preview became part of threads-files; threads-herdr-bot
 # became herdr-claude-bot).

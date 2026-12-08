@@ -752,7 +752,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - `window().visible` is false while the screen sleeps: views that poll pause then.
 - A layout node's floating block can sit over a split pane's header buttons; hide it with
   Ctrl+Shift+D.
-- Re-running `install.ps1` replaces the installed layout file (and the panel's watch tab).
+- Re-running `install.ps1` replaces the installed layout file (and the panel's watch tab). It
+  writes only the files that differ, each through a temporary file in `data/threads-install` and a
+  rename, and each mod's `main.js` last: Herdr reloads a mod at each save and may read a file half
+  written (that mod then stays broken until one of its files changes again).
 - The theme is a file of its own: copy `themes/threads.json` into the home's `themes/` along with
   the layout and mods: the layout names it (`"theme": { "dark": "threads" }`).
 - Herdr's own link detection skips backslash paths and bare file names, so on Windows many paths
