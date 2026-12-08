@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, inFlight, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -1047,6 +1047,34 @@ ok("to check: the ✓ writes accepted in the header, Undo takes it out, the rest
   assert.equal(setAccepted("no header\n", "x"), "no header\n");
   assert.equal(acceptStamp(new Date(2026, 11, 8, 9, 5).getTime()), "2026-12-08T09:05");
   assert.equal(parseWork(on, "x/003.md").title, "T: x");
+});
+ok("to check: a ✓ shows at once, a read begun before it doesn't take it back, a later one that differs wins", () => {
+  const it = { file: "w/002.md", status: "done", result: "x", accepted: "", checked: false, at: 500 };
+  const marks = () => new Map([["w/002.md", { accepted: "2026-12-08T10:31", at: 1000 }]]);
+  // Read began before the write and brought the old file: the mark stands in.
+  let r = overlayMarks([it], marks(), 900, 1100);
+  assert.equal(r.items[0].checked, true);
+  assert.equal(r.items[0].accepted, "2026-12-08T10:31");
+  assert.deepEqual(r.settled, []);
+  // A read that shows it settles the mark.
+  r = overlayMarks([{ ...it, accepted: "2026-12-08T10:31", checked: true }], marks(), 900, 1100);
+  assert.equal(r.items[0].checked, true);
+  assert.deepEqual(r.settled, ["w/002.md"]);
+  // Begun after the write and still without it: the file changed since (the bot set it working); the file wins.
+  r = overlayMarks([{ ...it, status: "working" }], marks(), 1001, 1100);
+  assert.equal(r.items[0].checked, false);
+  assert.deepEqual(r.settled, ["w/002.md"]);
+  // Still being written (another machine's write takes seconds): it stands in for any read meanwhile.
+  r = overlayMarks([it], new Map([["w/002.md", { accepted: "2026-12-08T10:31", at: 1000, writing: true }]]), 5000, 5100);
+  assert.equal(r.items[0].checked, true);
+  assert.deepEqual(r.settled, []);
+  // Undo: the mark is "", an old read that still has the stamp shows it back in To check.
+  r = overlayMarks([{ ...it, accepted: "2026-12-08T10:31", checked: true }], new Map([["w/002.md", { accepted: "", at: 1000 }]]), 900, 1100);
+  assert.equal(r.items[0].checked, false);
+  // Old marks go, the item's or not.
+  r = overlayMarks([it], new Map([["w/002.md", { accepted: "x", at: 0 }], ["w/009.md", { accepted: "x", at: 0 }]]), 0, 200000);
+  assert.equal(r.items[0].checked, false);
+  assert.deepEqual(r.settled.sort(), ["w/002.md", "w/009.md"]);
 });
 ok("to check: only accepted done work (or canceled) is archived", () => {
   const now = 100 * DAY, old = new Map([["001-a.md", 0], ["002-b.md", 0], ["003-c.md", 0], ["009-top.md", 0]]);

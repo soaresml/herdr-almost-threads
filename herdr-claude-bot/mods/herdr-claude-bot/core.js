@@ -340,6 +340,22 @@ export function isAccepted(item, since) {
   // TRANSITION(0.2): a done item from before To check (its file older than `since`) counts as accepted, so updating doesn't fill To check with every old item; 0.2 起移除
   return since > 0 && item.at > 0 && item.at < since;
 }
+/** The ✓s and Undos written lately (`marks`: Map(file -> { accepted, at: when the write ended, or
+ *  began while `writing` })) laid over items just read (`began`: when that read began). A read begun
+ *  before a write ended may bring the file as it was: the mark stands in for it. One that shows the mark settles it; one begun after
+ *  the write that still differs means the file changed since: the file wins. Marks last `ttl`.
+ *  { items, settled: the files whose marks are done with }. */
+export function overlayMarks(items, marks, began, now, ttl = 120000) {
+  const settled = [];
+  const out = items.map((i) => {
+    const m = marks.get(i.file);
+    if (!m) return i;
+    if (now - m.at > ttl || (i.accepted ?? "") === m.accepted || (!m.writing && began >= m.at)) { settled.push(i.file); return i; }
+    return { ...i, accepted: m.accepted, checked: Boolean(m.accepted), at: Math.max(i.at ?? 0, m.at) };
+  });
+  for (const [file, m] of marks) if (!settled.includes(file) && now - m.at > ttl) settled.push(file);
+  return { items: out, settled };
+}
 /** A work file's text with its header's `accepted:` line set to `value` (a local "2026-12-08T10:31"),
  *  or taken out (`value` empty): everything else as it was, line ends included. */
 export function setAccepted(text, value) {

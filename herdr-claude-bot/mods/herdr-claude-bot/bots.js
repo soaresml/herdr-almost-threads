@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -45,7 +45,11 @@ const read = (p, on) => readText(p, on);
 export const memDirOf = (id) => { const d = dirOf(id), h = homeOf(machineOfBot(id)); return d && h ? memoryDir(h, d) : null; };
 
 /** The bots on one machine, and how many removed ones it keeps. Throws when it can't be reached. */
-async function loadOn(on) {
+/** The ✓s and Undos written lately, laid over what a read brings (core.js overlayMarks). */
+const marks = new Map(); // file -> { accepted, at }
+const writing = new Map(); // file -> { at, p }: its ✓ or Undo being written
+
+async function loadOn(on, began = Date.now()) {
   const w = await reach(on);
   if (!w) throw new Error(`${on} can't be reached.`);
   // There, one program call brings every file this needs (found.texts); here, each is read.
@@ -70,8 +74,11 @@ async function loadOn(on) {
       await (found.texts ? writeOver(p, t, on) : put(p, t, on)).catch(() => {});
     }
     // Each item; a done one is To check until the person accepts it (its ✓), Finished after.
-    const items = files.map((n, i) => { const w = parseWork(texts[i], `${dir}/work/${n}`); return w && { ...w, at: timeOf(folder, n) }; }).filter(Boolean)
+    // A ✓ written as this read went may not be in what it brought: the mark stands in until a read shows it.
+    const got = files.map((n, i) => { const w = parseWork(texts[i], `${dir}/work/${n}`); return w && { ...w, at: timeOf(folder, n) }; }).filter(Boolean)
       .map((w) => ({ ...w, checked: isAccepted(w, since) }));
+    const { items, settled } = marks.size ? overlayMarks(got, marks, began, Date.now()) : { items: got, settled: [] };
+    for (const f of settled) marks.delete(f);
     // Its chats, which session each of its terminals holds (the session hook's) and which conversation made each item (the work command's).
     const [chatsText, sessionsText, madeText] = await Promise.all([text(".claude/chats.json"), text(".claude/sessions.txt"), text(".claude/work-made.txt")]);
     const saved = parseChats(chatsText), sessions = parseSessions(sessionsText), made = parseMade(madeText);
@@ -95,8 +102,8 @@ async function load() {
   // Every machine at once, each shown as soon as it is read: one slow, unreachable or never
   // answering (its call made by a copy that closed) holds back neither the others nor the panel,
   // and keeps its bots as last read. Only the latest read lays what it found over the list.
-  const ons = machinesNow(), got = new Map(), mine = ++loads;
-  await Promise.all(ons.map((on) => loadOn(on).catch(() => null).then((r) => { got.set(on, r); if (mine === loads) take(ons, got); })));
+  const ons = machinesNow(), got = new Map(), mine = ++loads, began = Date.now();
+  await Promise.all(ons.map((on) => loadOn(on, began).catch(() => null).then((r) => { got.set(on, r); if (mine === loads) take(ons, got); })));
 }
 function take(ons, got) {
   const out = [];
@@ -409,13 +416,30 @@ export const retry = () => { readingSince = 0; reader = null; changed(); };
 export async function accept(id, file, undo = false) {
   const b = get(id);
   if (!b) return false;
-  const text = await read(file, b.on);
-  if (text === null) return false;
-  const stamp = undo ? "" : acceptStamp(Date.now()), next = setAccepted(text, stamp);
-  if (next !== text) { try { await writeText(file, next, text, b.on); } catch { return false; } }
-  b.items = b.items.map((i) => (i.file === file ? { ...i, accepted: stamp, checked: !undo, at: Date.now() } : i));
-  publish(); changed();
-  return true;
+  // Shown at once, before anything is read or written (another machine's write takes seconds): the
+  // mark stands in for the file while the write goes, and for any read begun before it ended
+  // (core.js overlayMarks). A write that fails puts the item back as it was.
+  const stamp = undo ? "" : acceptStamp(Date.now()), was = b.items.find((i) => i.file === file), mark = { accepted: stamp, at: Date.now(), writing: true };
+  const show = (item) => { const now = get(id); if (now) now.items = now.items.map((i) => (i.file === file ? item(i) : i)); publish(); setShared("herdr-claude-bot.rev", Date.now()); };
+  marks.set(file, mark);
+  show((i) => ({ ...i, accepted: stamp, checked: !undo }));
+  // One write to a file at a time: an Undo pressed while the ✓ is still being written there waits for it.
+  const before = writing.get(file), turn = { at: Date.now(), p: null };
+  turn.p = (async () => {
+    if (before && Date.now() - before.at < 60000) await before.p; // one that never ended holds it a minute at most
+    const text = await read(file, b.on);
+    if (text === null) return false;
+    const next = setAccepted(text, stamp);
+    if (next !== text) { try { await writeText(file, next, text, b.on); } catch { return false; } }
+    return true;
+  })();
+  writing.set(file, turn);
+  const ok = await turn.p;
+  if (writing.get(file) === turn) writing.delete(file);
+  if (marks.get(file) === mark) { if (ok) marks.set(file, { accepted: stamp, at: Date.now() }); else marks.delete(file); }
+  if (!ok && was) show(() => was);
+  changed();
+  return ok;
 }
 
 /** A bot another mod asked to show, once; null when there is none. */

@@ -654,7 +654,11 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     sub-agents. A ✓ beside the @, drawn like it (`ansi2` under the pointer, tooltip "Looks good:
     to Finished"), writes `accepted: <local time>` in the item's header (bots.js `accept`, core.js
     `setAccepted`) and the row goes to Finished; a bar at the panel's bottom says "<title> →
-    Finished" with Undo, which takes the line out, for 6 s. The bot isn't told. More on it later
+    Finished" with Undo, which takes the line out, for 6 s. Both show at once, before the file is
+    read or written (another machine's write takes seconds); a write that fails puts the row back
+    and says so. Writes to one file go one at a time (an Undo waits for its ✓), and what they wrote
+    stands in for the file in any read begun before they ended (core.js `overlayMarks`); a read
+    begun after that still differs means the file changed since, and the file wins. The bot isn't told. More on it later
     (the @, then the bot's `work set <id> working`) brings it back to In progress. The lists say
     "2 to check" in `ansi2` under the bot when nothing needs the person (core.js `botNote`). A
     done item from before To check counts as accepted: older than `.claude/accepted-before`, which

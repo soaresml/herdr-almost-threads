@@ -466,12 +466,13 @@ export default class Bots extends View {
       .hover((s) => s.bg(t.ansi2 + "33").text_color(t.ansi2)).active((s) => s.bg(t.ansi2 + "4d")).tooltip("Looks good: to Finished")
       .on_click((_e, cx) => {
         cx.stop_propagation();
+        // In Finished with its Undo at once (bots.js accept shows it before writing); a write that fails takes both back.
+        const written = B.accept(id, i.file), at = Date.now();
+        this.undo = { id, file: i.file, title: i.title, at };
+        if (this.taskOpen === i.file) this.taskOpen = null;
+        cx.notify();
         cx.spawn(async (cx) => {
-          if (!(await B.accept(id, i.file))) { notify({ title: "Couldn't mark it checked", body: i.title, level: "error" }); return; }
-          const at = Date.now();
-          this.undo = { id, file: i.file, title: i.title, at };
-          if (this.taskOpen === i.file) this.taskOpen = null;
-          cx.notify();
+          if (!(await written)) { if (this.undo?.at === at) this.undo = null; notify({ title: "Couldn't mark it checked", body: i.title, level: "error" }); cx.notify(); return; }
           await cx.sleep(6000);
           if (this.undo?.at === at) { this.undo = null; cx.notify(); }
         });
@@ -484,7 +485,12 @@ export default class Bots extends View {
     return h_flex().flex_none().mx(12).mb(10).px(12).h(34).gap(8).items_center().rounded(9).bg(t.ansi2 + "1f").text_size(12.5)
       .child(icon("check", 13, t.ansi2)).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`${u.title} → Finished`))
       .child(div().id("undo").flex_none().px(8).h(24).flex().items_center().rounded(6).cursor_pointer().font_medium().text_color(t.ansi2).hover((s) => s.bg(t.ansi2 + "26"))
-        .on_click((_e, cx) => { this.undo = null; cx.spawn(async (cx) => { await B.accept(u.id, u.file, true); cx.notify(); }); cx.notify(); }).child("Undo"));
+        .on_click((_e, cx) => {
+          this.undo = null;
+          const written = B.accept(u.id, u.file, true);
+          cx.spawn(async (cx) => { if (!(await written)) notify({ title: "Couldn't undo it", body: u.title, level: "error" }); cx.notify(); });
+          cx.notify();
+        }).child("Undo"));
   }
 
   /** An open work item's sections, the same in a card and a row: what it says (why it is stuck,
