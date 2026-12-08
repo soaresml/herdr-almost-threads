@@ -8,7 +8,9 @@ import { shortId, homeFrom, b64, native, listCall, parseList, scanCall, parseSca
 
 const opts = (on) => (on ? { on } : undefined);
 const known = new Map(); // on -> { home, windows }
-const asking = new Map(); // on -> Promise<{ home, windows } | null>
+const asking = new Map(); // on -> { p: Promise<{ home, windows } | null>, at }
+// Its two calls end within 40 s; one asked by a copy that closed may never end: after this, ask again.
+const REACH_LOST = 45000;
 
 /** The machines whose bots are shown: this computer, then each other one whose layout Herdr has. */
 export const machinesNow = () => [null, ...machines().filter((m) => m.name && m.layout === "ready").map((m) => m.name)];
@@ -19,11 +21,14 @@ export function where(on) {
   return known.get(on) ?? null;
 }
 
-/** Finds out a machine's home and system, once (again after a failure). Null when it can't be reached. */
+/** Finds out a machine's home and system, once (again after a failure, or when the asking never ended). Null when it can't be reached. */
 export function reach(on) {
   if (!on) return Promise.resolve(where(null));
   if (known.has(on)) return Promise.resolve(known.get(on));
-  if (!asking.has(on)) asking.set(on, (async () => {
+  const now = Date.now(), had = asking.get(on);
+  if (had && now - had.at < REACH_LOST) return had.p;
+  const mine = { at: now, p: null };
+  mine.p = (async () => {
     // Windows first: a Unix machine has no cmd and refuses at once.
     const w = await exec("cmd", ["/d", "/c", "echo", "%USERPROFILE%"], { on, timeout: 20000 }).catch(() => null);
     let found = w?.code === 0 && /^[A-Za-z]:/.test(homeFrom(w.stdout)) ? { home: homeFrom(w.stdout), windows: true } : null;
@@ -32,10 +37,11 @@ export function reach(on) {
       if (u?.code === 0 && homeFrom(u.stdout).startsWith("/")) found = { home: homeFrom(u.stdout), windows: false };
     }
     if (found) known.set(on, found);
-    asking.delete(on);
+    if (asking.get(on) === mine) asking.delete(on);
     return found;
-  })());
-  return asking.get(on);
+  })();
+  asking.set(on, mine);
+  return mine.p;
 }
 
 /** Calls herdr-core's API (`hc connect`). A mod can't write to a program's input, so the request

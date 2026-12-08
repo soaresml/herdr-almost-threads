@@ -531,10 +531,17 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   (30 s while another machine is connected);
   the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
   mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
-  read does. A read belongs to the copy that started it: one whose copy closed (an install reloads
-  the layout) is dropped once that copy stops ticking for 10 s (a minute at most), and the folder
-  watch moves the same way. The first read comes before the 6-hourly archive; until it ends the Bot
-  tab stays blank (not "No bots yet"), and showing or clearing a bot reads the folder first. Only `work/`'s
+  read does. A read belongs to the copy that started it: a call awaited by a copy that closed (an
+  install saves file after file, and each save reloads the layout's copies) never ends, so such a
+  read is dropped once that copy stops ticking for 5 s (a minute at most), and the folder watch
+  moves the same way. Each machine's bots are shown as soon as that machine is read: one slow or
+  never answering holds back neither this computer's nor the panel. What is marked under way (a
+  machine's home being asked, a bot being started, a chat sync, a link check: core.js `inFlight`)
+  counts as over after its time, so a call that never ends doesn't stop the next for good. The
+  first read comes before the 6-hourly archive; until it ends the Bot tab is blank for 3 s (not
+  "No bots yet"), then says "Reading your bots…", and after 20 s "Your bots are taking long to
+  read." with Try again (reads again whatever read is under way). Showing or clearing a bot reads
+  the folder first. Only `work/`'s
   own `.md` files are work items. Every 6 hours, an accepted done or a canceled item nobody changed for 30
   days moves to `work/archive/` (never read, never deleted), so Finished holds the recent ones;
   the item with the highest number stays, so the bot's numbering goes on from it.

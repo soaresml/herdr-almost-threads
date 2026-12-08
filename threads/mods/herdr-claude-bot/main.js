@@ -254,7 +254,8 @@ export default class Bots extends View {
     if (checking()) return;
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
     cx.spawn(async (cx) => { await M.ready(); cx.notify(); });
-    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); });
+    this.bornAt = Date.now(); // until the bots are read, what it says depends on how long it has waited
+    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); if (!B.ready()) cx.notify(); });
     this.serve(cx);
   }
 
@@ -800,8 +801,9 @@ export default class Bots extends View {
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
     if (!checking()) { this.syncMemory(v, cx); this.dots(v, cx); }
-    // Nothing read yet (the module just loaded): blank, not "No bots yet".
-    if (!v && !B.ready()) return div().size_full().bg(t.canvas);
+    // Nothing read yet (the module just loaded): blank for a moment, not "No bots yet"; then says so,
+    // and a read that takes too long can be started again.
+    if (!v && !B.ready()) return this.notRead(t);
     if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot-message-square", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
     // A tab with news gets a dot, except the one the person sees now.
     const dotOn = (tab) => !(this.seeing?.seeing && this.seeing.id === v.id && this.seeing.tab === tab) && unread(tab, M.seenOf(v.id, tab), tab === "tasks" ? tasksSeen(v.items) : M.current(this.memSources(v).map((s) => s.dir), v.on));
@@ -828,6 +830,21 @@ export default class Bots extends View {
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
       .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)))
       .when(Boolean(this.undo) && this.undo.id === v.id && this.tab === "work", (el) => el.child(this.undoBar(t)));
+  }
+
+  /** The bots not read yet: blank for 3 s (a read takes well under a second), then "Reading your
+   *  bots…", and after 20 s a way to read again (B.retry). */
+  notRead(t) {
+    const waited = Date.now() - (this.bornAt ?? Date.now());
+    if (waited < 3000) return div().size_full().bg(t.canvas);
+    const slow = waited > 20000;
+    return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim)
+      .child(icon(slow ? "circle-alert" : "bot-message-square", 24, t.dim))
+      .child(div().text_size(13).child(slow ? "Your bots are taking long to read." : "Reading your bots…"))
+      .when(slow, (el) => el.child(this.button(t, "reread", "Try again", (_e, cx) => {
+        this.bornAt = Date.now(); B.retry();
+        cx.spawn(async (cx) => { await B.tick(this, cx, true); cx.notify(); }); cx.notify();
+      })));
   }
 
   listPart(t) {

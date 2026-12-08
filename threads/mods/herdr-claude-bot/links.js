@@ -6,21 +6,22 @@
 // when they can't, the text stays plain. When an answer changes what shows, shared
 // "herdr-claude-bot.links" moves on so the panels draw again.
 import { setShared } from "herdr";
-import { linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf } from "./core.js";
+import { linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, inFlight } from "./core.js";
 import { lists, run, reach, where } from "./place.js";
 
 const AGAIN = 60000, MAX_PATHS = 24, MAX_HASHES = 12;
 const paths = new Map(); // "<on>|<path>" -> { file: bool, dir: bool, at }
 const repos = new Map(); // "<on>|<project>" -> { web, hashes: Set, asked: Set, at }
-const busy = new Set();
+// What is being asked now (asked by a copy that closed, it never answers: asked again after a minute).
+const busy = inFlight(60000);
 const bump = () => setShared("herdr-claude-bot.links", Date.now());
 const low = (p, on) => ((on ? where(on)?.windows : where(null)?.windows) ? p.toLowerCase() : p);
 
 /** Lists the folders the places are in (and the places, for folders) in one call, then keeps which are there. */
 function checkPaths(places, on) {
   const key = `${on ?? ""}|${places.join("|")}`;
-  if (busy.has(key)) return;
-  busy.add(key);
+  const mark = busy.begin(key);
+  if (!mark) return;
   const parents = [...new Set(places.map((p) => p.replace(/\/[^/]*$/, "") || "/"))];
   lists([...parents, ...places], on).then((got) => {
     const inDir = new Map(parents.map((d, i) => [d, got[i] ? new Set(got[i].map((n) => low(n, on))) : null]));
@@ -31,14 +32,14 @@ function checkPaths(places, on) {
     });
     bump();
   }).catch(() => places.forEach((p) => paths.set(`${on ?? ""}|${p}`, { file: false, dir: false, at: Date.now() })))
-    .finally(() => busy.delete(key));
+    .finally(() => busy.done(key, mark));
 }
 
 /** Asks a project which hashes are pushed commits and where its web pages are. */
 function checkRepo(project, hashes, on) {
   const key = `${on ?? ""}|${project}`;
-  if (busy.has(key)) return;
-  busy.add(key);
+  const mark = busy.begin(key);
+  if (!mark) return;
   (async () => {
     const w = on ? await reach(on) : where(null);
     if (!w) throw new Error("unreachable");
@@ -46,7 +47,7 @@ function checkRepo(project, hashes, on) {
     const g = parseGit(r?.stdout);
     repos.set(key, { web: webOf(g.remote), hashes: g.hashes, asked: new Set(hashes), at: Date.now() });
     bump();
-  })().catch(() => repos.set(key, { web: null, hashes: new Set(), asked: new Set(hashes), at: Date.now() })).finally(() => busy.delete(key));
+  })().catch(() => repos.set(key, { web: null, hashes: new Set(), asked: new Set(hashes), at: Date.now() })).finally(() => busy.done(key, mark));
 }
 
 /** A text with what it points to: { html, open: [{ url } | { path, dir }] } once at least one link

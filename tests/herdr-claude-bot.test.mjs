@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, inFlight, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -259,6 +259,24 @@ ok("the folder watch moves to a copy that ticks when its own stops", () => {
   assert.equal(tickPlan({ ...read, watcher: now - 2000 }).watch, false);
   assert.equal(tickPlan({ ...read, watcher: now - WATCH_LOST - 1 }).watch, true);
   assert.equal(tickPlan({ ...read, bots: 0, watcher: null }).watch, false);
+});
+ok("work under way holds the next off only until it ends or runs out of time (a copy that closed never ends it)", () => {
+  const f = inFlight(1000);
+  const m = f.begin("a", 100);
+  assert.equal(m, 100);
+  assert.equal(f.has("a", 500), true);
+  assert.equal(f.begin("a", 500), null);
+  assert.equal(f.has("b", 500), false);
+  // Never ended (its copy closed): the next goes ahead after the time.
+  assert.equal(f.has("a", 1100), false);
+  const m2 = f.begin("a", 1100);
+  assert.equal(m2, 1100);
+  // The late end of the old one doesn't end the new one; the new one's does.
+  f.done("a", m);
+  assert.equal(f.has("a", 1200), true);
+  f.done("a", m2);
+  assert.equal(f.has("a", 1200), false);
+  assert.equal(f.begin("a", 1200), 1200);
 });
 ok("another machine's bots are read every 30 s, whatever watches here", () => {
   const now = 1_000_000, read = { now, loadedAt: now - 60000, bots: 1, watcher: Infinity };

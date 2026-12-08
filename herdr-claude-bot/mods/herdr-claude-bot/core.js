@@ -541,7 +541,21 @@ export function worthReading(path, root) {
  *  next. `watch`: watch the folder from this
  *  copy when no copy does, or when the one that does stopped ticking (closed without saying so).
  *  `watcher`: null, Infinity when it is this copy, else when it last ticked. */
-export const STUCK_READ = 60000, WATCH_LOST = 10000;
+export const STUCK_READ = 60000, WATCH_LOST = 5000;
+
+/** Work under way by key (a read of a repo, a bot being started, a machine being reached) that
+ *  counts as over after `ms`: a call awaited by a copy that closed (a reload, a panel gone) never
+ *  ends, and its mark must not hold the next one off for good. `done` only takes the mark it made. */
+export function inFlight(ms) {
+  const marks = new Map(); // key -> when it began
+  const has = (key, now = Date.now()) => marks.has(key) && now - marks.get(key) < ms;
+  return {
+    has,
+    /** Marks `key` begun and returns its mark; null when it is under way already. */
+    begin(key, now = Date.now()) { if (has(key, now)) return null; marks.set(key, now); return now; },
+    done(key, mark) { if (marks.get(key) === mark) marks.delete(key); },
+  };
+}
 /** `remote`: another machine is connected; a watch sees only this computer's folder, so its bots are
  *  read every 30 s whatever watches here. */
 export function tickPlan({ now, force = false, dirty = false, stale = 0, loadedAt = 0, readingSince = 0, reader = Infinity, bots = 0, watcher = null, remote = false }) {

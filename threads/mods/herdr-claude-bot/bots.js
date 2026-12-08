@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -26,7 +26,9 @@ const termName = (id) => termNameOf(splitKey(id).name, get(id)?.cfg);
 const win = () => window()?.platform === "windows";
 
 let bots = []; // [{ id (its key), on, folder, dir, name, look, session, cfg, claude, items, memDir }]
-let loadedAt = 0, loadedSig = "", archivedAt = 0, readingSince = 0, reader = null, everRead = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0, starting = new Set();
+let loadedAt = 0, loadedSig = "", archivedAt = 0, readingSince = 0, reader = null, everRead = false, dirty = true, lastTick = 0, watcher = null, seenOpen = 0;
+// A bot being started or removed (a start that never ended, its copy closed, lets the next one go after 2 min).
+const starting = inFlight(120000);
 // Bots removed in the last minute (key -> when): a read that began before would write their
 // open-work.txt back, and a write there makes the folders it needs.
 const justRemoved = new Map();
@@ -88,18 +90,26 @@ async function loadOn(on) {
   return { out, removed: found.trash.filter((n) => removedOf(n)).length };
 }
 
+let loads = 0;
 async function load() {
-  // Every machine at once; one that can't be reached keeps its bots as last read.
-  const got = await Promise.all(machinesNow().map((on) => loadOn(on).catch(() => null)));
+  // Every machine at once, each shown as soon as it is read: one slow, unreachable or never
+  // answering (its call made by a copy that closed) holds back neither the others nor the panel,
+  // and keeps its bots as last read. Only the latest read lays what it found over the list.
+  const ons = machinesNow(), got = new Map(), mine = ++loads;
+  await Promise.all(ons.map((on) => loadOn(on).catch(() => null).then((r) => { got.set(on, r); if (mine === loads) take(ons, got); })));
+}
+function take(ons, got) {
   const out = [];
   let removed = 0;
   const removedBy = {}; // machine ("" for this computer) -> how many removed bots it keeps
-  machinesNow().forEach((on, i) => {
-    if (got[i]) { out.push(...got[i].out); removed += got[i].removed; removedBy[on ?? ""] = got[i].removed; }
+  for (const on of ons) {
+    const r = got.get(on);
+    if (r) { out.push(...r.out); removed += r.removed; removedBy[on ?? ""] = r.removed; }
     else { out.push(...bots.filter((b) => b.on === on)); removedBy[on ?? ""] = lastRemovedBy[on ?? ""] ?? 0; }
-  });
+  }
   lastRemovedBy = removedBy;
   bots = out; everRead = true;
+  publish();
   // The other copies redraw when this changes, so only when what was read did.
   const sig = JSON.stringify(out);
   if (sig !== loadedSig) { loadedSig = sig; setShared("herdr-claude-bot.rev", Date.now()); }
@@ -262,7 +272,7 @@ function asked() {
 /** Keeps each bot's chats.json (its chats, and which conversation started each sub-agent) and the
  *  session its own conversation holds (bot.json, which a start resumes) up to date with what runs:
  *  written only when they change. */
-const syncing = new Set();
+const syncing = inFlight(90000);
 function chatsSync() {
   for (const b of bots) {
     if (syncing.has(b.id) || !b.saved) continue;
@@ -277,7 +287,7 @@ function chatsSync() {
     // Its own conversation's session now (a /clear starts another), for the next start to resume.
     const now = term?.agentRuns ? b.sessions?.get(main) : null, cfgNext = now && (now !== b.cfg.session || !b.cfg.tracked) ? { ...b.cfg, session: now, tracked: true } : null;
     if (want === had && !cfgNext) continue;
-    syncing.add(b.id);
+    const mark = syncing.begin(b.id);
     (async () => {
       if (want !== had) {
         // A closed chat Claude kept nothing of (closed before anything was said) can't come back: not listed.
@@ -286,7 +296,7 @@ function chatsSync() {
         await writeOver(`${b.dir}/.claude/chats.json`, JSON.stringify(out, null, 2) + "\n", b.on); b.saved = out; if (workersMoved) dirty = true;
       }
       if (cfgNext && (await put(`${b.dir}/bot.json`, JSON.stringify(cfgNext, null, 2) + "\n", b.on))) { b.cfg = cfgNext; b.session = now; }
-    })().catch(() => {}).finally(() => syncing.delete(b.id));
+    })().catch(() => {}).finally(() => syncing.done(b.id, mark));
   }
 }
 
@@ -391,6 +401,8 @@ export const release = (owner) => {
   if (reader === owner) { reader = null; readingSince = 0; }
 };
 export const changed = () => { dirty = true; lastTick = 0; setShared("herdr-claude-bot.stale", Date.now()); };
+/** Reads again now, whatever read is under way (the panel's Try again: one that never ended holds nothing). */
+export const retry = () => { readingSince = 0; reader = null; changed(); };
 
 /** The person accepts a done item (its card's ✓): `accepted: <local time>` goes in its header and
  *  it moves to Finished; `undo` takes the line out again. The bot isn't told: what it did is done. */
@@ -583,8 +595,8 @@ export async function open(id, cx, fresh = false) {
   if (!get(id)) await load();
   const term = terminalOf(id);
   if (term?.agentRuns && !fresh) { reveal(term.address, 10, cx); return; }
-  if (starting.has(id)) return;
-  starting.add(id);
+  const mark = starting.begin(id);
+  if (!mark) return;
   try {
     await load();
     const b = get(id);
@@ -613,7 +625,7 @@ export async function open(id, cx, fresh = false) {
     for (const c of back) await startChat(b, c, cx, false).catch(() => {});
   } catch (e) {
     notify({ title: "Couldn't start the bot", body: String(e?.message ?? e), level: "error" });
-  } finally { starting.delete(id); }
+  } finally { starting.done(id, mark); }
 }
 
 /** Starts Claude in a bot's folder, in a tab of the Bots space: like `hc run --bg --keep`, but at its
@@ -793,8 +805,8 @@ export async function purge(key) {
 export async function remove(id) {
   const b = get(id);
   if (!b || !/^[a-z0-9-]+$/.test(b.folder)) throw new Error("No such bot.");
-  if (starting.has(id)) throw new Error("It is starting. Try again in a moment.");
-  starting.add(id);
+  const mark = starting.begin(id);
+  if (!mark) throw new Error("It is starting. Try again in a moment.");
   try {
     const term = terminalOf(id);
     if (term) {
@@ -813,5 +825,5 @@ export async function remove(id) {
     publish();
     changed();
     return to;
-  } finally { starting.delete(id); }
+  } finally { starting.done(id, mark); }
 }
