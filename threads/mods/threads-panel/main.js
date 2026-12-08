@@ -99,7 +99,7 @@ export default class PanelTabs extends View {
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); close(); }).child(icon("x", 11))));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     if (props()?.part === "watch") return this.watchBar(t);
     const body = find(layout(), "panel-body");
@@ -112,10 +112,15 @@ export default class PanelTabs extends View {
     const subs = th?.subs.filter((k) => k.agent) ?? [];
     const bot = botShown();
     // The bot's tab went away (another tab is in view): its panel goes with it. Not while a bot was
-    // just asked for (a click on it): its tab is on the way, a started one's a moment later.
+    // just asked for (a click on it): its tab is on the way, a started one's a moment later. Left
+    // meanwhile, nothing may draw this again: it looks once more when that wait ends.
     const asked = shared("herdr-claude-bot.open"), coming = asked && Date.now() - asked.at < 15000;
     if (active === "bot-work" && !bot && !coming) { if (!this.leftBot) { this.leftBot = true; run("layout.select", { stack: "panel-body", child: "agents" }); } }
     else this.leftBot = false;
+    if (active === "bot-work" && !bot && coming && this.recheck !== asked.at) {
+      this.recheck = asked.at;
+      cx.timer.after(15100 - (Date.now() - asked.at), (cx) => cx.notify());
+    }
     return h_flex().size_full().px(8).gap(2).items_center().bg(t.canvas).border_b(1).border_color(t.border)
       .child(h_flex().id("pt-scroll").flex_1().min_w(0).gap(2).items_center().overflow_x_scroll()
         // Only the shown tab keeps its label; the others are icons (Agents keeps its count).
