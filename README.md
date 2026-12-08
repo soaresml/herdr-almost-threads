@@ -106,7 +106,9 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
   view; otherwise it opens to show its result, where files, links, commits and PRs open, and its
   sub-agents. Tasks and Memory
   get a dot when something changed that you haven't seen yet. Work that
-  is stuck says why, with a button to ask the bot about it. Work finished over 30 days ago moves
+  is stuck says why, with a button to ask the bot about it. The bot keeps each task in a plain
+  file in its `work/`, written through a small command the mod gives it, so a task's number,
+  status, question and result are always ones the panel can read. Work finished over 30 days ago moves
   to the bot's `work/archive/`. The @
   on any task, sub-agent or memory puts it in the bot's input, to say what to do with it.
 - **More than one conversation.** Start another chat with the bot (New chat in its menu, or a

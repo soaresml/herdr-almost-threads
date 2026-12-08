@@ -1,8 +1,9 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -68,7 +69,7 @@ ok("newest across sources", () => {
 ok("rules stay short and name the work folder", () => {
   const r = RULES("C:/h/.herdr-claude-bot/bots/b1", [{ project: "C:/code/x", index: "C:/h/.claude/projects/C--code-x/memory/MEMORY.md" }]);
   assert.ok(r.includes("C:/h/.herdr-claude-bot/bots/b1/work/"));
-  assert.ok(r.includes("for each piece of work you hand out") && !r.includes("## Log") && !r.includes("done_means"));
+  assert.ok(r.includes("Each piece of work you hand out has a file") && !r.includes("## Log") && !r.includes("done_means"));
   assert.ok(r.includes('hc send <name> "<task>"') && !r.includes("limit of sub-agents"));
   assert.ok(r.includes("-- claude ") && r.includes("-- codex "));
   assert.ok(r.includes("  C:/code/x: C:/h/.claude/projects/C--code-x/memory/MEMORY.md"));
@@ -717,5 +718,217 @@ if (sh) ok("chats: the session hooks, run (sh)", () => {
     r = hook(openWorkHook(dir), "t9", S2);
     assert.equal(r.stdout.replace(/\r/g, ""), "Open work items in work/ (read an item's file before you go on with it):\n- 044-a.md: Mine: a title with a colon (working) — another chat's\n- 045-b.md: Theirs (needs_you)\n- 046-c.md: Nobody's (waiting)\n");
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---- The work command (work.js), run in sh as a bot runs it -------------------------------------
+const workBot = () => {
+  const root = mkdtempSync(`${tmpdir()}/hcb-work-`).replace(/\\/g, "/"), dir = `${root}/bots/zz-w`;
+  mkdirSync(`${dir}/.claude`, { recursive: true });
+  writeFileSync(`${dir}/.claude/work`, WORK_SH);
+  // term: HC_TERMINAL_ID; input: stdin (closed after it).
+  const run = (args, { input = "", term = "t1", session = "" } = {}) => {
+    const r = spawnSync(sh, [`${dir}/.claude/work`, ...args], { input, encoding: "utf8", env: { ...process.env, HC_TERMINAL_ID: term, CLAUDE_CODE_SESSION_ID: session } });
+    return { code: r.status, out: r.stdout.replace(/\r/g, ""), err: r.stderr.replace(/\r/g, "") };
+  };
+  const file = (name) => readFileSync(`${dir}/work/${name}`, "utf8");
+  const item = (name) => parseWork(file(name), `${dir}/work/${name}`);
+  return { root, dir, run, file, item, done: () => rmSync(root, { recursive: true, force: true }) };
+};
+ok("work command: its text is a plain sh script", () => {
+  assert.ok(!WORK_SH.includes("\r"));
+  assert.ok(WORK_SH.startsWith("# work: "));
+});
+if (sh) ok("work command: new, set, list; texts as they are", () => {
+  const w = workBot();
+  try {
+    writeFileSync(`${w.dir}/.claude/sessions.txt`, `t1\t${S1}\nt2\t${S2}\nt1\t${S3}\n`);
+    const task = "Fix it: line 1\n第二行 with 'quotes', \"double\", $HOME, `ticks` and C:\\path\\n\n\n- a list";
+    let r = w.run(["new", "Fix: the \"flash\" \\ 中文", "--project", "C:/code/x", "--worker", "w1", "--task", "-"], { input: task + "\n" });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out, "001-fix-the-flash.md\n");
+    assert.equal(w.file("001-fix-the-flash.md"), `---\nid: 1\ntitle: Fix: the "flash" \\ 中文\nstatus: working\nproject: C:/code/x\nworkers: [w1]\nwaiting_for:\n---\n## Task\n${task}\n`);
+    let i = w.item("001-fix-the-flash.md");
+    assert.deepEqual([i.id, i.title, i.status, i.project, i.workers], ["1", "Fix: the \"flash\" \\ 中文", "working", "C:/code/x", ["w1"]]);
+    // A title with no letters a file name can take; the next number.
+    assert.equal(w.run(["new", "只有中文", "--project", "P"]).out, "002-work.md\n");
+    // Needs you: its Question, multi-line from stdin.
+    r = w.run(["set", "1", "needs_you", "--ask", "-", "--worker", "w2", "--worker", "w1"], { input: "Ship it?\n- Yes, 'now'\n- Later \\o/" });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out, "001-fix-the-flash.md: needs_you\n");
+    i = w.item("001-fix-the-flash.md");
+    assert.deepEqual([i.status, i.question, i.workers], ["needs_you", "Ship it?\n- Yes, 'now'\n- Later \\o/", ["w1", "w2"]]);
+    // Waiting: what for; the Question goes with needs_you; a Result added as given.
+    r = w.run(["set", "001-fix-the-flash.md", "waiting", "--for", "the person's OK", "--result", "Tried A; it failed."]);
+    assert.equal(r.code, 0, r.err);
+    i = w.item("001-fix-the-flash.md");
+    assert.deepEqual([i.status, i.waiting_for, i.question, i.result], ["waiting", "the person's OK", "", "Tried A; it failed."]);
+    // Done: the Result grows; what it waits for goes; the task stays.
+    r = w.run(["set", "1", "done", "--result", "-"], { input: "Changed X.\nTests: 12 passed.\n" });
+    assert.equal(r.code, 0, r.err);
+    i = w.item("001-fix-the-flash.md");
+    assert.deepEqual([i.status, i.waiting_for, i.result], ["done", "", "Tried A; it failed.\n\nChanged X.\nTests: 12 passed."]);
+    assert.ok(w.file("001-fix-the-flash.md").includes(`## Task\n${task}\n## Result\n`));
+    // The open ones, for the bot itself.
+    assert.equal(w.run(["list"]).out, "002-work.md  working  只有中文\n");
+    w.run(["set", "2", "canceled"]);
+    assert.equal(w.run(["list"]).out, "No open work items.\n");
+    // Who made each (the terminal and the session it holds now, the session hook's), and every change.
+    assert.deepEqual(parseMade(readFileSync(`${w.dir}/.claude/work-made.txt`, "utf8")).get("001-fix-the-flash.md"), { term: "t1", session: S3 });
+    const log = readFileSync(`${w.dir}/.claude/work-log.tsv`, "utf8").trim().split("\n").map((l) => l.split("\t"));
+    assert.deepEqual(log.map((l) => [l[1], l[3], l[4].split(" ")[0]]), [["t1", "001-fix-the-flash.md", "new"], ["t1", "002-work.md", "new"], ["t1", "001-fix-the-flash.md", "set"], ["t1", "001-fix-the-flash.md", "set"], ["t1", "001-fix-the-flash.md", "set"], ["t1", "002-work.md", "set"]]);
+    assert.ok(log.every((l) => l.length === 5 && /^\d{4}-\d\d-\d\dT/.test(l[0])));
+    // Nothing of it in work/ for the mod to take as an item.
+    assert.deepEqual(readdirSync(`${w.dir}/work`).sort(), ["001-fix-the-flash.md", "002-work.md"]);
+  } finally { w.done(); }
+});
+if (sh) ok("work command: refusals say how to fix the call", () => {
+  const w = workBot();
+  try {
+    w.run(["new", "A", "--project", "P"]);
+    const no = (args, has, input = "") => { const r = w.run(args, { input }); assert.equal(r.code, 2, args.join(" ")); assert.ok(r.err.startsWith("work: ") && r.err.includes(has), r.err); assert.equal(r.out, ""); };
+    const cmd = "sh ~/.herdr-claude-bot/bots/zz-w/.claude/work";
+    no(["new", "A"], "--project <its folder");
+    no(["new", "--project", "P"], `${cmd} new "<title>" --project <folder>`);
+    no(["new", "A", "B", "--project", "P"], "one quoted argument");
+    no(["new", "A", "--project", "P", "--status", "x"], "new doesn't take --status");
+    no(["set", "1", "finished"], "\"finished\" isn't a status: use working, waiting, needs_you, done or canceled");
+    no(["set", "1", "needs_you"], `${cmd} set 1 needs_you --ask "<question>"`);
+    no(["set", "1", "needs_you", "--ask", "-"], "needs_you needs", "  \n");
+    no(["set", "1", "waiting"], `${cmd} set 1 waiting --for "<what>"`);
+    no(["set", "1", "working", "--for", "x"], "--for goes with waiting only");
+    no(["set", "1", "working", "--ask", "x"], "--ask goes with needs_you only");
+    no(["set", "1", "done"], `done needs a Result: what changed and how you checked it. ${cmd} set 1 done --result - <<'EOF'`);
+    no(["set", "1", "needs_you", "--ask", "-", "--result", "-"], "only one text can be -");
+    no(["set", "1"], "say what changes");
+    no(["set", "9", "done"], `there is no work item 9 in work/. The open ones: ${cmd} list`);
+    no(["set", "x1", "done"], "\"x1\" isn't a work item's number or file name");
+    // Its file name without .md, as a bot may give it (seen with a real bot).
+    assert.equal(w.run(["set", "001-a", "waiting", "--for", "x"]).code, 0);
+    assert.equal(w.run(["set", "001-a", "working"]).code, 0);
+    assert.ok(w.file("001-a.md").includes("\nwaiting_for:\n"));
+    no(["frob"], "Usage:");
+    // A number two items share (two conversations before the command): by its file name then.
+    writeFileSync(`${w.dir}/work/001-other.md`, "---\nid: 1\ntitle: Other\nstatus: working\n---\n");
+    no(["set", "1", "canceled"], "more than one work item is 1 (001-a.md 001-other.md): give its file name instead");
+    assert.equal(w.run(["set", "001-other.md", "canceled"]).code, 0);
+    // Nothing was changed by a refused call.
+    assert.equal(w.item("001-a.md").status, "working");
+    assert.equal(w.file("001-a.md").includes("Question"), false);
+  } finally { w.done(); }
+});
+if (sh) ok("work command: reads stdin only for a text given as -", () => {
+  const w = workBot();
+  try {
+    w.run(["new", "A", "--project", "P"]);
+    // A Bash call with a heredoc in it leaves its other commands a stdin that stays open: never read it.
+    // (The pipe waits for sleep: when the command ended is when it touched its stamp.)
+    const t = Date.now(), r = spawnSync(sh, ["-c", `sleep 4 | { sh "${w.dir}/.claude/work" set 1 working --worker w9 && : > "${w.root}/stamp"; }`], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    const took = statSync(`${w.root}/stamp`).mtimeMs - t;
+    assert.ok(took < 3000, `${took} ms`);
+    assert.deepEqual(w.item("001-a.md").workers, ["w9"]);
+  } finally { w.done(); }
+});
+if (sh) ok("work command: two conversations at once never take one number", () => {
+  const w = workBot();
+  try {
+    const r = spawnSync(sh, ["-c", `for i in 1 2 3 4 5 6 7 8; do HC_TERMINAL_ID=t$i sh "${w.dir}/.claude/work" new "Item $i" --project P </dev/null & done; wait`], { encoding: "utf8" });
+    assert.equal(r.stderr, "");
+    const names = readdirSync(`${w.dir}/work`).sort();
+    assert.equal(names.length, 8);
+    assert.deepEqual(names.map((n) => n.slice(0, 3)), ["001", "002", "003", "004", "005", "006", "007", "008"]);
+    // Each made by its own conversation.
+    const made = parseMade(readFileSync(`${w.dir}/.claude/work-made.txt`, "utf8"));
+    for (const n of names) assert.equal(made.get(n).term, `t${w.item(n).title.slice(5)}`);
+    // The next one goes past the archive's numbers too.
+    mkdirSync(`${w.dir}/work/archive`);
+    writeFileSync(`${w.dir}/work/archive/031-old.md`, "---\ntitle: Old\nstatus: done\n---\n");
+    assert.equal(w.run(["new", "After", "--project", "P"]).out, "032-after.md\n");
+  } finally { w.done(); }
+});
+if (sh) ok("work command: a file from before it (any format a bot wrote) is changed in place", () => {
+  const w = workBot();
+  try {
+    mkdirSync(`${w.dir}/work`);
+    const old = "---\r\nid: 12\r\ntitle: \"Fix: the flash\"\r\nstatus: needs_you\r\nproject: C:/code/x\r\nworkers: [w12-fix, \"t41\"]\r\n---\r\n## Question\r\nShip it?\r\n\r\n## Result\r\nTests pass\r\n## Log\r\n- 20:31: started\r\n";
+    writeFileSync(`${w.dir}/work/012-fix.md`, old);
+    const r = w.run(["set", "12", "done", "--worker", "t41", "--worker", "t50"]);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(w.file("012-fix.md"), "---\nid: 12\ntitle: \"Fix: the flash\"\nstatus: done\nproject: C:/code/x\nworkers: [w12-fix, t41, t50]\n---\n## Result\nTests pass\n## Log\n- 20:31: started\n");
+    // No workers or waiting_for lines: added when needed. Needs you's Question goes before the Result.
+    writeFileSync(`${w.dir}/work/013-bare.md`, "---\ntitle: Bare\nstatus: working\n---\nNotes before any section.\n## Result\nSo far\n");
+    w.run(["set", "13", "needs_you", "--ask", "Which one?", "--worker", "w"]);
+    assert.equal(w.file("013-bare.md"), "---\ntitle: Bare\nstatus: needs_you\nworkers: [w]\n---\nNotes before any section.\n## Question\nWhich one?\n## Result\nSo far\n");
+    w.run(["set", "13", "waiting", "--for", "CI"]);
+    assert.equal(w.item("013-bare.md").waiting_for, "CI");
+    // Not a work item: left as it is.
+    writeFileSync(`${w.dir}/work/014-notes.md`, "just notes\n");
+    const n = w.run(["set", "14", "working"]);
+    assert.equal(n.code, 2);
+    assert.ok(n.err.includes("no --- header"));
+    assert.equal(w.file("014-notes.md"), "just notes\n");
+  } finally { w.done(); }
+});
+if (sh) ok("work command: the write hook writes down who made an item written by hand", () => {
+  const w = workBot();
+  try {
+    mkdirSync(`${w.dir}/work`);
+    writeFileSync(`${w.dir}/work/005-hand.md`, "---\ntitle: Hand\nstatus: working\n---\n");
+    const hook = (path, term, session, tool = "Write") => spawnSync(sh, ["-c", workHook(w.dir)], { input: JSON.stringify({ session_id: session, hook_event_name: "PostToolUse", tool_name: tool, tool_input: { file_path: path, content: '"file_path": "C:\\\\elsewhere\\\\work\\\\x.md"' } }), encoding: "utf8", env: { ...process.env, HC_TERMINAL_ID: term } });
+    // Claude on Windows names it with backslashes.
+    let r = hook(w.dir.replace(/\//g, "\\") + "\\work\\005-hand.md", "t3", S2);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, "");
+    // A later write by another conversation doesn't take it over; other files aren't work items.
+    hook(`${w.dir}/work/005-hand.md`, "t4", S3, "Edit");
+    hook(`${w.dir}/CLAUDE.md`, "t4", S3);
+    hook(`${w.dir}/work/reports/005.md`, "t4", S3);
+    hook(`${w.root}/bots/zz-other/work/005-hand.md`, "t4", S3);
+    const made = readFileSync(`${w.dir}/.claude/work-made.txt`, "utf8").trim().split("\n");
+    assert.equal(made.length, 1);
+    assert.deepEqual(parseMade(made.join("\n")).get("005-hand.md"), { term: "t3", session: S2 });
+    assert.equal(readFileSync(`${w.dir}/.claude/work-log.tsv`, "utf8").trim().split("\n").length, 2);
+    // Without the command there (a bot from before it): nothing printed, nothing failed.
+    rmSync(`${w.dir}/.claude/work`);
+    r = hook(`${w.dir}/work/005-hand.md`, "t3", S2);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout + r.stderr, "");
+  } finally { w.done(); }
+});
+ok("work command: which conversation made an item", () => {
+  const made = parseMade(`001-a.md\tt1\t${S1}\t2026\n001-a.md\tt9\t${S2}\t2026\n002-b.md\tt7\t-\t2026\n003-c.md\t\t${S3}\n\nbad\n`);
+  assert.deepEqual([...made.keys()], ["001-a.md", "002-b.md", "003-c.md"]);
+  assert.deepEqual(made.get("001-a.md"), { term: "t1", session: S1 });
+  assert.deepEqual(made.get("002-b.md"), { term: "t7", session: "" });
+  const chats = [{ id: "c1", session: S2, term: "t5", open: true }, { id: "c2", session: null, term: "t7", open: true }];
+  const ctx = { mainSession: S1, mainTerm: "t1", chats, sessions: new Map([["t1", S1], ["t5", S2], ["t6", S2]]) };
+  const of = (term, session) => chatOfMade({ term, session }, ctx);
+  assert.equal(of("t1", S1), "main");
+  assert.equal(of("t9", S2), "c1"); // that chat resumed in another terminal
+  assert.equal(of("t1", "0ld-session-0"), "main"); // the bot's own, before a /clear
+  assert.equal(of("t6", "0ld-session-0"), "c1"); // a chat's terminal, before its /clear
+  assert.equal(of("t7", ""), "c2"); // a chat with no session yet
+  assert.equal(of("t8", S3), null); // a conversation gone: everyone's
+  assert.equal(chatOfMade(undefined, ctx), null);
+});
+ok("rules: work items in the work command's words, shorter than the file format they replace", () => {
+  const r = RULES("C:/Users/me/.herdr-claude-bot/bots/zz-w");
+  const section = r.split("## Work items\n")[1].split("\n## ")[0].trim().split("\n");
+  assert.equal(section.length, 5);
+  assert.ok(section.slice(1, 4).every((l) => l.startsWith("  sh ~/.herdr-claude-bot/bots/zz-w/.claude/work ")));
+  assert.ok(!/^---$|^status: /m.test(r));
+});
+if (sh) ok("work command: the rules' calls run as written", () => {
+  const w = workBot();
+  try {
+    const lines = RULES(w.dir).split("## Work items\n")[1].split("\n").filter((l) => l.startsWith("  sh "));
+    const call = (l, fill) => spawnSync(sh, ["-c", fill(l.trim()).replace("sh ~/.herdr-claude-bot/bots/zz-w/.claude/work", `sh "${w.dir}/.claude/work"`)], { input: "The task.", encoding: "utf8" });
+    let r = call(lines[0], (l) => l.replace("<title>", "From the rules").replace("<folder>", "P").replace("<sub-agent>", "w1"));
+    assert.equal(r.stdout.trim(), "001-from-the-rules.md", r.stderr);
+    r = call(lines[1], (l) => l.replace(/\[--for[^\]]*\] \[--ask[^\]]*\] /, "").replace("<id>", "1").replace("<status>", "done").replace("[--result <text>]", "--result -").replace("[--worker <sub-agent>]", ""));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(w.item("001-from-the-rules.md").result, "The task.");
+    assert.equal(call(lines[2], (l) => l).stdout.trim(), "No open work items.");
+  } finally { w.done(); }
 });
 console.log(`\n${n} passed`);

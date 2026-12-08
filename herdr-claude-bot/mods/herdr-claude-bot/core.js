@@ -154,20 +154,11 @@ You are a long-running bot in Herdr. This folder is yours: CLAUDE.md says who yo
 - Don't write a project's CLAUDE.md or AGENTS.md unless the person asks.
 
 ## Work items
-Keep a file in ${dir}/work/ for each piece of work you hand out, named like 012-short-title.md; more work on the same thing goes back into its file. What you do yourself needs none.
----
-id: 12
-title: Short title
-status: working
-project: C:/path/to/project
-workers: [sub-agent-name]
-waiting_for:
----
-## Question
-Only while status is needs_you: what the person has to decide.
-## Result
-Needed for done: what changed and how you checked it.
-Status is working, needs_you, waiting (say what for), done or canceled. Change the file when its status changes, and each time one of its sub-agents finishes.
+Each piece of work you hand out has a file in ${dir}/work/; more work on the same thing goes back into it. What you do yourself needs none. Change the files only with these commands, in Bash; a text given as - comes from stdin (<<'EOF'):
+  sh ~/.herdr-claude-bot/bots/${base(dir)}/.claude/work new "<title>" --project <folder> --worker <sub-agent> --task -
+  sh ~/.herdr-claude-bot/bots/${base(dir)}/.claude/work set <id> <status> [--for <what it waits for>] [--ask <what the person decides>] [--result <text>] [--worker <sub-agent>]
+  sh ~/.herdr-claude-bot/bots/${base(dir)}/.claude/work list
+Status is working, needs_you (anything the person has to decide or answer: --ask), waiting (on anything else: --for), done (once its Result says what changed and how it was checked) or canceled. Set it when it changes, and add to the Result each time one of its sub-agents finishes.
 
 ## Memory
 - The work you hand out and its status live only in work/. Everything else you keep goes in memory: about the person, how you run the work, or anything they ask you to remember, in your auto memory; what is only about one project, in that project's memory instead (the folder of its index below).
@@ -406,6 +397,36 @@ export function ownWorkers(workers, subs, chatOf, named) {
  *  ("main" or a chat id); null: not known, it is everyone's. */
 export const chatOfItem = (item, workers) => item.workers.map((w) => workers?.[w]).find(Boolean) ?? null;
 
+/** Which conversation made each work item, as the work command and its write hook keep it
+ *  (.claude/work-made.txt, "<file>\t<terminal>\t<session>\t<time>" lines, the first for a file
+ *  counts): Map(file -> { term, session }). */
+export function parseMade(text) {
+  const out = new Map();
+  for (const line of (text ?? "").split(/\r?\n/)) {
+    const [file, term, session] = line.split("\t").map((s) => (s ?? "").trim().replace(/^-$/, ""));
+    if (file && (term || session) && !out.has(file)) out.set(file, { term, session });
+  }
+  return out;
+}
+/** The conversation that made an item (parseMade's): "main" (the bot's own), a chat id, or null
+ *  when it is none of them now. By its session, else by the session its terminal holds now (a /clear
+ *  starts another), else by the terminal. `mainSession`, `mainTerm`: the bot's own conversation's;
+ *  `chats`: chats.json's; `sessions`: parseSessions. */
+export function chatOfMade(made, { mainSession, mainTerm, chats, sessions }) {
+  if (!made) return null;
+  for (const s of [made.session, made.term ? sessions.get(made.term) : null]) {
+    if (!s) continue;
+    if (s === mainSession) return "main";
+    const c = chats.find((x) => x.session === s);
+    if (c) return c.id;
+  }
+  if (made.term && made.term === mainTerm) return "main";
+  return chats.find((x) => x.open && x.term === made.term)?.id ?? null;
+}
+/** The hook that writes down which conversation made a work item it writes by hand (Write, Edit):
+ *  the work command's, which prints nothing and never fails the tool. */
+export const workHook = (dir) => `sh "${dir}/.claude/work" _wrote 2>/dev/null; true`;
+
 /** Work items that share a number: [[file, file, …]] (a bot in two conversations may take the same next one). */
 export function sameNumbers(items) {
   const by = new Map();
@@ -415,14 +436,14 @@ export function sameNumbers(items) {
 
 /** Whether a change the bots' folder watch saw can change what the lists show: not pictures and
  *  other binary files, not the bots' .claude/ (this mod and Claude write there) but for the session
- *  hook's sessions.txt, and not what is under a work/ folder's own folders (reports, archive/). */
+ *  hooks' sessions.txt and work-made.txt, and not what is under a work/ folder's own folders (reports, archive/). */
 export function worthReading(path, root) {
   const p = slashes(path), r = slashes(root);
   if (/\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|zip|gz|mp4|webm|mov)$/i.test(p)) return false;
   if (!p.toLowerCase().startsWith(r.toLowerCase() + "/")) return true;
   const rest = p.slice(r.length + 1).split("/");
   if (rest[0] !== "bots" || rest.length < 3) return true;
-  if (rest[2] === ".claude") return rest.length === 4 && rest[3] === "sessions.txt";
+  if (rest[2] === ".claude") return rest.length === 4 && (rest[3] === "sessions.txt" || rest[3] === "work-made.txt");
   return !(rest[2] === "work" && rest.length > 4);
 }
 
@@ -497,15 +518,15 @@ const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
 /** The program call that reads a bots' folder on a machine in one go, each line kind after \x1e:
  *  "B\t<bot>" for each bot's folder, "W\t<bot>\t<file>\t<ms>" for each file in its work/ (when it last changed), "T\t<name>" for
  *  each removed bot, and "C\t<bot>\t<file>" before the text of its bot.json, CLAUDE.md,
- *  .claude/open-work.txt, .claude/open-work-owners.txt, .claude/chats.json, .claude/sessions.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
+ *  .claude/open-work.txt, .claude/open-work-owners.txt, .claude/chats.json, .claude/sessions.txt, .claude/work-made.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
 export function scanCall(root, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
     + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0}};`
-    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');`
+    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');C $b '.claude/work-made.txt' (Join-Path $d '.claude\\work-made.txt');`
     + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
     + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
   return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; cat "$3"; printf '\\n'; }; }; `
-    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; `
+    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; c "$n" .claude/work-made.txt "\${b}.claude/work-made.txt"; `
     + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null); printf '\\036W\\t%s\\t%s\\t%s000\\n' "$n" "$w" "$m"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
     + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
 }

@@ -7,7 +7,8 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack } from "./core.js";
+import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
 export const SPACE = "herdr-claude-bots";
@@ -60,20 +61,20 @@ async function loadOn(on) {
     const files = found.bots.get(folder).filter((n) => n.endsWith(".md"));
     const texts = await Promise.all(files.map((n) => text(`work/${n}`)));
     const items = files.map((n, i) => { const w = parseWork(texts[i], `${dir}/work/${n}`); return w && { ...w, at: timeOf(folder, n) }; }).filter(Boolean);
-    // Its chats, and which session each of its terminals holds (the session hook's).
-    const [chatsText, sessionsText] = await Promise.all([text(".claude/chats.json"), text(".claude/sessions.txt")]);
-    const saved = parseChats(chatsText), sessions = parseSessions(sessionsText);
+    // Its chats, which session each of its terminals holds (the session hook's) and which conversation made each item (the work command's).
+    const [chatsText, sessionsText, madeText] = await Promise.all([text(".claude/chats.json"), text(".claude/sessions.txt"), text(".claude/work-made.txt")]);
+    const saved = parseChats(chatsText), sessions = parseSessions(sessionsText), made = parseMade(madeText);
     // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
     if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
       // The list for people, and whose each item is beside it (the hook marks another chat's).
-      const files = [["open-work.txt", openWorkText(items)], ["open-work-owners.txt", openWorkOwners(items, ownerFrom({ id: keyOf(on, folder), on, cfg, saved }))]];
+      const files = [["open-work.txt", openWorkText(items)], ["open-work-owners.txt", openWorkOwners(items, ownerFrom({ id: keyOf(on, folder), on, cfg, saved, sessions, made }))]];
       for (const [name, want] of files) {
         if (!found.texts) await put(`${dir}/.claude/${name}`, want, on);
         else if (!sameText(found.texts.get(`${folder}/.claude/${name}`) ?? null, want)) await writeOver(`${dir}/.claude/${name}`, want, on).catch(() => {});
       }
     }
     // Its memory is read only while the Memory tab shows it (memory.js).
-    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, saved, sessions, memDir: memoryDir(w.home, dir), claude: await text("CLAUDE.md") });
+    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, saved, sessions, made, memDir: memoryDir(w.home, dir), claude: await text("CLAUDE.md") });
   }
   return { out, removed: found.trash.filter((n) => removedOf(n)).length };
 }
@@ -129,11 +130,18 @@ export function chatsOf(b, term = terminalOf(b.id)) {
   });
   return { live, earlier: r.earlier.map((c) => ({ id: c.id, title: c.title || `${b.name} chat`, at: c.at, session: c.session })), saved: r.saved };
 }
+/** The conversation a work item belongs to: the one that made it (the work command and its write
+ *  hook keep it), else the one its sub-agents were started from. "main", a chat id or null. */
+function chatOfWork(b, chats, mainTerm) {
+  const ctx = { mainSession: b.cfg?.session ?? "", mainTerm, chats, sessions: b.sessions ?? new Map() };
+  return (i) => chatOfMade(b.made?.get(base(i.file)), ctx) ?? chatOfItem(i, b.saved?.workers);
+}
 /** Whose an open item is, for open-work-owners.txt: the bot's own conversation's or a chat's, { term, session }. */
 function ownerFrom(b) {
   const main = terminals().find((k) => k.state === "live" && machineOf(k.address) === b.on && k.name === termNameOf(splitKey(b.id).name, b.cfg));
+  const chatOf = chatOfWork(b, b.saved.chats, main ? bareAddress(main.address) : "");
   return (i) => {
-    const c = chatOfItem(i, b.saved.workers);
+    const c = chatOf(i);
     if (c === "main") return { term: main ? bareAddress(main.address) : "", session: b.cfg?.session ?? "" };
     const chat = c && b.saved.chats.find((x) => x.id === c);
     return chat ? { term: chat.open ? chat.term : "", session: chat.session ?? "" } : null;
@@ -159,7 +167,8 @@ export function view(id) {
   // A turn in any of its conversations counts as the bot at work.
   const botWorking = term?.status === "working" || chats.live.some((c) => c.status === "working"), own = owners(b.items), said = (shared("herdr-claude-bot.said") ?? {})[id] ?? 0;
   // A chat's work (not the bot's own conversation's, nor one nobody knows): its name by the title.
-  const chatName = (i) => { const c = chatOfItem(i, chats.saved.workers); return c && c !== "main" ? titled.get(c) ?? (chatOf.get(c)?.title || "another chat") : null; };
+  const chatOfItemNow = chatOfWork({ ...b, saved: chats.saved }, chats.saved.chats, term ? bareAddress(term.address) : "");
+  const chatName = (i) => { const c = chatOfItemNow(i); return c && c !== "main" ? titled.get(c) ?? (chatOf.get(c)?.title || "another chat") : null; };
   const items = sortWork(b.items.map((i) => {
     const mine = (w) => own.get(w) === i.file, state = stateOf(i, live, botWorking, mine), agent = approver(i, live, mine);
     // When what it shows last changed: its file, or a sub-agent of it that changed state since.
@@ -447,7 +456,7 @@ export async function update(id, { name, avatar, color }) {
 
 // The bot's .claude/settings.json, written at each start (the person's own choices go to
 // settings.local.json, which Claude writes and this leaves alone): its projects readable and their
-// memory writable (what is only about one project goes there), its folder and the hc commands it works with allowed, and hooks
+// memory writable (what is only about one project goes there), its folder, its work command (work.js) and the hc commands it works with allowed, and hooks
 // that keep its open work in mind when a conversation starts, is cleared or compacted (a resumed one
 // has it already): the list of open items this mod keeps in .claude/open-work.txt (Claude Code runs
 // hooks in Git Bash on Windows, sh elsewhere), and that write down each terminal's session.
@@ -455,12 +464,14 @@ const shells = (rule) => [`Bash(${rule})`, `PowerShell(${rule})`];
 const settingsFor = (id, dir, projects) => JSON.stringify({
   permissions: {
     additionalDirectories: projects,
-    allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.flatMap((p) => [`Read(${memoryDir("~", p)}/**)`, `Edit(${memoryDir("~", p)}/**)`]), ...["hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
+    allow: [`Edit(~/.herdr-claude-bot/bots/${id}/**)`, ...projects.flatMap((p) => [`Read(${memoryDir("~", p)}/**)`, `Edit(${memoryDir("~", p)}/**)`]), ...[`sh ~/.herdr-claude-bot/bots/${id}/.claude/work *`, "hc run --bg *", "hc read *", "hc ls*", "hc get *", "hc send *", "hc wait *", "git diff*", "git status*", "git log*", "git -C * diff*", "git -C * status*", "git -C * log*"].flatMap(shells)],
   },
   hooks: {
     // Which session each terminal holds (any start, clear, compaction or resume), then the open work
     // (a resumed conversation has it already), another chat's marked so.
     SessionStart: [{ hooks: [{ type: "command", command: sessionHook(dir) }] }, { matcher: "startup|compact|clear", hooks: [{ type: "command", command: openWorkHook(dir) }] }],
+    // Which conversation made a work item written by hand (the work command writes it down itself).
+    PostToolUse: [{ matcher: "Write|Edit|MultiEdit", hooks: [{ type: "command", command: workHook(dir) }] }],
     PreCompact: [{ hooks: [{ type: "command", command: `echo "Keep in the summary: every open work item's id, title and status, and the names of its sub-agents."` }] }],
   },
 }, null, 2) + "\n";
@@ -519,6 +530,7 @@ function reveal(address, tries, cx, name = null, select = true) {
 async function writeRules(b) {
   const dir = b.dir, projects = projectsOf(b.claude), h = homeOf(b.on);
   await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(h, p)}/MEMORY.md` }))), b.on);
+  await put(`${dir}/.claude/work`, WORK_SH, b.on);
   await put(`${dir}/.claude/settings.json`, settingsFor(b.folder, dir, projects), b.on);
 }
 

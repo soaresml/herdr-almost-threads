@@ -483,8 +483,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   session it holds, else the open one it was (a /clear), else a new one. One that ends while the bot
   runs is closed: under "Earlier chats" (the last 20 Claude still keeps), resumed by its session; one
   still open when the bot stopped comes back when it starts (`chatsBack`). A work item belongs to
-  the conversation that started its sub-agents (their parent terminal, kept in `chats.json`
-  `workers`, `ownWorkers`); not known: everyone's. The bot's state in the lists counts every
+  the conversation that made it (`.claude/work-made.txt`: its terminal and session, from the work
+  command or the write hook; `chatOfMade`, by the session, the session its terminal holds now, then
+  the terminal), else the one that started its sub-agents (their parent terminal, kept in
+  `chats.json` `workers`, `ownWorkers`); not known: everyone's. The bot's state in the lists counts every
   conversation (needs you, working, sub-agents).
 
 - Each machine Herdr is connected to has its own `~/.herdr-claude-bot`, and its bots run there. A
@@ -492,7 +494,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   through herdr-core (`readTextFile` and `exec` with `on`, `file.write`, `terminal.run` with `on`):
   its home and system are asked once (`cmd /c echo %USERPROFILE%`, else `$HOME`), one PowerShell
   or sh call lists its `bots/`, `work/` and `trash/` and brings every bot's `bot.json`, `CLAUDE.md`,
-  `.claude/open-work.txt`, `.claude/open-work-owners.txt`, `.claude/chats.json`, `.claude/sessions.txt` and `work/*.md` (and each removed one's `bot.json`), and it is read every
+  `.claude/open-work.txt`, `.claude/open-work-owners.txt`, `.claude/chats.json`, `.claude/sessions.txt`, `.claude/work-made.txt` and `work/*.md` (and each removed one's `bot.json`), and it is read every
   30 s (nothing there can be watched). Its `open-work.txt` is written only when it differs;
   Recently removed, restoring and deleting there list what they need in one call each. Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
   machine's terminals count for it. A machine that can't be reached keeps its bots as last read.
@@ -504,7 +506,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   pickers) are left out, and the 6-hourly archive is that machine's own Herdr's to do.
 - `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
   bot's), `work/*.md`, and the mod's own `bot.json`, `.claude/rules/herdr-claude-bot.md` (how it
-  works) and `.claude/settings.json`, both rewritten at each start. Claude reads them all by itself.
+  works), `.claude/work` (the work command) and `.claude/settings.json`, rewritten at each start.
+  Claude reads them all by itself.
 - Its memory is Claude's auto memory for that folder (`~/.claude/projects/<folder>/memory/`); the
   person's habits are their own `~/.claude/CLAUDE.md`. A Claude sub-agent works in its project, so
   it reads and writes that project's memory itself. The rules list each project's `MEMORY.md`, for
@@ -512,18 +515,19 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - Claude only: a Codex sub-agent can be started and checked, but its report is never written into
   any memory, and the Memory tab shows only Claude's memory. Codex keeps its own.
 - `--system-prompt-snapshot off`, so a resumed conversation gets the new files too. `settings.json`
-  lets it read its projects and their memory and run the hc and read-only git commands it works
-  with; what it asks before is Claude Code's own call (no ask list or rule from the mod). Hooks:
+  lets it read its projects and their memory and run its work command and the hc and read-only
+  git commands it works with; what it asks before is Claude Code's own call (no ask list or rule from the mod). Hooks:
   `SessionStart` writes down the session the terminal holds (any source; prints nothing), and
   (startup, compact, clear; a resumed conversation has it already) prints its open
   work items (file, title, status; working, needs_you, waiting), which the mod keeps in
   `.claude/open-work.txt` whenever it reads `work/` (sh: Git Bash on Windows): a line whose item
   another conversation's sub-agents work on (`open-work-owners.txt` beside it holds each item's
   terminal and session, which `awk` compares; the list itself stays text for people, so a hook from
-  before chats, which `cat`s it, prints it right) ends " — another chat's"; `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
+  before chats, which `cat`s it, prints it right) ends " — another chat's"; `PostToolUse` (Write, Edit) writes down which conversation made a work
+  item written by hand (the work command's `_wrote`; the first to write one keeps it); `PreCompact` asks the summary to keep each open item's id, title, status and sub-agents.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The mod reads `bots/` again when its folder watch sees a change that matters there (not
-  pictures, not a bot's `.claude/` but its `sessions.txt`, not what is in `work/`'s own folders), else every 5 minutes
+  pictures, not a bot's `.claude/` but its `sessions.txt` and `work-made.txt`, not what is in `work/`'s own folders), else every 5 minutes
   (30 s while another machine is connected);
   the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
   mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
@@ -539,7 +543,16 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   shown, and a copy put away drops its pending work), else by any copy; asked as a copy draws and
   every 2 s. A running bot's tab is shown at once, with no read first; one that isn't running is
   read and started. Showing a bot writes the list other mods read at once, so a panel finds its tab.
-- The bot writes work items; the mod only reads them and checks them against what runs, what
+- The bot writes work items with its work command (`work.js`, sh and awk, put in each bot's
+  `.claude/work`): `new "<title>" --project <folder> [--worker <name>] [--task <text>]` takes the
+  next number under a lock (`.claude/work.lock`, so two conversations never take one), `set <id>
+  [status] [--for] [--ask] [--result] [--worker]` takes only the five statuses, needs_you only with
+  its Question, waiting with what for, done with a Result, and `list` prints the open ones. A text
+  given as `-` comes from stdin, read only then (a Bash call with a heredoc in it leaves its other
+  commands an open stdin). Each change is a line in `.claude/work-log.tsv` (time, terminal,
+  session, file, what), and the item's maker goes to `work-made.txt`. The files stay as they were:
+  one a bot edits by hand, or a bot from before the command writes, reads the same.
+- The mod only reads work items and checks them against what runs, what
   runs first (core.js `stateOf`): a sub-agent of the item asking for an approval is Needs you, one
   working is Working, whatever the file says (a bot may not have changed it yet); else the file's
   word: Needs you, Done, No result (done without one), Waiting, Stalled (nothing runs). Canceled
