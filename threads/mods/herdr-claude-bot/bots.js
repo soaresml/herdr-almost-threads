@@ -98,7 +98,10 @@ async function loadOn(on, began = Date.now()) {
     for (const f of settled) marks.delete(f);
     // Its chats, which session each of its terminals holds (the session hook's) and which conversation made each item (the work command's).
     const [chatsText, sessionsText, madeText] = await Promise.all([text(".claude/chats.json"), text(".claude/sessions.txt"), text(".claude/work-made.txt")]);
-    const saved = parseChats(chatsText), sessions = parseSessions(sessionsText), made = parseMade(madeText);
+    const wrote = chatsWrote.get(keyOf(on, folder));
+    // Written by this copy while the read went: that, not what was read before it; one cut short (read as it was written): as it was.
+    const whole = (() => { try { JSON.parse(chatsText ?? "null"); return true; } catch { return false; } })();
+    const saved = wrote && wrote.at >= began ? wrote.saved : !whole ? (get(keyOf(on, folder))?.saved ?? parseChats(null)) : parseChats(chatsText), sessions = parseSessions(sessionsText), made = parseMade(madeText);
     // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
     if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
       // The list for people, and whose each item is beside it (the hook marks another chat's).
@@ -317,6 +320,18 @@ function asked() {
  *  session its own conversation holds (bot.json, which a start resumes) up to date with what runs:
  *  written only when they change. */
 const syncing = inFlight(90000);
+// What this copy last wrote to each bot's chats.json (key -> { at, saved }): a read that began before keeps it.
+const chatsWrote = new Map();
+/** Writes a bot's chats.json; the bot as read now takes it at once. */
+function saveChats(b, saved) {
+  b.saved = saved;
+  const cur = get(b.id);
+  if (cur) cur.saved = saved;
+  // Its time again once written: a read that began while it was being written keeps it too.
+  const note = () => { if (chatsWrote.get(b.id)?.saved === saved) chatsWrote.set(b.id, { at: Date.now(), saved }); };
+  chatsWrote.set(b.id, { at: Date.now(), saved });
+  return writeOver(`${b.dir}/.claude/chats.json`, JSON.stringify(saved, null, 2) + "\n", b.on).finally(note);
+}
 function chatsSync() {
   for (const b of bots) {
     if (syncing.has(b.id) || !b.saved) continue;
@@ -337,13 +352,22 @@ function chatsSync() {
     // Its own conversation's session now (a /clear starts another), for the next start to resume.
     const now = term?.agentRuns ? b.sessions?.get(main) : null, cfgNext = now && (now !== b.cfg.session || !b.cfg.tracked) ? { ...b.cfg, session: now, tracked: true } : null;
     if (want === had && !cfgNext) continue;
-    const mark = syncing.begin(b.id);
+    const mark = syncing.begin(b.id), base = b.saved;
     (async () => {
       if (want !== had) {
-        // A closed chat Claude kept nothing of (closed before anything was said) can't come back: not listed.
         let out = next;
-        if (next.chats.some((c) => !c.open)) { const kept = await conversations(b.dir, b.on).catch(() => null); if (kept) out = { ...next, chats: next.chats.filter((c) => c.open || kept.has(c.session)) }; }
-        await writeOver(`${b.dir}/.claude/chats.json`, JSON.stringify(out, null, 2) + "\n", b.on); b.saved = out; if (workersMoved) dirty = true;
+        // One closed before a read brought its session (the session hook writes it as Claude starts): looked up now.
+        if (next.chats.some((c) => !c.open && !c.session)) {
+          const sessions = parseSessions(await read(`${b.dir}/.claude/sessions.txt`, b.on).catch(() => null));
+          if (sessions.size) b.sessions = sessions;
+          out = { ...out, chats: out.chats.map((c) => (!c.open && !c.session && sessions.has(c.term) ? { ...c, session: sessions.get(c.term) } : c)) };
+        }
+        // A closed chat Claude kept nothing of (closed before anything was said) can't come back: not listed.
+        if (out.chats.some((c) => !c.open)) { const kept = await conversations(b.dir, b.on).catch(() => null); if (kept) out = { ...out, chats: out.chats.filter((c) => c.open || kept.has(c.session)) }; }
+        // Changed meanwhile (a chat started, a row taken off, a read): the next tick syncs from that.
+        if ((get(b.id) ?? b).saved !== base) return;
+        await saveChats(b, out);
+        if (workersMoved) dirty = true;
       }
       if (cfgNext && (await put(`${b.dir}/bot.json`, JSON.stringify(cfgNext, null, 2) + "\n", b.on))) { b.cfg = cfgNext; b.session = now; }
     })().catch(() => {}).finally(() => syncing.done(b.id, mark));
@@ -745,10 +769,9 @@ async function startChat(b, chat, cx, show = true, index = null) {
   const argv = ["claude", "--system-prompt-snapshot", "off", ...(chat ? ["--resume", session] : ["--session-id", session])];
   const address = await startIn(b, argv, chatName(b), tabId(b));
   // Written down at once (its session hook comes a moment later): the open chat it is, in its place.
-  const saved = b.saved ?? parseChats(null), now = { id: chat?.id ?? session, session, term: bareAddress(address), title: chat?.title || "", open: true, at: Date.now() };
+  const saved = (get(b.id) ?? b).saved ?? parseChats(null), now = { id: chat?.id ?? session, session, term: bareAddress(address), title: chat?.title || "", open: true, at: Date.now() };
   const chats = saved.chats.some((c) => c.id === now.id) ? saved.chats.map((c) => (c.id === now.id ? now : c)) : [...saved.chats, now];
-  b.saved = { chats, workers: saved.workers };
-  await writeOver(`${b.dir}/.claude/chats.json`, JSON.stringify(b.saved, null, 2) + "\n", b.on).catch(() => {});
+  await saveChats(b, { chats, workers: saved.workers }).catch(() => {});
   changed();
   reveal(address, 40, cx, show, index);
   return address;
@@ -783,9 +806,9 @@ export async function forget(id, chat, back = false) {
   if (!get(id)) await load();
   const b = get(id);
   if (!b) return;
-  b.saved = forgetChat(b.saved ?? parseChats(null), chat, Date.now(), back);
+  const saving = saveChats(b, forgetChat(b.saved ?? parseChats(null), chat, Date.now(), back));
   publish();
-  await writeOver(`${b.dir}/.claude/chats.json`, JSON.stringify(b.saved, null, 2) + "\n", b.on).catch(() => {});
+  await saving.catch(() => {});
   changed();
 }
 /** What another mod asked to take off a list or put back, once: { id, chat, back }. */

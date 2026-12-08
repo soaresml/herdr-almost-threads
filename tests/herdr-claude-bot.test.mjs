@@ -722,6 +722,34 @@ ok("chats: which conversation a terminal is", () => {
   assert.equal(r.live[0].term, "t9");
   assert.deepEqual(r.closed, []);
 });
+ok("chats: a bot started again resumes its main in a new terminal: one chat, no stand-in left", () => {
+  // Its main ran in t1 (S1); it starts again in t2, read before its session hook wrote anything.
+  let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "Bot", open: true, at: 10 }], workers: {} }, [{ term: "t2", title: "" }], new Map([["t1", S1]]), true, 100, 5, new Set(["t2"]));
+  assert.equal(r.live.length, 1);
+  // Its session read: the main it was, open again; the stand-in made for t2 is gone.
+  r = syncChats(r.saved, [{ term: "t2", title: "" }], new Map([["t1", S1], ["t2", S1]]), true, 200, 5, new Set(["t2"]));
+  assert.deepEqual(r.saved.chats.map((c) => [c.id, c.term, c.open]), [[S1, "t2", true]]);
+  assert.deepEqual(r.rows.map((c) => c.id), [S1]);
+  // A chats.json that already has one (0.1.6): mended the same way.
+  const broken = { chats: [{ id: "t-t2-1", session: null, term: "t2", title: "", open: true, at: 1 }, { id: S1, session: S1, term: "t2", title: "Bot", open: true, at: 1 }], workers: {} };
+  r = syncChats(broken, [{ term: "t2", title: "" }], new Map([["t2", S1]]), true, 300, 5, new Set(["t2"]));
+  assert.deepEqual(r.saved.chats.map((c) => c.id), [S1]);
+});
+ok("chats: one closed before its session was read is kept a minute, unlisted, for chatsSync to look it up", () => {
+  let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }], workers: {} }, [{ term: "t1", title: "" }, { term: "t3", title: "" }], new Map([["t1", S1]]), true, 100);
+  const id = r.live[1].id;
+  // Its tab closed; its session still not read.
+  r = syncChats(r.saved, [{ term: "t1", title: "" }], new Map([["t1", S1]]), true, 200);
+  assert.deepEqual(r.saved.chats.map((c) => [c.id, c.session, c.open]), [[S1, S1, true], [id, null, false]]);
+  assert.deepEqual(r.rows.map((c) => c.id), [S1]);
+  // Its session found (chatsSync reads sessions.txt): a dim row where it was.
+  const found = { ...r.saved, chats: r.saved.chats.map((c) => (c.id === id ? { ...c, session: S2 } : c)) };
+  r = syncChats(found, [{ term: "t1", title: "" }], new Map([["t1", S1]]), true, 300);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.open]), [[S1, true], [id, false]]);
+  // Never found: gone after a minute.
+  r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }, { id, session: null, term: "t3", title: "", open: false, at: 200 }], workers: {} }, [{ term: "t1", title: "" }], new Map([["t1", S1]]), true, 60300);
+  assert.deepEqual(r.saved.chats.map((c) => c.id), [S1]);
+});
 ok("chats: its space closed (the bot stopped), they stay open to come back in their order", () => {
   const saved = { chats: [{ id: "a", session: S1, term: "t5", title: "A", open: true, at: 1 }, { id: "b", session: S2, term: "t6", title: "B", open: true, at: 1 }], workers: {} };
   const r = syncChats(saved, [], new Map(), false, 50);
@@ -762,7 +790,9 @@ ok("chats: closed ones listed: the last few, only those with a session, not take
     { id: "none", session: null, title: "", open: false, at: 40 },
     { id: "mid", session: S3, title: "Mid", open: false, at: 20 },
   ];
-  const r = syncChats({ chats, workers: { w: "old" } }, [], new Map(), true, 99, 2);
+  // Closed under a minute ago without a session: kept (for its session to be looked up), not listed.
+  assert.deepEqual(syncChats({ chats, workers: {} }, [], new Map(), true, 99, 2).saved.chats.map((c) => c.id), ["new", "none", "mid"]);
+  const r = syncChats({ chats, workers: { w: "old" } }, [], new Map(), true, 60099, 2);
   assert.deepEqual(r.closed.map((c) => c.id), ["new", "mid"]);
   assert.deepEqual(r.saved.chats.map((c) => c.id), ["new", "mid"]);
   assert.deepEqual(r.saved.workers, { w: "old" });

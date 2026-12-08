@@ -483,7 +483,8 @@ export const chatTitle = (raw) => { const t = (raw ?? "").replace(/^[^\p{L}\p{N}
  *  while its space stays: it is closed, a dim row where it was. Its space closed, the bot stopped:
  *  its chats stay open, to come back with it in their order. Closed ones listed: the last `keep`
  *  closed, with a session to resume, not taken off the list (`gone`: when; kept a minute for its
- *  Undo). `running`: the terminals still running (one is never closed, wherever its tab went). Returns { saved: the new chats.json, in the order the rows show, live: [chat] in `live`'s
+ *  Undo); one closed before its session was known is kept a minute, unlisted, for chatsSync to
+ *  look it up. `running`: the terminals still running (one is never closed, wherever its tab went). Returns { saved: the new chats.json, in the order the rows show, live: [chat] in `live`'s
  *  order, closed: [chat] listed, rows: [chat] the live and closed ones in their order }. */
 export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, running = new Set()) {
   const chats = saved.chats.map((c) => ({ ...c })), seen = new Set();
@@ -498,10 +499,16 @@ export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, runn
     if (title) c.title = title;
     return c;
   });
+  // A terminal taken for a new chat before its session was written down, then found to hold an older
+  // one's (a bot started again resumes its main): that stand-in is no chat.
+  const terms = new Set(shown.map((c) => c.term));
+  const standIn = (c) => c.open && !seen.has(c.id) && !c.session && terms.has(c.term);
   for (const c of chats) if (c.open && !seen.has(c.id) && spaceThere && !running.has(c.term)) { c.open = false; c.at = now; }
   const closed = chats.filter((c) => !c.open && c.session && !c.gone).sort((a, b) => b.at - a.at).slice(0, keep);
   const undoing = chats.filter((c) => !c.open && c.gone && now - c.gone < 60000);
-  const keepIds = new Set([...chats.filter((c) => c.open && !seen.has(c.id)), ...closed, ...undoing].map((c) => c.id));
+  // Closed before its session was read: kept a minute, unlisted, for the session to be looked up (bots.js chatsSync).
+  const unread = chats.filter((c) => !c.open && !c.session && !c.gone && now - c.at < 60000);
+  const keepIds = new Set([...chats.filter((c) => c.open && !seen.has(c.id) && !standIn(c)), ...closed, ...undoing, ...unread].map((c) => c.id));
   // The rows' order: the live ones as their tabs are; a closed one stays after the row it followed.
   const order = shown.map((c) => c.id);
   // With no row above it: first only if it closed after the chat it came before opened (it was
