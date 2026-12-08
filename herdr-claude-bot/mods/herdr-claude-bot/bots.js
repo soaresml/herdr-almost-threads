@@ -511,8 +511,10 @@ export async function create({ name, handle, purpose, projects, limit = 3, avata
 
 /** Renames a bot or changes its picture or tile colour (bot.json). Its folder keeps its name. */
 export async function update(id, { name, avatar, color }) {
-  const on = machineOfBot(id), path = `${dirOf(id)}/bot.json`;
-  const old = await read(path, on);
+  const on = machineOfBot(id);
+  // Its machine's home first: a dialog's copy may not have read that machine yet.
+  if (!(await reach(on))) throw new Error(`${on} can't be reached.`);
+  const path = `${dirOf(id)}/bot.json`, old = await read(path, on);
   let cfg = null;
   try { cfg = JSON.parse(old ?? "null"); } catch {}
   if (!cfg?.name) throw new Error("This bot's folder is gone.");

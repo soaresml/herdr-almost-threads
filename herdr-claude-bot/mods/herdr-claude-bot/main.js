@@ -236,8 +236,12 @@ export default class Bots extends View {
         this.newName.on("submit", (_e, cx) => this.save(cx));
         this.newName.on("change", (_e, cx) => cx.notify());
         this.newName.focus();
+        // A dialog is a new copy that knows no bot yet: its name and look come from the list the engine
+        // shares, at once (reading every machine's bots first took from a second to many on a remote).
+        const s = (shared("herdr-claude-bot.bots") ?? []).find((x) => x.id === props()?.id);
+        if (s?.avatar) { this.known = s; this.newName.set_value(s.name); this.draft = { avatar: s.avatar, color: s.color }; this.ready = true; }
       } else this.handle.focus();
-      if (this.part !== "menu" && !checking()) cx.spawn(async (cx) => {
+      if (this.part !== "menu" && !this.known && !checking()) cx.spawn(async (cx) => {
         await B.reload(); this.ready = true;
         const b = B.get(props().id);
         if (this.part === "edit" && b) { this.newName.set_value(b.name); this.draft = { ...b.look }; }
@@ -1030,7 +1034,8 @@ export default class Bots extends View {
   /** Edit: on the left how it will look (in the sidebar, on the panel), on the right its name, picture and colour.
    *  Nothing changes until Save. */
   editDialog(t) {
-    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    const id = props().id, s = this.known, close = () => closeOverlay(props().overlay);
+    const b = B.get(id) ?? (s ? { name: s.name, folder: splitKey(id).name, look: { avatar: s.avatar, color: s.color } } : null);
     const look = this.draft ?? b?.look, name = this.newName.value().trim() || b?.name || "";
     const label = (text) => div().mt(4).text_size(11.5).font_medium().text_color(t.dim).child(text);
     const cap = (text) => div().w_full().mt(6).text_size(11.5).text_color(t.dim).child(text);
