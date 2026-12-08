@@ -745,6 +745,16 @@ ok("chats: rows follow the tabs; a closed one stays after the row it followed", 
   assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S3, false], [S1, true], [S2, false]]);
   assert.equal(r.live[0].session, S1);
 });
+ok("chats: one closed before the bot had its space (an earlier chat) goes after the open tabs, not above the main", () => {
+  // As 0.1.5 left it: the earlier chat alone (the main had no record), then as the first sync wrote it.
+  const old = { chats: [{ id: "old", session: S2, term: "t5", title: "Old", open: false, at: 100 }], workers: {} };
+  let r = syncChats(old, [{ term: "t1" }, { term: "t3" }], new Map([["t1", S1], ["t3", S3]]), true, 500);
+  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S3, true], [S2, false]]);
+  const written = { chats: [old.chats[0], { id: S1, session: S1, term: "t1", title: "", open: true, at: 500 }], workers: {} };
+  r = syncChats(written, [{ term: "t1" }], new Map([["t1", S1]]), true, 600);
+  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S2, false]]);
+  assert.deepEqual(r.saved.chats.map((c) => c.id), [S1, "old"]);
+});
 ok("chats: closed ones listed: the last few, only those with a session, not taken off", () => {
   const chats = [
     { id: "old", session: S1, title: "Old", open: false, at: 10 },

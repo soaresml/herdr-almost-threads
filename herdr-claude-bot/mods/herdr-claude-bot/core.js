@@ -504,11 +504,20 @@ export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, runn
   const keepIds = new Set([...chats.filter((c) => c.open && !seen.has(c.id)), ...closed, ...undoing].map((c) => c.id));
   // The rows' order: the live ones as their tabs are; a closed one stays after the row it followed.
   const order = shown.map((c) => c.id);
+  // With no row above it: first only if it closed after the chat it came before opened (it was
+  // above that one: a closed main); else (one closed before that chat was there, as those from
+  // before each bot had its space) after the live ones.
   let anchor = null;
-  for (const c of saved.chats) {
+  const at = new Map(chats.map((c) => [c.id, c.at ?? 0]));
+  for (const [n, c] of saved.chats.entries()) {
     if (order.includes(c.id)) { anchor = c.id; continue; }
     if (!keepIds.has(c.id)) continue;
-    order.splice(anchor === null ? 0 : order.indexOf(anchor) + 1, 0, c.id);
+    if (anchor !== null) order.splice(order.indexOf(anchor) + 1, 0, c.id);
+    else {
+      const below = saved.chats.slice(n + 1).find((x) => order.includes(x.id));
+      if (below && at.get(below.id) <= (c.at ?? 0)) order.splice(order.indexOf(below.id), 0, c.id);
+      else order.splice(shown.length, 0, c.id);
+    }
     anchor = c.id;
   }
   for (const c of chats) if (keepIds.has(c.id) && !order.includes(c.id)) order.push(c.id);
