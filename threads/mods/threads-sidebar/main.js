@@ -213,20 +213,25 @@ export default class Sidebar extends View {
     return list.filter((th) => [th.title, th.space.name, th.branch, th.program?.name, ...th.subs.map((k) => k.name)].some((s) => s && s.toLowerCase().includes(q)));
   }
 
-  // A bot's tabs: its own and its chats' (an older engine sends only its own).
+  // A bot's tabs: every tab of its space (an older engine sends only its own).
   isBot(th) { return (shared("herdr-claude-bot.bots") ?? []).some((b) => (b.tabs ?? [b.tab]).includes(th.id)); }
+  /** A bot's menu (herdr-claude-bot's), as tall as its rows: a sixth while it has closed chats listed. */
+  botMenu(b) {
+    const closed = (b.rows ?? []).some((c) => !c.open);
+    openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: closed ? 199 : 168, props: { part: "menu", id: b.id } });
+  }
 
   /** Bots (herdr-claude-bot): each with what it needs; a click shows it and its Work panel. Those on
    *  the machine in view (an older engine says no machine: this computer's), and not among search
    *  results; its + makes one there. */
   botsHere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) === (this.view ?? null)); }
-  /** A click on a bot: its tab right away when it has one (as a tab's click), on whichever machine,
-   *  then herdr-claude-bot shows it there (or starts it: no tab yet) and the panel's Bots tab. Not
-   *  left to herdr-claude-bot alone: its reply can come late, and the panel puts its Bots tab away
-   *  while another tab is shown. */
+  /** A click on a bot: its space right away when it is open (at the tab it shows), on whichever
+   *  machine, then herdr-claude-bot shows it there (or starts it: no space yet) and the panel's Bots
+   *  tab. Not left to herdr-claude-bot alone: its reply can come late, and the panel puts its Bots
+   *  tab away while another tab is shown. */
   showBot(b) {
-    const sp = b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
-    if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: b.tab }); }
+    const sp = b.space ? spaces().find((s) => s.id === b.space) : b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
+    if (sp) { if (!sp.active) run("space.select", { id: sp.id }); if (!b.space) run("tab.select", { id: b.tab }); }
     setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() });
     showPanel("bot-work");
   }
@@ -246,9 +251,9 @@ export default class Sidebar extends View {
         // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
         const color = b.starting ? t.dim : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
         return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
-          .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
+          .when(!b.rows && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
           .on_click(() => this.showBot(b))
-          .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 137, props: { part: "menu", id: b.id } }))
+          .on_mouse_down("right", () => this.botMenu(b))
           .child(botFace(b, 28, t))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
@@ -261,33 +266,56 @@ export default class Sidebar extends View {
         .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere())))));
   }
 
-  /** A bot's other conversations, under it on a guide line: each by its name, with a dot and the word
-   *  of its state (a click shows its tab and the bot's panel); then "Earlier chats N", the closed ones
-   *  (a click opens the list; one of them, clicked, comes back: herdr-claude-bot resumes it). */
+  /** A bot's rows, under it on a guide line, as Spaces lists a space's tabs: each of its chats (a tab
+   *  of its space; the first is its main, and says so) by its name, with a dot and the word of its
+   *  state (a click shows its tab and the bot's panel); and its closed chats, dimmed where they were,
+   *  with Resume and Remove under the pointer (herdr-claude-bot resumes one in its place; Remove only
+   *  takes it off the list, so it has an Undo instead of a question). */
   chats(t, b, here) {
-    const live = b.chats ?? [], earlier = b.earlier ?? [], open = this.earlierOpen?.has(b.id);
+    const rows = b.rows ?? [], u = this.undo?.bot === b.id ? this.undo : null;
     const line = (el) => el.relative().pl(44).child(div().absolute().left(21).top(0).bottom(0).w(1).bg(t.border));
-    const out = live.map((c) => line(h_flex().id(`chat-${c.id}`).h(28).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
-      .when(Boolean(c.tab) && c.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(c.title)
-      .on_click(() => {
-        const sp = c.tab ? spaces().find((s) => s.tabs.some((x) => x.id === c.tab)) : null;
-        if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); showPanel("bot-work"); }
-      })
-      .child(div().size(7).flex_none().rounded(4).bg(t[c.tone] ?? t.dim))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(c.tab === here ? t.foreground : t.muted).child(c.title))
-      .child(div().flex_none().text_size(11).text_color(c.tone === "blocked" ? t.blocked : t.dim).child(c.note))));
-    if (!earlier.length) return out;
-    out.push(line(h_flex().id(`earlier-${b.id}`).h(26).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.dim)
-      .hover((s) => s.text_color(t.foreground))
-      .on_click((_e, cx) => { this.earlierOpen ??= new Set(); if (open) this.earlierOpen.delete(b.id); else this.earlierOpen.add(b.id); cx.notify(); })
-      .child(div().child(`Earlier chats ${earlier.length}`)).child(icon(open ? "chevron-down" : "chevron-right", 12))));
-    if (open) out.push(...earlier.map((c) => line(h_flex().id(`past-${b.id}-${c.id}`).h(26).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).tooltip(`Resume "${c.title}"`)
-      .on_click(() => setShared("herdr-claude-bot.chat", { id: b.id, chat: c.id, at: Date.now() }))
-      .child(icon("history", 12, t.dim))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(c.title))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(c.at))))));
+    const first = rows.find((c) => c.open)?.id;
+    const out = rows.filter((c) => !(u && c.id === u.chat)).map((c) => {
+      if (c.open) return line(h_flex().id(`chat-${c.id}`).h(28).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
+        .when(Boolean(c.tab) && c.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(c.title)
+        .on_click(() => {
+          const sp = c.tab ? spaces().find((s) => s.tabs.some((x) => x.id === c.tab)) : null;
+          if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); showPanel("bot-work"); }
+        })
+        .child(div().size(7).flex_none().rounded(4).bg(t[c.tone] ?? t.dim))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(c.tab === here ? t.foreground : t.muted).child(c.title))
+        .when(c.id === first, (el) => el.child(div().flex_none().h(16).px(5).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim)
+          .tooltip("The first tab is the bot's main conversation: drag another tab first to change it").child("main")))
+        .child(div().flex_none().text_size(11).text_color(c.tone === "blocked" ? t.blocked : t.dim).child(c.note)));
+      const key = `dim-${b.id}-${c.id}`, hover = this.hovered === key;
+      return line(h_flex().id(key).h(28).pr(4).gap(8).items_center().rounded(6).hover((s) => s.bg(t.hover)).tooltip(`Closed ${ago(c.at)}: ${c.title}`)
+        .on_hover((h, cx) => { if (h) this.hovered = key; else if (this.hovered === key) this.hovered = null; cx.notify(); })
+        .child(div().size(7).flex_none().rounded(4).border_1().border_color(t.dim))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.dim).child(c.title))
+        .when(hover, (el) => el
+          .child(this.dimButton(t, `${key}-back`, "history", "Resume it here", () => setShared("herdr-claude-bot.chat", { id: b.id, chat: c.id, at: Date.now() })))
+          .child(this.dimButton(t, `${key}-x`, "x", "Remove from the list (Claude keeps the conversation)", (cx) => {
+            const at = Date.now();
+            setShared("herdr-claude-bot.forget", { id: b.id, chat: c.id, at });
+            this.undo = { bot: b.id, chat: c.id, title: c.title, at, index: rows.indexOf(c) };
+            cx.timer.after(5000, (cx) => { if (this.undo?.at === at) { this.undo = null; cx.notify(); } });
+            cx.notify();
+          }))));
+    });
+    // Just removed: an Undo where it was, for a few seconds.
+    if (u) out.splice(Math.min(u.index, out.length), 0, line(h_flex().id(`undo-${b.id}`).h(28).pr(4).gap(8).items_center().rounded(6).text_size(12).text_color(t.dim)
+      .child(div().flex_1().min_w(0).truncate().child(`Removed "${u.title}"`))
+      .child(div().id(`undo-${b.id}-go`).flex_none().h(22).px(7).flex().items_center().rounded(5).cursor_pointer().font_medium().text_color(t.foreground).hover((s) => s.bg(t.raised))
+        .on_click((_e, cx) => { setShared("herdr-claude-bot.forget", { id: b.id, chat: u.chat, back: true, at: Date.now() }); this.undo = null; cx.notify(); })
+        .child("Undo"))));
     return out;
+  }
+
+  /** A closed chat's small button, shown under the pointer. */
+  dimButton(t, id, name, tip, action) {
+    return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(t.muted)
+      .hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); }).child(icon(name, 13));
   }
 
   rows(t, all) {
@@ -548,7 +576,7 @@ export default class Sidebar extends View {
       return div().id(`rail-bot-${b.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
         .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
         .on_click(() => this.showBot(b))
-        .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 137, props: { part: "menu", id: b.id } }))
+        .on_mouse_down("right", () => this.botMenu(b))
         .child(botFace(b, 22, t))
         .when(Boolean(dot), (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(dot)));
     }), div().flex_none().w(20).h(1).my(2).bg(t.border)];
@@ -637,11 +665,13 @@ export default class Sidebar extends View {
     const t = theme();
     if (props()?.part === "brand") return this.brand(t);
     // Bots have their own section, not a space among the others.
-    const every = threads().filter((th) => !this.isBot(th));
-    // The machine listed: the shown tab's when that moves to another machine, else the one picked;
-    // back to the shown tab's (else this computer) when the picked one is gone.
+    const listed = threads(), every = listed.filter((th) => !this.isBot(th));
+    // The machine listed: the shown tab's (a bot's too: its space is that machine's) when that moves
+    // to another machine, else the one picked; back to the shown tab's (else this computer) when the
+    // picked one is gone.
     const names = machineList();
-    const shownOn = every.some((th) => th.active) ? machineOf(every.find((th) => th.active).space) : this.lastShown ?? null;
+    const shown = listed.find((th) => th.active);
+    const shownOn = shown ? machineOf(shown.space) : this.lastShown ?? null;
     if (shownOn !== this.lastShown) { this.lastShown = shownOn; this.view = shownOn; }
     if (!names.length) this.view = null;
     else if (!names.includes(this.view)) this.view = names.includes(shownOn) ? shownOn : null;

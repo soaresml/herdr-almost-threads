@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -712,23 +712,40 @@ ok("chats: which conversation a terminal is", () => {
   assert.equal(r.live[0].id, id);
   assert.equal(r.live[0].session, S2);
   assert.equal(r.live[0].title, "Release notes");
-  // Closed while the bot's own runs: an earlier chat.
+  // Its tab closed while its space stays: closed, a dim row.
   r = syncChats(r.saved, [], new Map([["t5", S2]]), true, 400);
   assert.deepEqual(r.live, []);
-  assert.deepEqual(r.earlier.map((c) => [c.id, c.session, c.open, c.at]), [[id, S2, false, 400]]);
+  assert.deepEqual(r.closed.map((c) => [c.id, c.session, c.open, c.at]), [[id, S2, false, 400]]);
   // Resumed in another terminal (the hook writes the same session there): the same chat, open again.
   r = syncChats(r.saved, [{ term: "t9", title: "" }], new Map([["t5", S2], ["t9", S2]]), true, 500);
   assert.equal(r.live[0].id, id);
   assert.equal(r.live[0].term, "t9");
-  assert.deepEqual(r.earlier, []);
+  assert.deepEqual(r.closed, []);
 });
-ok("chats: open ones stay open when the bot stopped with them, to come back", () => {
-  const saved = { chats: [{ id: "a", session: S1, term: "t5", title: "A", open: true, at: 1 }], workers: {} };
+ok("chats: its space closed (the bot stopped), they stay open to come back in their order", () => {
+  const saved = { chats: [{ id: "a", session: S1, term: "t5", title: "A", open: true, at: 1 }, { id: "b", session: S2, term: "t6", title: "B", open: true, at: 1 }], workers: {} };
   const r = syncChats(saved, [], new Map(), false, 50);
-  assert.equal(r.saved.chats[0].open, true);
-  assert.deepEqual(r.earlier, []);
+  assert.deepEqual(r.saved.chats.map((c) => [c.id, c.open]), [["a", true], ["b", true]]);
+  assert.deepEqual(r.closed, []);
+  assert.deepEqual(chatsBack(r.saved.chats, new Set([S1, S2]), new Set(), S1).map((c) => c.id), ["b"]);
 });
-ok("chats: earlier ones, newest first, only those with a session, the last few", () => {
+ok("chats: rows follow the tabs; a closed one stays after the row it followed", () => {
+  const sessions = new Map([["t1", S1], ["t2", S2], ["t3", S3]]);
+  let r = syncChats(parseChats(null), [{ term: "t1" }, { term: "t2" }, { term: "t3" }], sessions, true, 10);
+  assert.deepEqual(r.rows.map((c) => c.session), [S1, S2, S3]);
+  // The middle tab closed: still in its place, dimmed.
+  r = syncChats(r.saved, [{ term: "t1" }, { term: "t3" }], sessions, true, 20);
+  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S2, false], [S3, true]]);
+  // The last tab dragged first: it is the main now, the closed one still follows the first.
+  r = syncChats(r.saved, [{ term: "t3" }, { term: "t1" }], sessions, true, 30);
+  assert.deepEqual(r.rows.map((c) => c.session), [S3, S1, S2]);
+  assert.equal(r.live[0].session, S3);
+  // The first closed: the next is the main.
+  r = syncChats(r.saved, [{ term: "t1" }], sessions, true, 40);
+  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S3, false], [S1, true], [S2, false]]);
+  assert.equal(r.live[0].session, S1);
+});
+ok("chats: closed ones listed: the last few, only those with a session, not taken off", () => {
   const chats = [
     { id: "old", session: S1, title: "Old", open: false, at: 10 },
     { id: "new", session: S2, title: "New", open: false, at: 30 },
@@ -736,9 +753,22 @@ ok("chats: earlier ones, newest first, only those with a session, the last few",
     { id: "mid", session: S3, title: "Mid", open: false, at: 20 },
   ];
   const r = syncChats({ chats, workers: { w: "old" } }, [], new Map(), true, 99, 2);
-  assert.deepEqual(r.earlier.map((c) => c.id), ["new", "mid"]);
+  assert.deepEqual(r.closed.map((c) => c.id), ["new", "mid"]);
   assert.deepEqual(r.saved.chats.map((c) => c.id), ["new", "mid"]);
   assert.deepEqual(r.saved.workers, { w: "old" });
+  // Taken off the list: not shown, kept a minute for its Undo, then dropped.
+  const off = forgetChat(r.saved, "new", 100);
+  let s = syncChats(off, [], new Map(), true, 120, 2);
+  assert.deepEqual(s.closed.map((c) => c.id), ["mid"]);
+  assert.deepEqual(s.saved.chats.map((c) => c.id), ["new", "mid"]);
+  const back = syncChats(forgetChat(s.saved, "new", 130, true), [], new Map(), true, 140, 2);
+  assert.deepEqual(back.closed.map((c) => c.id), ["new", "mid"]);
+  s = syncChats(s.saved, [], new Map(), true, 100 + 61000, 2);
+  assert.deepEqual(s.saved.chats.map((c) => c.id), ["mid"]);
+  // All of them at once.
+  assert.deepEqual(syncChats(forgetChat(r.saved, "*", 100), [], new Map(), true, 110, 2).closed, []);
+  assert.equal(parseChats(JSON.stringify(off)).chats[0].gone, 100);
+  assert.equal("gone" in parseChats('{"chats":[{"id":"x","gone":"no"}]}').chats[0], false);
 });
 ok("chats: how the bot's own conversation starts, and which chats come back with it", () => {
   const kept = new Set([S1, S2]);
@@ -746,8 +776,9 @@ ok("chats: how the bot's own conversation starts, and which chats come back with
   assert.deepEqual(mainStart({ session: S1, tracked: true, kept, fresh: false }), ["--resume", S1]);
   // A bot from before the hook: as before, the folder's latest.
   assert.deepEqual(mainStart({ session: S1, tracked: undefined, kept, fresh: false }), ["--continue"]);
-  // Its session gone from Claude's folder: the latest there.
-  assert.deepEqual(mainStart({ session: S3, tracked: true, kept, fresh: false }), ["--continue"]);
+  // Its session not in Claude's folder (it never said anything): a new one by its id, never the
+  // folder's latest (one of its chats' may be).
+  assert.deepEqual(mainStart({ session: S3, tracked: true, kept, fresh: false }), ["--session-id", S3]);
   // Nothing kept, or Clear: a new one by its id.
   assert.deepEqual(mainStart({ session: S3, tracked: true, kept: new Set(), fresh: false }), ["--session-id", S3]);
   assert.deepEqual(mainStart({ session: S3, tracked: true, kept, fresh: true }), ["--session-id", S3]);

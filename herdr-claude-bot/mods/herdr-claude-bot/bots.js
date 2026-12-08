@@ -7,11 +7,28 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
+// TRANSITION(0.2): the Bots space every bot shared before each had its own (migrate moves them out); 0.2 起移除
 export const SPACE = "herdr-claude-bots";
+// Each bot is a Herdr space, its folder the bot's; each of its chats a tab there, the first its main.
+const spaceLocal = (folder) => `herdr-claude-bot-${folder}`;
+/** A bot's space as Herdr names it (on another machine "<machine>/<id>"). */
+export const spaceOf = (id) => { const { on, name } = splitKey(id); return keyOf(on, spaceLocal(name)); };
+/** A bot's space now, null while it is closed (or its machine isn't shown), and its chats: the tabs
+ *  with Claude in them, in order, [{ tab, k: its terminal }]. */
+function spaceNow(id) {
+  const sp = spaces().find((s) => s.id === spaceOf(id));
+  if (!sp) return null;
+  const ps = panes(), live = new Map(terminals().filter((k) => k.state === "live").map((k) => [k.address, k])), tabs = [];
+  for (const tab of sp.tabs) {
+    const k = ps.filter((p) => p.tab === tab.id && p.terminal).map((p) => live.get(p.terminal)).find((k) => k?.program?.key === "claude");
+    if (k) tabs.push({ tab, k });
+  }
+  return { space: sp, tabs };
+}
 /** The bots' folder on a machine (null: this computer); null while that machine's home is unknown. */
 export const root = (on = null) => { const w = where(on); return w ? `${w.home}/.herdr-claude-bot` : null; };
 /** A bot's folder, from its key. */
@@ -135,32 +152,39 @@ function take(ons, got) {
 /** Reads now, for this copy alone. */
 export async function reload() { await load(); loadedAt = Date.now(); }
 
-/** A bot's live terminal, and whether its agent runs in it (a shell: it came back after a loss). */
+/** A bot's live terminal, its main's (its space's first chat), and whether its agent runs in it.
+ *  Else its terminal by name: one that came back as a shell after a loss, or one still in the shared
+ *  Bots space until migrate moves it. */
 export function terminalOf(id) {
+  const first = spaceNow(id)?.tabs[0]?.k;
+  if (first) return { ...first, agentRuns: Boolean(first.program?.agent) };
   const on = machineOfBot(id), name = termName(id);
   const k = terminals().find((x) => x.name === name && x.state === "live" && machineOf(x.address) === on);
   return k ? { ...k, agentRuns: Boolean(k.program?.agent) } : null;
 }
 
-// ---- Chats: the other conversations in a bot's folder (core.js syncChats) ----------------------
-const folderKey = (p, on) => { const s = (p ?? "").replace(/\\/g, "/").replace(/\/+$/, ""); return windowsOf(on) ? s.toLowerCase() : s; };
-/** The Claude terminals in a bot's folder other than its own, oldest first. */
-function chatTerms(b) {
-  const main = termNameOf(b.folder, b.cfg), dir = folderKey(b.dir, b.on);
-  return terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on && k.program?.key === "claude" && k.name !== main && folderKey(k.cwd, b.on) === dir)
-    .sort((x, y) => (x.created_ms ?? 0) - (y.created_ms ?? 0) || x.address.localeCompare(y.address));
-}
+// ---- Chats: the tabs of a bot's space (core.js syncChats) -------------------------------------
 const titleOf = (address) => panes().find((p) => p.terminal === address)?.title ?? "";
+/** A terminal's title, when Claude gave it one (until then it is the terminal's address or name; a
+ *  main's, started with --name, is the bot's name: no chat's own either). */
+const ownTitle = (k, b) => { const t = titleOf(k.address).trim(); return [bareAddress(k.address), k.address, k.name, b.name].includes(t) ? "" : t; };
 const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "dim"], idle: ["Idle", "dim"] };
-/** A bot's chats now: { live: [{ id, title, address, tab, status, word, color, session }], earlier: [{ id, title, at, session }], saved }. */
-export function chatsOf(b, term = terminalOf(b.id)) {
-  const ks = chatTerms(b), byTerm = new Map(ks.map((k) => [bareAddress(k.address), k]));
-  const r = syncChats(b.saved ?? parseChats(null), ks.map((k) => ({ term: bareAddress(k.address), title: titleOf(k.address), at: k.created_ms })), b.sessions ?? new Map(), Boolean(term?.agentRuns), Date.now());
+/** A bot's chats now: { live: [{ id, title, address, tab, status, word, color, session }] in tab
+ *  order (the first is its main), rows: the live ones and the closed ones listed, in their order
+ *  ({ id, title, open, at }), saved: chats.json as it should be, there: its space is open }. */
+export function chatsOf(b) {
+  const now = spaceNow(b.id), tabs = now?.tabs ?? [], byTerm = new Map(tabs.map((x) => [bareAddress(x.k.address), x]));
+  // A chat whose terminal still runs isn't closed, wherever its tab went.
+  const running = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on).map((k) => bareAddress(k.address)));
+  const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: tab.named ? tab.name : ownTitle(k, b), at: k.created_ms })),
+    b.sessions ?? new Map(), Boolean(now), Date.now(), 5, running);
+  const name = (c, n) => (c.title && c.title !== b.name ? c.title : n ? `${b.name} ${n + 1}` : b.name);
   const live = r.live.map((c, n) => {
-    const k = byTerm.get(c.term), [word, color] = CHAT_WORD[k.status] ?? CHAT_WORD.idle;
-    return { id: c.id, title: c.title || `${b.name} ${n + 2}`, address: k.address, tab: panes().find((p) => p.terminal === k.address)?.tab ?? null, status: k.status ?? "idle", word, color, session: c.session };
+    const { tab, k } = byTerm.get(c.term), [word, color] = CHAT_WORD[k.status] ?? CHAT_WORD.idle;
+    return { id: c.id, title: name(c, n), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session };
   });
-  return { live, earlier: r.earlier.map((c) => ({ id: c.id, title: c.title || `${b.name} chat`, at: c.at, session: c.session })), saved: r.saved };
+  const byId = new Map(live.map((c) => [c.id, c]));
+  return { live, rows: r.rows.map((c) => byId.get(c.id) ?? { id: c.id, title: c.title || `${b.name} chat`, open: false, at: c.at, session: c.session }), saved: r.saved, there: Boolean(now) };
 }
 /** The conversation a work item belongs to: the one that made it (the work command and its write
  *  hook keep it), else the one its sub-agents were started from. "main", a chat id or null. */
@@ -170,7 +194,7 @@ function chatOfWork(b, chats, mainTerm) {
 }
 /** Whose an open item is, for open-work-owners.txt: the bot's own conversation's or a chat's, { term, session }. */
 function ownerFrom(b) {
-  const main = terminals().find((k) => k.state === "live" && machineOf(k.address) === b.on && k.name === termNameOf(splitKey(b.id).name, b.cfg));
+  const main = terminalOf(b.id);
   const chatOf = chatOfWork(b, b.saved.chats, main ? bareAddress(main.address) : "");
   return (i) => {
     const c = chatOf(i);
@@ -186,7 +210,9 @@ export function view(id) {
   if (!b) return null;
   // Only its machine's: a work item names a sub-agent as that machine does (its name, or "t7").
   const ts = terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on), term = terminalOf(id);
-  const chats = chatsOf(b, term), chatOf = new Map(chats.saved.chats.map((c) => [c.id, c]));
+  const chats = chatsOf(b), chatOf = new Map(chats.saved.chats.map((c) => [c.id, c]));
+  // Its main is its first chat; the others are the rest (in a bot still in the shared Bots space, all of them).
+  const mainChat = term && chats.live[0]?.address === term.address ? chats.live[0].id : null, others = chats.live.filter((c) => c.id !== mainChat);
   const titled = new Map(chats.live.map((c) => [c.id, c.title]));
   const live = new Map(), since = new Map(), address = new Map(), times = new Map(agentsNow().map((a) => [a.address, a.since]));
   for (const k of ts) {
@@ -197,7 +223,7 @@ export function view(id) {
   // What an agent waiting for an approval asks, read when it turned blocked (`asked`).
   const asking = (w) => { const a = asks[address.get(w)]; return a && a.since === (since.get(w) ?? 0) ? a.text : null; };
   // A turn in any of its conversations counts as the bot at work.
-  const busy = term?.status === "working" || chats.live.some((c) => c.status === "working"), own = owners(b.items), said = (shared("herdr-claude-bot.said") ?? {})[id] ?? 0;
+  const busy = term?.status === "working" || others.some((c) => c.status === "working"), own = owners(b.items), said = (shared("herdr-claude-bot.said") ?? {})[id] ?? 0;
   // What runs is known now, the files as last read (another machine's: every 30 s, each call there
   // slow): an item read before the bot's last write may still say working. So it counts as stalled
   // only once the bot has been still for a minute.
@@ -205,7 +231,7 @@ export function view(id) {
   const botWorking = busy || (stillSince > 0 && Date.now() - stillSince < 60000);
   // A chat's work (not the bot's own conversation's, nor one nobody knows): its name by the title.
   const chatOfItemNow = chatOfWork({ ...b, saved: chats.saved }, chats.saved.chats, term ? bareAddress(term.address) : "");
-  const chatName = (i) => { const c = chatOfItemNow(i); return c && c !== "main" ? titled.get(c) ?? (chatOf.get(c)?.title || "another chat") : null; };
+  const chatName = (i) => { const c = chatOfItemNow(i); return c && c !== "main" && c !== mainChat ? titled.get(c) ?? (chatOf.get(c)?.title || "another chat") : null; };
   const items = sortWork(b.items.map((i) => {
     const mine = (w) => own.get(w) === i.file, state = stateOf(i, live, botWorking, mine), agent = approver(i, live, mine);
     // When what it shows last changed: its file, or a sub-agent of it that changed state since.
@@ -216,7 +242,7 @@ export function view(id) {
       running: i.workers.filter((w) => mine(w) && live.has(w)), asking: agent ? asking(agent) : null, chat: chatName(i) };
   }));
   // Its sub-agents, at any depth, from any of its conversations.
-  const tops = [...(term ? [term.address] : []), ...chats.live.map((c) => c.address)];
+  const tops = [...(term ? [term.address] : []), ...others.map((c) => c.address)];
   const under = new Set(tops), subs = [];
   for (let grew = true; grew;) {
     grew = false;
@@ -227,9 +253,9 @@ export function view(id) {
   const loose = untracked(agents.filter((k) => tops.includes(k.parent)), items);
   const status = !term?.agentRuns ? "off" : term.status === "error" ? "blocked" : term.status ?? "idle";
   // Needs you: its items', and any of its conversations asking for an approval.
-  const needs = items.filter((i) => i.state === "needs_you").length + (status === "blocked" ? 1 : 0) + chats.live.filter((c) => c.color === "blocked").length;
+  const needs = items.filter((i) => i.state === "needs_you").length + (status === "blocked" ? 1 : 0) + others.filter((c) => c.color === "blocked").length;
   return { ...b, term, items, agents, loose, status, needs, working: agents.filter((k) => k.status === "working").length,
-    chats: chats.live, earlier: chats.earlier, chatWorking: chats.live.some((c) => c.status === "working"), dups: sameNumbers(b.items) };
+    chats: chats.live, rows: chats.rows, chatWorking: others.some((c) => c.status === "working"), dups: sameNumbers(b.items) };
 }
 
 function publish() {
@@ -238,12 +264,12 @@ function publish() {
     const stalled = v.items.filter((i) => i.state === "stalled").length, check = v.items.filter((i) => i.state === "tocheck").length;
     // Needs you, then what waits for the person to check, then what runs.
     const note = botNote({ starting: isStarting(b.id), needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", stalled });
-    const tab = tabOf(b.id);
-    // Its chats under it (a click shows one's tab), and the closed ones (a click resumes one).
+    const tab = v.chats[0]?.tab ?? tabOf(b.id), sp = spaces().find((s) => s.id === spaceOf(b.id));
+    // Its space (every tab of it is the bot's, chat or not), and its rows under it: its chats, the
+    // first its main (a click shows one's tab), and the closed ones, dimmed where they were.
     return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working || (v.chatWorking ? 1 : 0), check, note, starting: isStarting(b.id), tab, machine: b.on,
-      tabs: [tab, ...v.chats.map((c) => c.tab)].filter(Boolean),
-      chats: v.chats.map((c) => ({ id: c.id, title: c.title, tab: c.tab, address: c.address, note: c.word, tone: c.color })),
-      earlier: v.earlier.map((c) => ({ id: c.id, title: c.title, at: c.at })) };
+      space: sp?.id ?? null, tabs: sp ? sp.tabs.map((t) => t.id) : [tab].filter(Boolean),
+      rows: v.rows.map((c) => (c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at })) };
   });
   if (JSON.stringify(sum) !== JSON.stringify(shared("herdr-claude-bot.bots") ?? [])) setShared("herdr-claude-bot.bots", sum);
 }
@@ -294,11 +320,15 @@ const syncing = inFlight(90000);
 function chatsSync() {
   for (const b of bots) {
     if (syncing.has(b.id) || !b.saved) continue;
-    const term = terminalOf(b.id), chats = chatsOf(b, term), main = term ? bareAddress(term.address) : null;
+    // Not while it starts (its chats come back one by one: those not back yet aren't closed), here
+    // or in another copy, nor while it still has a terminal in the shared Bots space (TRANSITION(0.2): migrate; 0.2 起移除).
+    if (isStarting(b.id) || (shared("herdr-claude-bot.bots") ?? []).some((x) => x.id === b.id && x.starting) || inOldSpace(b).length) continue;
+    const term = terminalOf(b.id), chats = chatsOf(b), main = term ? bareAddress(term.address) : null;
     const named = new Set(b.items.flatMap((i) => i.workers));
     const subs = terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on && k.parent)
       .map((k) => ({ name: k.name, term: bareAddress(k.address), parent: bareAddress(k.parent) }));
-    const chatOf = (p) => (p === main ? "main" : chats.live.find((c) => bareAddress(c.address) === p)?.id ?? null);
+    // Each by its chat (its main's too, so a main that changes leaves them where they were).
+    const chatOf = (p) => chats.live.find((c) => bareAddress(c.address) === p)?.id ?? (p === main ? "main" : null);
     const next = { chats: chats.saved.chats, workers: ownWorkers(chats.saved.workers, subs, chatOf, named) };
     const workersMoved = JSON.stringify(next.workers) !== JSON.stringify(b.saved.workers);
     const want = JSON.stringify(next, null, 2) + "\n", had = JSON.stringify(b.saved, null, 2) + "\n";
@@ -469,7 +499,10 @@ export function takeOpen() {
 export function revealNow(id, cx) {
   const term = get(id) ? terminalOf(id) : null;
   if (!term?.agentRuns || !panes().some((p) => p.terminal === term.address)) return false;
-  reveal(term.address, 10, cx);
+  // Its space, at the tab it shows (the tab last looked at there).
+  const sp = spaces().find((s) => s.id === spaceOf(id));
+  if (sp) { if (!sp.active) run("space.select", { id: sp.id }); }
+  else reveal(term.address, 10, cx);
   return true;
 }
 
@@ -477,8 +510,8 @@ export function revealNow(id, cx) {
 export function shownBot() {
   const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id;
   if (!tab) return null;
-  const here = (b) => tabOf(b.id) === tab || chatTerms(b).some((k) => panes().some((p) => p.terminal === k.address && p.tab === tab));
-  return bots.find(here)?.id ?? null;
+  const space = spaces().find((s) => s.active)?.id;
+  return bots.find((b) => spaceOf(b.id) === space || tabOf(b.id) === tab)?.id ?? null;
 }
 
 // ---- Making and starting ------------------------------------------------------------------
@@ -523,9 +556,9 @@ export async function update(id, { name, avatar, color }) {
   if (avatar !== undefined && AVATARS.includes(avatar)) next.avatar = avatar;
   if (color !== undefined && /^#[0-9a-f]{6}$/i.test(color)) next.color = color;
   await writeText(path, JSON.stringify(next, null, 2) + "\n", old, on);
-  // Its tab is named after it.
-  const tab = tabOf(id);
-  if (tab && next.name !== cfg.name) run("tab.rename", { id: tab, name: next.name });
+  // Its space is named after it.
+  const sp = spaces().find((s) => s.id === spaceOf(id));
+  if (sp && sp.name !== next.name) run("space.rename", { id: sp.id, name: next.name });
   const b = get(id);
   if (b) { b.name = next.name; b.cfg = next; b.look = lookOf(next, b.folder); publish(); }
   changed();
@@ -569,13 +602,13 @@ async function wantsFullscreen(on) {
   return /"tui"\s*:\s*"fullscreen"/.test(text ?? "");
 }
 
-/** The size a bot's tab will give its terminal: that of a terminal alone in its tab, one in the
- *  Bots space first. Null when there is none to go by. */
+/** The size a bot's tab will give its terminal: that of a terminal alone in its tab, one in a bot's
+ *  space first. Null when there is none to go by. */
 async function tabSize() {
   const tabs = new Map();
   for (const p of panes()) tabs.set(p.tab, [...(tabs.get(p.tab) ?? []), p]);
   const alone = [...tabs.values()].filter((ps) => ps.length === 1 && ps[0].terminal).map((ps) => ps[0]);
-  const bots = new Set(spaces().filter((s) => s.name === "Bots").flatMap((s) => s.tabs.map((t) => t.id)));
+  const bots = new Set(spaces().filter((s) => bareAddress(s.id).startsWith(spaceLocal(""))).flatMap((s) => s.tabs.map((t) => t.id)));
   alone.sort((a, b) => Number(bots.has(b.tab)) - Number(bots.has(a.tab)));
   if (!alone.length) return null;
   const list = (await api("terminal.list", {}).catch(() => null))?.terminals ?? [];
@@ -586,19 +619,21 @@ async function tabSize() {
   return null;
 }
 
-/** Shows a bot's terminal once its pane is there (`select` false: only names it), naming its tab (the bot's name; `name` for a chat's). */
-function reveal(address, tries, cx, name = null, select = true) {
+/** Shows a bot's terminal once its pane is there (`select` false: doesn't). `index`: its tab goes
+ *  there in the space (a closed chat back in its place). A bot's space is named after it; its tabs
+ *  are left as Herdr and the person name them. */
+function reveal(address, tries, cx, select = true, index = null) {
   const p = panes().find((x) => x.terminal === address);
-  if (!p) { if (tries > 0) cx.timer.after(150, (cx) => reveal(address, tries - 1, cx, name, select)); return; }
+  if (!p) { if (tries > 0) cx.timer.after(150, (cx) => reveal(address, tries - 1, cx, select, index)); return; }
   const s = spaces().find((x) => x.tabs.some((t) => t.id === p.tab));
+  if (index && s?.tabs.findIndex((t) => t.id === p.tab) !== index - 1) run("tab.move", { id: p.tab, index });
   if (select) {
     if (s && !s.active) run("space.select", { id: s.id });
     run("tab.select", { id: p.tab });
     run("pane.focus", { pane: p.pane });
   }
-  const b = bots.find((x) => terminalOf(x.id)?.address === address), want = name ?? b?.name;
-  if (s && s.name !== "Bots") run("space.rename", { id: s.id, name: "Bots" });
-  if (want && s?.tabs.find((t) => t.id === p.tab)?.name !== want) run("tab.rename", { id: p.tab, name: want });
+  const b = s && bots.find((x) => spaceOf(x.id) === s.id);
+  if (b && s.name !== b.name) run("space.rename", { id: s.id, name: b.name });
   // Its tab in the list other mods read now, not at the next tick (a panel shows its Bots tab by it).
   if (loadedAt) publish();
 }
@@ -637,7 +672,7 @@ export async function open(id, cx, fresh = false) {
   // running bot looks stopped and a second one would be started.
   if (!get(id)) await load();
   const term = terminalOf(id);
-  if (term?.agentRuns && !fresh) { reveal(term.address, 10, cx); return; }
+  if (term?.agentRuns && !fresh) { if (!revealNow(id, cx)) reveal(term.address, 10, cx); return; }
   const mark = starting.begin(id);
   if (!mark) return;
   // The lists say "Starting…" under it meanwhile (on another machine a start takes many slow calls).
@@ -662,9 +697,10 @@ export async function open(id, cx, fresh = false) {
     // --name: its name in Claude's /resume and on the phone (Remote Control).
     const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...which];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
-    // The chats open when it stopped come back with it (those Claude kept).
-    const back = fresh ? [] : chatsBack(chatsOf(b, null).saved.chats, kept, new Set(chatTerms(b).map((k) => bareAddress(k.address))));
-    const address = await startIn(b, argv, termName(id), `${SPACE}-${b.folder}`);
+    // The chats open when its space closed come back with it, after it and in their order (those Claude kept).
+    const running = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === on).map((k) => bareAddress(k.address)));
+    const back = fresh ? [] : chatsBack(chatsOf(b).saved.chats, kept, running, b.session);
+    const address = await startIn(b, argv, termName(id), tabId(b));
     changed();
     reveal(address, 40, cx);
     for (const c of back) await startChat(b, c, cx, false).catch(() => {});
@@ -673,7 +709,11 @@ export async function open(id, cx, fresh = false) {
   } finally { starting.done(id, mark); publish(); }
 }
 
-/** Starts Claude in a bot's folder, in a tab of the Bots space: like `hc run --bg --keep`, but at its
+/** A new tab's id in a bot's space, as its machine names it. */
+let tabsMade = 0;
+const tabId = (b) => `${spaceLocal(b.folder)}-${Date.now().toString(36)}${(++tabsMade).toString(36)}`;
+
+/** Starts Claude in a bot's folder, in a tab of its space (made with its first): like `hc run --bg --keep`, but at its
  *  tab's size (without one, a terminal is 200 columns wide until its pane appears, and Claude's first
  *  screen, drawn at that width, comes out broken). On another machine: started there, labelled with
  *  its ids there. Its address. */
@@ -681,7 +721,7 @@ async function startIn(b, argv, name, tab) {
   const on = b.on, [size, full] = await Promise.all([tabSize(), wantsFullscreen(on)]);
   const r = await api("terminal.run", {
     argv, name, cwd: native(b.dir, windowsOf(on)), keep: true, no_parent: true,
-    labels: { "herdr.space": SPACE, "herdr.tab": tab }, ...(size ? { size } : {}),
+    labels: { "herdr.space": spaceLocal(b.folder), "herdr.tab": tab }, ...(size ? { size } : {}),
     ...(full ? { env: { CLAUDE_CODE_NO_FLICKER: "1" } } : {}), ...(on ? { on } : {}),
   });
   return on && machineOf(r.address) !== on ? `${on}/${bareAddress(r.address)}` : r.address;
@@ -695,37 +735,101 @@ function chatName(b) {
   return `${main}.${n}`;
 }
 
-/** Starts one of a bot's chats: a new one (`chat` null), or one it had, resumed. `show`: its tab comes into view. */
-async function startChat(b, chat, cx, show = true) {
+/** Starts one of a bot's chats, a tab in its space: a new one (`chat` null, the last tab), or one it
+ *  had, resumed (`index`: its tab's place). `show`: its tab comes into view. */
+async function startChat(b, chat, cx, show = true, index = null) {
   await writeRules(b);
   const session = chat?.session ?? crypto.randomUUID();
   const argv = ["claude", "--system-prompt-snapshot", "off", ...(chat ? ["--resume", session] : ["--session-id", session])];
-  const address = await startIn(b, argv, chatName(b), `${SPACE}-${b.folder}-${Date.now().toString(36)}`);
-  // Written down at once (its session hook comes a moment later): the open chat it is.
-  const saved = b.saved ?? parseChats(null), title = chat?.title || "";
-  const chats = [...saved.chats.filter((c) => c.id !== chat?.id), { id: chat?.id ?? session, session, term: bareAddress(address), title, open: true, at: Date.now() }];
+  const address = await startIn(b, argv, chatName(b), tabId(b));
+  // Written down at once (its session hook comes a moment later): the open chat it is, in its place.
+  const saved = b.saved ?? parseChats(null), now = { id: chat?.id ?? session, session, term: bareAddress(address), title: chat?.title || "", open: true, at: Date.now() };
+  const chats = saved.chats.some((c) => c.id === now.id) ? saved.chats.map((c) => (c.id === now.id ? now : c)) : [...saved.chats, now];
   b.saved = { chats, workers: saved.workers };
   await writeOver(`${b.dir}/.claude/chats.json`, JSON.stringify(b.saved, null, 2) + "\n", b.on).catch(() => {});
   changed();
-  reveal(address, 40, cx, title || `${b.name} ${chatsOf(b).live.length + 1}`, show);
+  reveal(address, 40, cx, show, index);
   return address;
 }
 
-/** A new chat in a bot's folder (its "…" menu's New chat), or an earlier one back (`chatId`). */
+/** A new chat of a bot (its menus' New chat), or a closed one back in its place (`chatId`). A bot
+ *  that isn't running starts first, its main and open chats with it. */
 export async function chat(id, chatId, cx) {
   if (!get(id)) await load();
-  const b = get(id);
-  if (!b) return;
+  if (!get(id)) return;
   try {
-    let c = null;
+    if (!terminalOf(id)?.agentRuns) await open(id, cx);
+    const b = get(id);
+    if (!b) return;
+    let c = null, index = null;
     if (chatId) {
       c = (b.saved ?? parseChats(null)).chats.find((x) => x.id === chatId) ?? null;
       if (!c?.session || !(await conversations(b.dir, b.on)).has(c.session)) throw new Error("Claude no longer has that conversation.");
-      const running = chatsOf(b).live.find((x) => x.id === chatId);
+      const { live, rows } = chatsOf(b), running = live.find((x) => x.id === chatId);
       if (running) { reveal(running.address, 10, cx); return; }
+      // Its tab where its row is: after the open ones above it.
+      const at = rows.findIndex((x) => x.id === chatId);
+      if (at >= 0) index = rows.slice(0, at).filter((x) => x.open).length + 1;
     }
-    await startChat(b, c, cx);
+    await startChat(b, c, cx, true, index);
   } catch (e) { notify({ title: chatId ? "Couldn't resume the chat" : "Couldn't start a chat", body: String(e?.message ?? e), level: "error" }); }
+}
+
+/** Takes a closed chat off a bot's list (`chat` "*": every one), or puts it back (`back`). Claude
+ *  keeps the conversation: only the row goes, so there is no question first, just an Undo. */
+export async function forget(id, chat, back = false) {
+  if (!get(id)) await load();
+  const b = get(id);
+  if (!b) return;
+  b.saved = forgetChat(b.saved ?? parseChats(null), chat, Date.now(), back);
+  publish();
+  await writeOver(`${b.dir}/.claude/chats.json`, JSON.stringify(b.saved, null, 2) + "\n", b.on).catch(() => {});
+  changed();
+}
+/** What another mod asked to take off a list or put back, once: { id, chat, back }. */
+let seenForget = 0;
+export function takeForget() {
+  const want = shared("herdr-claude-bot.forget");
+  if (!want?.id || want.at <= seenForget || Date.now() - want.at > 5000) return null;
+  seenForget = want.at;
+  return want;
+}
+
+// TRANSITION(0.2): bots from before each had its own space, still in the shared Bots space; 0.2 起移除
+/** A bot's terminals still in the shared Bots space, its main's first: its own by name, and the
+ *  Claude terminals in its folder (its chats then). */
+function inOldSpace(b) {
+  const main = termNameOf(b.folder, b.cfg), key = (p) => { const s = (p ?? "").replace(/\\/g, "/").replace(/\/+$/, ""); return windowsOf(b.on) ? s.toLowerCase() : s; };
+  return terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on && k.labels?.["herdr.space"] === SPACE
+    && (k.name === main || (k.program?.key === "claude" && key(k.cwd) === key(b.dir))))
+    .sort((x, y) => Number(y.name === main) - Number(x.name === main) || (x.created_ms ?? 0) - (y.created_ms ?? 0));
+}
+/** Whether any terminal is still in the shared Bots space. */
+export const oldSpaceLeft = () => terminals().some((k) => k.state === "live" && k.labels?.["herdr.space"] === SPACE);
+/** Moves each bot's tabs from the shared Bots space to its own, main first, as they run (a pane
+ *  taken away and the terminal labelled with its new place; Herdr shows it there). One pass a bot
+ *  at a time; a terminal found later (not known as Claude yet) moves at a later pass. */
+const moving = inFlight(120000);
+export async function migrate(cx) {
+  for (const b of bots) {
+    const ks = inOldSpace(b);
+    const mark = ks.length ? moving.begin(b.id) : null;
+    if (!mark) continue;
+    // The Bots space in view: its bot's own space is, after (Herdr shows another once the old one closes).
+    const shown = spaces().find((s) => s.active)?.tabs.some((t) => t.active && panes().some((p) => p.tab === t.id && ks.some((k) => k.address === p.terminal)));
+    try {
+      for (const k of ks) {
+        run("terminal.park", { terminal: k.address });
+        for (let n = 0; n < 40 && panes().some((p) => p.terminal === k.address); n++) await cx.sleep(150);
+        await hc(["label", k.address, `herdr.space=${spaceLocal(b.folder)}`, `herdr.tab=${tabId(b)}`]);
+        // One at a time, so its tabs keep their order.
+        for (let n = 0; n < 60 && !panes().some((p) => p.terminal === k.address); n++) await cx.sleep(150);
+      }
+      const sp = spaces().find((s) => s.id === spaceOf(b.id));
+      if (sp && sp.name !== b.name) run("space.rename", { id: sp.id, name: b.name });
+      if (sp && shown) run("space.select", { id: sp.id });
+    } catch {} finally { moving.done(b.id, mark); }
+  }
 }
 
 /** A chat another mod asked for, once: { id, chat (null: a new one) }. */
@@ -861,6 +965,9 @@ export async function remove(id) {
       if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n")[0]);
       await hc(["rm", term.address]).catch(() => {});
     }
+    // Its space goes with it, and its chats' terminals with that.
+    const sp = spaces().find((s) => s.id === spaceOf(id));
+    if (sp) run("space.close", { id: sp.id, confirmed: true });
     justRemoved.set(id, Date.now());
     const rt = root(b.on), to = `${rt}/trash/${b.folder}-${Date.now()}`;
     await writeText(`${rt}/trash/README.txt`, "Removed bots. Move a folder back to bots/ (without the number at its end) to have it again.\n", null, b.on).catch(() => {});

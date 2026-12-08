@@ -465,7 +465,7 @@ export function parseChats(text) {
   // kind is kept (a chat's name is drawn; a wrong kind there would break the panel).
   const str = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
   const chats = (Array.isArray(j?.chats) ? j.chats : []).filter((c) => c && typeof c === "object" && str(c.id))
-    .map((c) => ({ ...c, id: str(c.id), session: str(c.session) || null, term: str(c.term), title: str(c.title), open: c.open === true, at: Number.isFinite(c.at) ? c.at : 0 }));
+    .map(({ gone, ...c }) => ({ ...c, id: str(c.id), session: str(c.session) || null, term: str(c.term), title: str(c.title), open: c.open === true, at: Number.isFinite(c.at) ? c.at : 0, ...(Number.isFinite(gone) ? { gone } : {}) }));
   const workers = {};
   if (j?.workers && typeof j.workers === "object" && !Array.isArray(j.workers)) for (const [w, c] of Object.entries(j.workers)) if (typeof c === "string" && c) workers[w] = c;
   return { chats, workers };
@@ -475,15 +475,17 @@ export function parseChats(text) {
  *  or its own): without the spinner before it; "" while Claude has none. */
 export const chatTitle = (raw) => { const t = (raw ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim(); return !t || /^claude( code)?$/i.test(t) ? "" : t; };
 
-/** A bot's chats brought up to date with what runs. `live`: the Claude terminals in its folder other
- *  than the bot's own, [{ term (as its machine writes it), title, at (when it started) }]; `sessions`: parseSessions;
- *  `mainLive`: the bot's own conversation runs. A live terminal is the chat whose session it holds,
- *  else the open one it was (a /clear changes the session), else a new chat. An open chat no longer
- *  running was closed, and goes to the earlier ones, while the bot's own runs; gone with it, it stays
- *  open, to come back when the bot starts. Earlier ones: the last `keep`, only those with a session
- *  to resume. Returns { saved: the new chats.json, live: [chat] in `live`'s order, earlier: [chat],
- *  newest first }. */
-export function syncChats(saved, live, sessions, mainLive, now, keep = 20) {
+/** A bot's chats brought up to date with what runs. A bot is a Herdr space, each chat one of its
+ *  tabs, the first its main. `live`: its tabs' Claude terminals in tab order, [{ term (as its
+ *  machine writes it), title, at (when it started) }]; `sessions`: parseSessions; `spaceThere`: its
+ *  space is open. A live terminal is the chat whose session it holds, else the open one it was (a
+ *  /clear changes the session), else a new chat. An open chat no longer running had its tab closed
+ *  while its space stays: it is closed, a dim row where it was. Its space closed, the bot stopped:
+ *  its chats stay open, to come back with it in their order. Closed ones listed: the last `keep`
+ *  closed, with a session to resume, not taken off the list (`gone`: when; kept a minute for its
+ *  Undo). `running`: the terminals still running (one is never closed, wherever its tab went). Returns { saved: the new chats.json, in the order the rows show, live: [chat] in `live`'s
+ *  order, closed: [chat] listed, rows: [chat] the live and closed ones in their order }. */
+export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, running = new Set()) {
   const chats = saved.chats.map((c) => ({ ...c })), seen = new Set();
   const shown = live.map((k) => {
     const session = sessions.get(k.term) ?? null;
@@ -491,30 +493,51 @@ export function syncChats(saved, live, sessions, mainLive, now, keep = 20) {
     if (!c) { c = { id: session ?? `t-${k.term}-${k.at || now}`, session, term: k.term, title: "", open: true, at: now }; chats.push(c); }
     seen.add(c.id);
     if (session) c.session = session;
-    c.term = k.term; c.open = true;
+    c.term = k.term; c.open = true; delete c.gone;
     const title = chatTitle(k.title);
     if (title) c.title = title;
     return c;
   });
-  for (const c of chats) if (c.open && !seen.has(c.id) && mainLive) { c.open = false; c.at = now; }
-  const earlier = chats.filter((c) => !c.open && c.session).sort((a, b) => b.at - a.at).slice(0, keep);
-  const kept = chats.filter((c) => c.open || earlier.includes(c));
-  return { saved: { chats: kept, workers: saved.workers }, live: shown, earlier };
+  for (const c of chats) if (c.open && !seen.has(c.id) && spaceThere && !running.has(c.term)) { c.open = false; c.at = now; }
+  const closed = chats.filter((c) => !c.open && c.session && !c.gone).sort((a, b) => b.at - a.at).slice(0, keep);
+  const undoing = chats.filter((c) => !c.open && c.gone && now - c.gone < 60000);
+  const keepIds = new Set([...chats.filter((c) => c.open && !seen.has(c.id)), ...closed, ...undoing].map((c) => c.id));
+  // The rows' order: the live ones as their tabs are; a closed one stays after the row it followed.
+  const order = shown.map((c) => c.id);
+  let anchor = null;
+  for (const c of saved.chats) {
+    if (order.includes(c.id)) { anchor = c.id; continue; }
+    if (!keepIds.has(c.id)) continue;
+    order.splice(anchor === null ? 0 : order.indexOf(anchor) + 1, 0, c.id);
+    anchor = c.id;
+  }
+  for (const c of chats) if (keepIds.has(c.id) && !order.includes(c.id)) order.push(c.id);
+  const byId = new Map(chats.map((c) => [c.id, c])), out = order.map((id) => byId.get(id));
+  const listed = new Set([...shown, ...closed]);
+  return { saved: { chats: out, workers: saved.workers }, live: shown, closed: out.filter((c) => closed.includes(c)), rows: out.filter((c) => listed.has(c)) };
+}
+
+/** Takes a closed chat off the list (`gone`: now) or puts it back (null). `chat` "*": every closed one. */
+export function forgetChat(saved, chat, now, back = false) {
+  const hit = (c) => !c.open && (chat === "*" ? !c.gone : c.id === chat);
+  const put = (c) => { if (!back) return { ...c, gone: now }; const { gone, ...rest } = c; return rest; };
+  return { chats: saved.chats.map((c) => (hit(c) ? put(c) : c)), workers: saved.workers };
 }
 
 /** How the bot's own conversation starts: by its session, resumed when Claude has it and the
- *  session hook wrote it down (bot.json `tracked`); a bot from before that goes on with its folder's
- *  latest; with nothing kept, or `fresh` (Clear), a new one by that id. `kept`: the session ids
+ *  session hook wrote it down (bot.json `tracked`), else a new one by that id (never the folder's
+ *  latest: that may be one of its chats); a bot from before that goes on with its folder's latest;
+ *  with nothing kept, or `fresh` (Clear), a new one by that id. `kept`: the session ids
  *  Claude keeps for the folder. */
 export function mainStart({ session, tracked, kept, fresh }) {
   if (fresh || !kept.size) return ["--session-id", session];
-  if (tracked && kept.has(session)) return ["--resume", session];
+  if (tracked) return kept.has(session) ? ["--resume", session] : ["--session-id", session];
   // TRANSITION(0.2): a bot whose session the hook never wrote down (started before 0.1.4's chats) goes on with its folder's latest conversation; 0.2 起移除
   return ["--continue"];
 }
-/** The chats that come back when a bot starts: open when it stopped, with a session Claude still
- *  keeps, and not running already (`running`: their terminals). */
-export const chatsBack = (chats, kept, running) => chats.filter((c) => c.open && c.session && kept.has(c.session) && !running.has(c.term));
+/** The chats that come back when a bot starts, after its main (`main`: its session): open when it
+ *  stopped, in their order, with a session Claude still keeps, and not running already (`running`: their terminals). */
+export const chatsBack = (chats, kept, running, main = null) => chats.filter((c) => c.open && c.session && c.session !== main && kept.has(c.session) && !running.has(c.term));
 
 /** Which conversation each of a bot's sub-agents was started from (its parent terminal), kept after
  *  it ends: `subs` [{ name, term, parent }] running now; `chatOf(term)`: the chat id of a terminal,

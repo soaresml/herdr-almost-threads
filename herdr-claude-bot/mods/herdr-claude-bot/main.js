@@ -47,11 +47,12 @@ function workShown() {
   };
   return walk(layout()) ?? true;
 }
-// The sidebar of threads opens the same menu: keep its height there in step (threads-sidebar/main.js).
-const botMenu = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 200, height: 137, props: { part: "menu", id } });
+// The sidebar of threads opens the same menu, as tall: 5 rows, a sixth while it has closed chats
+// listed (threads-sidebar/main.js, and the list part here).
+const botMenu = (id, closed = false) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: closed ? 199 : 168, props: { part: "menu", id } });
 /** What else there is to do with a bot: its CLAUDE.md and folder, and clearing its conversation. */
 const moreOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 230, height: B.machineOfBot(id) ? 107 : 138, props: { part: "more", id } });
-/** Asks the engine for a chat of a bot: a new one, or an earlier one back (`chat`). Not started from
+/** Asks the engine for a chat of a bot: a new one, or a closed one back (`chat`). Not started from
  *  the menu itself: closing it would end what it started. */
 const chatOf = (id, chat = null) => setShared("herdr-claude-bot.chat", { id, chat, at: Date.now() });
 const clearOf = (id) => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "clear", id } });
@@ -283,9 +284,14 @@ export default class Bots extends View {
     if (this.part !== "engine" && engineShown()) return;
     const want = B.takeOpen();
     if (want && !B.revealNow(want, cx)) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
-    // A chat asked for (New chat, or an earlier one from the sidebar).
+    // A chat asked for (New chat, or a closed one back from the sidebar).
     const c = B.takeChat();
     if (c) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.chat(c.id, c.chat, cx); });
+    // A closed chat taken off its list, or put back (its Undo).
+    const f = B.takeForget();
+    if (f) cx.spawn(async () => { await B.forget(f.id, f.chat, f.back === true); });
+    // TRANSITION(0.2): bots still in the shared Bots space move to their own; 0.2 起移除
+    if (B.ready() && !this.migrating && B.oldSpaceLeft()) { this.migrating = true; cx.spawn(async (cx) => { try { await B.migrate(cx); } finally { this.migrating = false; } }); }
   }
   /** The machine of the bot shown (null: this computer). */
   get on() { return B.machineOfBot(this.id ?? props()?.id ?? ""); }
@@ -865,7 +871,7 @@ export default class Bots extends View {
         const v = B.view(b.id);
         return h_flex().id(`l-${b.id}`).flex_none().h(34).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).when(here === b.id, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => cx.spawn(async (cx) => B.open(b.id, cx)))
-          .on_mouse_down("right", () => botMenu(b.id))
+          .on_mouse_down("right", () => botMenu(b.id, (shared("herdr-claude-bot.bots") ?? []).find((x) => x.id === b.id)?.rows?.some((c) => !c.open)))
           .child(face(b.look, 22)).child(div().flex_1().min_w(0).truncate().child(b.name))
           .when(v.needs > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Needs you")));
       }))
@@ -929,9 +935,6 @@ export default class Bots extends View {
         .child(Input.new(this.handleIn).flex_1().h(30).text_size(13).font_family(mono()).text_color(t.foreground)),
       wrong ? div().text_size(11.5).text_color(t.blocked).child(bad)
         : h_flex().gap(8).items_center().min_w(0)
-          .child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded(12).bg(t.raised).text_size(11.5).text_color(t.foreground)
-            .tooltip("Its name on your phone (Herdr)")
-            .child(icon("smartphone", 11)).child(div().max_w(200).truncate().child(`Bots · ${handle || "…"}`)))
           .child(div().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(`~/.herdr-claude-bot/bots/${handle || "…"}`)),
     ];
     const left = v_flex().flex_1().min_w(0)
@@ -1012,12 +1015,16 @@ export default class Bots extends View {
 
   menu(t) {
     const id = props().id, close = () => closeOverlay(props().overlay);
+    const closed = ((shared("herdr-claude-bot.bots") ?? []).find((b) => b.id === id)?.rows ?? []).some((c) => !c.open);
     const row = (key, name, label, color, act) => menuRow(t, key, name, label, () => { act(); close(); }, color);
     return menuBox(t, "bot-menu").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("bm-show", "external", "Show", null, () => setShared("herdr-claude-bot.open", { id, at: Date.now() })))
       .child(row("bm-chat", "message-square-plus", "New chat", null, () => chatOf(id)))
       .child(row("bm-edit", "pencil", "Edit…", null, () => editOf(id)))
+      .child(row("bm-clear", "eraser", "Clear conversation…", null, () => clearOf(id)))
+      // Its closed chats off the list at once (Claude keeps them: /resume still finds them).
+      .when(closed, (el) => el.child(row("bm-forget", "x", "Clear closed chats", null, () => setShared("herdr-claude-bot.forget", { id, chat: "*", at: Date.now() }))))
       .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
   }
 
