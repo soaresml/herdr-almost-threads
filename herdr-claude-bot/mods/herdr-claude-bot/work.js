@@ -83,6 +83,7 @@ END {
     if (k == "status" && st != "") line = "status: " st
     else if (k == "waiting_for") { hasF = 1; if (st != "") line = (st == "waiting" ? "waiting_for: " wf : "waiting_for:") }
     else if (k == "workers") { hasW = 1; if (wk != "") line = workers(line) }
+    else if (k == "accepted" && st != "") continue
     H[++h] = line
   }
   if (!hasW && wk != "") H[++h] = workers("")
@@ -194,11 +195,18 @@ set_() {
 list() {
   set -- "$W"/*.md
   [ -f "$1" ] || { echo "No open work items."; return 0; }
-  awk '
-function out() { if (t != "" && s != "done" && s != "canceled") { printf "%s  %s  %s", f, s, t; if (w != "" && w != "[]") printf "  workers: %s", w; if (wf != "") printf "  waiting for: %s", wf; print ""; c++ } }
-FNR == 1 { out(); f = FILENAME; sub(/.*\//, "", f); t = s = w = wf = ""; h = ($0 ~ /^---\r?$/); next }
+  # Done and not accepted yet: waits for the person to check it.
+  # TRANSITION(0.2): only a file changed since To check began (.claude/accepted-before) can be one; an older done item counts as accepted. 0.2 起移除
+  fresh=
+  [ -f "$C/accepted-before" ] && fresh=$(find "$W" -maxdepth 1 -name '*.md' -newer "$C/accepted-before" 2>/dev/null | sed 's#.*/##' | tr '\n' '|')
+  FRESH="|$fresh" awk '
+function out() {
+  if (t == "" || s == "canceled" || (s == "done" && (a != "" || !index(ENVIRON["FRESH"], "|" f "|")))) return
+  printf "%s  %s  %s", f, (s == "done" ? "done, for the person to check" : s), t; if (w != "" && w != "[]") printf "  workers: %s", w; if (wf != "") printf "  waiting for: %s", wf; print ""; c++
+}
+FNR == 1 { out(); f = FILENAME; sub(/.*\//, "", f); t = s = w = wf = a = ""; h = ($0 ~ /^---\r?$/); next }
 h == 1 { sub(/\r$/, ""); if ($0 == "---") { h = 2; next } k = $0; sub(/:.*/, "", k); v = $0; sub(/^[^:]*:[ \t]*/, "", v)
-  if (k == "title") t = v; else if (k == "status") s = v; else if (k == "workers") w = v; else if (k == "waiting_for") wf = v }
+  if (k == "title") t = v; else if (k == "status") s = v; else if (k == "workers") w = v; else if (k == "waiting_for") wf = v; else if (k == "accepted") a = v }
 END { out(); if (!c) print "No open work items." }' "$@"
 }
 

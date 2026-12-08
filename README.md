@@ -102,7 +102,8 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
 - **Tasks.** What needs you comes first: a decision the bot waits for (answer it in the bot's
   conversation; it greys out once you have) or a sub-agent waiting for your approval, with what it
   asks. Each task follows what really runs and says when it last changed. Then the work in
-  progress. Click any task: when it is one sub-agent at work or asking, that agent comes into
+  progress. Work the bot calls done waits under To check until you click its ✓ (Undo for a few
+  seconds); ask about it with its @ instead and it goes back to the bot. Click any task: when it is one sub-agent at work or asking, that agent comes into
   view; otherwise it opens to show its result, where files, links, commits and PRs open, and its
   sub-agents. Tasks and Memory
   get a dot when something changed that you haven't seen yet. Work that

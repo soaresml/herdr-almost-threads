@@ -535,7 +535,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   the layout) is dropped once that copy stops ticking for 10 s (a minute at most), and the folder
   watch moves the same way. The first read comes before the 6-hourly archive; until it ends the Bot
   tab stays blank (not "No bots yet"), and showing or clearing a bot reads the folder first. Only `work/`'s
-  own `.md` files are work items. Every 6 hours, a done or canceled item nobody changed for 30
+  own `.md` files are work items. Every 6 hours, an accepted done or a canceled item nobody changed for 30
   days moves to `work/archive/` (never read, never deleted), so Finished holds the recent ones;
   the item with the highest number stays, so the bot's numbering goes on from it.
 - A request to show a bot (`herdr-claude-bot.open`, `{ id, at }`, good for 5 s) is taken by the
@@ -547,7 +547,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   `.claude/work`): `new "<title>" --project <folder> [--worker <name>] [--task <text>]` takes the
   next number under a lock (`.claude/work.lock`, so two conversations never take one), `set <id>
   [status] [--for] [--ask] [--result] [--worker]` takes only the five statuses, needs_you only with
-  its Question, waiting with what for, done with a Result, and `list` prints the open ones. A text
+  its Question, waiting with what for, done with a Result (and any new status takes the item's
+  `accepted` out), and `list` prints the open ones and the done ones waiting for a check. A text
   given as `-` comes from stdin, read only then (a Bash call with a heredoc in it leaves its other
   commands an open stdin). Each change is a line in `.claude/work-log.tsv` (time, terminal,
   session, file, what), and the item's maker goes to `work-made.txt`. The files stay as they were:
@@ -555,8 +556,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - The mod only reads work items and checks them against what runs, what
   runs first (core.js `stateOf`): a sub-agent of the item asking for an approval is Needs you, one
   working is Working, whatever the file says (a bot may not have changed it yet); else the file's
-  word: Needs you, Done, No result (done without one), Waiting, Stalled (nothing runs). Canceled
-  stays. A bot hands one sub-agent the next work in the same project, so a sub-agent counts only
+  word: Needs you, Ready to check (done, until the person accepts it), Done (accepted), No result
+  (done without one), Waiting, Stalled (nothing runs). Canceled stays. A bot hands one sub-agent the next work in the same project, so a sub-agent counts only
   for the item changed last that names it (`owners`). Herdr's "done" (a turn that ended unseen) is
   "Replied", like idle: it says nothing of the work. A sub-agent no item names is Untracked. An
   answer is typed into the bot with `hc send`. Each work file's time comes with the read (here one
@@ -640,7 +641,17 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   - In progress: the rows (Stalled adds Ask the bot to look while closed), then the bot's own
     sub-agents no item names, open or finished (one kept for later work stays its item's): their
     state's mark and word, then "Running, but in no work item"; a click shows it. Finished N folds
-    the done and canceled.
+    the accepted done and canceled.
+  - To check (between Needs you and In progress): what the bot set done, for the person to accept.
+    Rows like the others, "Ready to check" in `ansi2` (green); a click opens the Result and its
+    sub-agents. A ✓ beside the @, drawn like it (`ansi2` under the pointer, tooltip "Looks good:
+    to Finished"), writes `accepted: <local time>` in the item's header (bots.js `accept`, core.js
+    `setAccepted`) and the row goes to Finished; a bar at the panel's bottom says "<title> →
+    Finished" with Undo, which takes the line out, for 6 s. The bot isn't told. More on it later
+    (the @, then the bot's `work set <id> working`) brings it back to In progress. The lists say
+    "2 to check" in `ansi2` under the bot when nothing needs the person (core.js `botNote`). A
+    done item from before To check counts as accepted: older than `.claude/accepted-before`, which
+    the mod writes once when it first reads the bot (TRANSITION(0.2)).
   - Every card and row does something on a click (core.js `clickOf`, the same for both): working,
     or a sub-agent's approval, with one of the item's own agents running shows that agent (tooltip
     "Look at <name>"), as it is what the card is about; any other opens it in place, and a second

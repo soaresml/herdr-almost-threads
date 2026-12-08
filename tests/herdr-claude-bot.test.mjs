@@ -1,8 +1,8 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +36,7 @@ ok("states follow what runs", () => {
   assert.equal(stateOf(item({ status: "waiting" }), none, false), "stalled");
   assert.equal(stateOf(item({ status: "waiting", waiting_for: "CI" }), none, false), "waiting");
   assert.equal(stateOf(item({ status: "done" }), none, false), "unchecked");
-  assert.equal(stateOf(item({ status: "done", result: "x" }), none, false), "done");
+  assert.equal(stateOf(item({ status: "done", result: "x", checked: true }), none, false), "done");
 });
 ok("order", () => assert.deepEqual(sortWork([{ id: 1, state: "done" }, { id: 2, state: "working" }, { id: 3, state: "needs_you" }]).map((x) => x.id), [3, 2, 1]));
 ok("untracked", () => assert.deepEqual(untracked([{ name: "a", address: "t1" }, { name: "b", address: "t2" }, { name: null, address: "t3" }], [{ state: "working", workers: ["a", "t3"] }]).map((x) => x.address), ["t2"]));
@@ -158,7 +158,7 @@ ok("terminal names, old and new", () => {
 });
 
 const DAY = 24 * 3600 * 1000, now = 100 * DAY;
-const w = (file, status) => ({ file: `C:/b/work/${file}`, status });
+const w = (file, status) => ({ file: `C:/b/work/${file}`, status, checked: true });
 ok("long-finished items go to the archive, the newest number stays", () => {
   const items = [w("001-a.md", "done"), w("002-b.md", "canceled"), w("003-c.md", "working"), w("004-d.md", "done"), w("005-e.md", "done")];
   const times = new Map([["001-a.md", now - 31 * DAY], ["002-b.md", now - 40 * DAY], ["003-c.md", now - 90 * DAY], ["004-d.md", now - 29 * DAY], ["005-e.md", now - 60 * DAY]]);
@@ -394,13 +394,14 @@ ok("states: what runs before the file's word", () => {
   assert.equal(stateOf(item({ status: "done", result: "x" }), w("blocked"), false), "needs_you");
   assert.equal(stateOf(item({ status: "working" }), w("error"), false), "needs_you");
   // Herdr's "done" (a turn ended unseen) and idle say nothing: the file's word stands.
-  assert.equal(stateOf(item({ status: "done", result: "x" }), w("done"), false), "done");
+  assert.equal(stateOf(item({ status: "done", result: "x" }), w("done"), false), "tocheck");
+  assert.equal(stateOf(item({ status: "done", result: "x", checked: true }), w("done"), false), "done");
   assert.equal(stateOf(item({ status: "needs_you" }), w("idle"), false), "needs_you");
   assert.equal(stateOf(item({ status: "working" }), w("done"), false), "stalled");
   // Canceled is the person's word.
   assert.equal(stateOf(item({ status: "canceled" }), w("working"), false), "canceled");
   // Not the sub-agent's current item: its state isn't this item's.
-  assert.equal(stateOf(item({ status: "done", result: "x" }), w("working"), false, () => false), "done");
+  assert.equal(stateOf(item({ status: "done", result: "x", checked: true }), w("working"), false, () => false), "done");
   assert.equal(stateOf(item({ status: "working" }), w("blocked"), true, () => false), "working");
 });
 ok("a sub-agent works for the item changed last", () => {
@@ -992,6 +993,91 @@ if (sh) ok("work command: the rules' calls run as written", () => {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(w.item("001-from-the-rules.md").result, "The task.");
     assert.equal(call(lines[2], (l) => l).stdout.trim(), "No open work items.");
+  } finally { w.done(); }
+});
+// ---- To check (Work 49) ------------------------------------------------------------------------
+ok("to check: done waits for the person; accepted goes to Finished; without a Result, No result", () => {
+  const w = parseWork("---\ntitle: T\nstatus: done\naccepted: 2026-12-08T10:31\n---\n## Result\nDone.\n", "C:/b/work/001-t.md");
+  assert.equal(w.accepted, "2026-12-08T10:31");
+  assert.equal(parseWork("---\ntitle: T\nstatus: done\n---\n", "x/002.md").accepted, "");
+  const it = (o) => item({ status: "done", result: "Done.", workers: [], ...o });
+  assert.equal(stateOf(it({ checked: false }), new Map(), false), "tocheck");
+  assert.equal(stateOf(it({ checked: true }), new Map(), false), "done");
+  assert.equal(stateOf(it({ checked: false, result: "" }), new Map(), false), "unchecked");
+  assert.equal(stateOf(it({ checked: true, result: "" }), new Map(), false), "done");
+  // After Needs you, before what runs.
+  assert.deepEqual(sortWork([{ id: "1", state: "working" }, { id: "2", state: "done" }, { id: "3", state: "tocheck" }, { id: "4", state: "needs_you" }]).map((i) => i.state), ["needs_you", "tocheck", "working", "done"]);
+  // A click opens it (its Result and sub-agents), whatever runs.
+  assert.deepEqual(clickOf({ state: "tocheck" }, ["w1"]), { open: true });
+});
+ok("to check: accepted, and done before To check began counts as accepted (an update fills nothing)", () => {
+  const since = 1000;
+  assert.equal(isAccepted({ accepted: "2026-12-08T10:31", at: 5000 }, since), true);
+  assert.equal(isAccepted({ accepted: "", at: 999 }, since), true); // done before
+  assert.equal(isAccepted({ accepted: "", at: 1001 }, since), false); // done since: to check
+  assert.equal(isAccepted({ accepted: "", at: 0 }, since), false);
+  assert.equal(isAccepted({ accepted: "", at: 5 }, 0), false);
+});
+ok("to check: the ✓ writes accepted in the header, Undo takes it out, the rest as it was", () => {
+  const lf = "---\nid: 3\ntitle: \"T: x\"\nstatus: done\nworkers: [a]\n---\n## Result\naccepted: not a header line\n";
+  const on = setAccepted(lf, "2026-12-08T10:31");
+  assert.equal(on, "---\nid: 3\ntitle: \"T: x\"\nstatus: done\nworkers: [a]\naccepted: 2026-12-08T10:31\n---\n## Result\naccepted: not a header line\n");
+  assert.equal(setAccepted(setAccepted(on, "2026-12-09T08:00"), "2026-12-09T08:00").match(/accepted: 2026/g).length, 1);
+  assert.equal(setAccepted(on, ""), lf);
+  const crlf = lf.replace(/\n/g, "\r\n");
+  assert.equal(setAccepted(crlf, "2026-12-08T10:31"), on.replace(/\n/g, "\r\n"));
+  assert.equal(setAccepted("no header\n", "x"), "no header\n");
+  assert.equal(acceptStamp(new Date(2026, 11, 8, 9, 5).getTime()), "2026-12-08T09:05");
+  assert.equal(parseWork(on, "x/003.md").title, "T: x");
+});
+ok("to check: only accepted done work (or canceled) is archived", () => {
+  const now = 100 * DAY, old = new Map([["001-a.md", 0], ["002-b.md", 0], ["003-c.md", 0], ["009-top.md", 0]]);
+  const w = (file, status, checked) => ({ file: `C:/b/work/${file}`, status, checked });
+  assert.deepEqual(archivable([w("001-a.md", "done", true), w("002-b.md", "done", false), w("003-c.md", "canceled", false), w("009-top.md", "done", true)], old, now),
+    ["C:/b/work/001-a.md", "C:/b/work/003-c.md"]);
+});
+ok("to check: the lists say it after Needs you and before what runs", () => {
+  assert.equal(botNote({ needs: 1, check: 2, working: 1 }), "Needs you");
+  assert.equal(botNote({ needs: 2 }), "Needs you · 2");
+  assert.equal(botNote({ check: 2, working: 1, busy: true }), "2 to check");
+  assert.equal(botNote({ check: 1 }), "1 to check");
+  assert.equal(botNote({ working: 2 }), "Working · 2 sub-agents");
+  assert.equal(botNote({ busy: true }), "Working");
+  assert.equal(botNote({ off: true, stalled: 1 }), "Not running");
+  assert.equal(botNote({ stalled: 1 }), "1 stalled");
+  assert.equal(botNote({}), "Idle");
+});
+ok("to check: the rules say done waits for the person and more on it goes back to working, in as many lines", () => {
+  const section = RULES("C:/Users/me/.herdr-claude-bot/bots/zz-w").split("## Work items\n")[1].split("\n## ")[0].trim().split("\n");
+  assert.equal(section.length, 5);
+  assert.match(section[4], /done \(finished, for the person to check: .*sets it back to working\)/);
+});
+if (sh) ok("to check: the work command takes accepted out when the bot opens it again; list shows what waits for a check", () => {
+  const w = workBot();
+  try {
+    mkdirSync(`${w.dir}/work`);
+    // Before To check began: an old done item, never listed.
+    writeFileSync(`${w.dir}/work/001-old.md`, "---\ntitle: Old\nstatus: done\n---\n## Result\nx\n");
+    const past = new Date(Date.now() - 3600000);
+    utimesSync(`${w.dir}/work/001-old.md`, past, past);
+    writeFileSync(`${w.dir}/.claude/accepted-before`, `${Date.now() - 60000}\n`);
+    utimesSync(`${w.dir}/.claude/accepted-before`, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+    w.run(["new", "Fresh", "--project", "P"]);
+    assert.equal(w.run(["set", "2", "done", "--result", "Did it."]).code, 0);
+    w.run(["new", "Accepted", "--project", "P"]);
+    w.run(["set", "3", "done", "--result", "Did it too."]);
+    writeFileSync(`${w.dir}/work/003-accepted.md`, setAccepted(w.file("003-accepted.md"), "2026-12-08T10:31"));
+    assert.equal(w.run(["list"]).out, "002-fresh.md  done, for the person to check  Fresh\n");
+    // A Result added keeps it accepted; the bot opening it again (@ asked more) takes accepted out.
+    w.run(["set", "3", "--result", "A note."]);
+    assert.equal(w.item("003-accepted.md").accepted, "2026-12-08T10:31");
+    assert.equal(w.run(["set", "3", "working"]).code, 0);
+    assert.equal(w.item("003-accepted.md").accepted, "");
+    assert.equal(w.item("003-accepted.md").status, "working");
+    assert.equal(w.run(["list"]).out, "002-fresh.md  done, for the person to check  Fresh\n003-accepted.md  working  Accepted\n");
+    // No marker yet (the mod writes it when it first reads the bot): no done item listed.
+    rmSync(`${w.dir}/.claude/accepted-before`);
+    assert.equal(w.run(["list"]).out, "003-accepted.md  working  Accepted\n");
   } finally { w.done(); }
 });
 console.log(`\n${n} passed`);

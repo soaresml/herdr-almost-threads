@@ -22,7 +22,8 @@ async function loadCache() {
   saved = await readTextFile(FILE()).catch(() => null);
   try { cache = JSON.parse(saved ?? "null"); } catch {}
   if (!cache?.dirs) cache = { dirs: {}, dots: {} };
-  delete cache.seen; // when the tab was last opened, from before edits counted: the dots say it now
+  // TRANSITION(0.2): drops when the tab was last opened, kept before 0.1.5 (the dots say it now); 0.2 起移除
+  delete cache.seen;
 }
 async function save() {
   for (let tries = 0; tries < 3; tries++) {

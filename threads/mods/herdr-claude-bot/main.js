@@ -17,7 +17,7 @@ import { readText } from "./place.js";
 const ICON = (name) => `mods/herdr-claude-bot/icons/${name}.svg`;
 const icon = (name, size, color) => { const el = svg(ICON(name)).size(size).flex_none(); return color ? el.text_color(color) : el; };
 const STATE = {
-  needs_you: ["Needs you", "blocked"], stalled: ["Stalled", "blocked"], unchecked: ["No result", "blocked"],
+  needs_you: ["Needs you", "blocked"], tocheck: ["Ready to check", "ansi2"], stalled: ["Stalled", "blocked"], unchecked: ["No result", "blocked"],
   working: ["Working", "working"], waiting: ["Waiting", "muted"], done: ["Done", "done"], canceled: ["Canceled", "dim"],
 };
 const has = (node, mod) => node?.content?.mod === mod || (node?.children ?? []).some((c) => has(c, mod));
@@ -452,8 +452,38 @@ export default class Bots extends View {
         // Open, the button sits under why it is stuck.
         ...(i.state === "stalled" && !open ? [h_flex().mt(7).child(this.button(t, `s-${i.file}`, "Ask the bot to look",
           (_e, cx) => { cx.stop_propagation(); this.answer(i, STUCK.stalled[2], cx); }))] : []),
-      ], this.atButton(t, key, `[Work ${i.id}] `)))
+      ], ...(i.state === "tocheck" ? [this.checkButton(t, key, i)] : []), this.atButton(t, key, `[Work ${i.id}] `)))
       .when(open, (el) => el.children(this.taskDetail(t, i, v)));
+  }
+
+  /** A To check row's ✓, beside its @ and drawn like it (`ansi2` under the pointer): the person
+   *  accepts the work and it goes to Finished, with a few seconds to undo it (`undoBar`). */
+  checkButton(t, key, i) {
+    const id = this.id, hot = this.hov === key;
+    return div().id(`${key}-ok`).size(24).mt(-3).flex().flex_none().items_center().justify_center().rounded(7).cursor_pointer()
+      .bg(hot ? t.ansi2 + "1f" : t.selected).text_color(hot ? t.ansi2 : t.muted)
+      .hover((s) => s.bg(t.ansi2 + "33").text_color(t.ansi2)).active((s) => s.bg(t.ansi2 + "4d")).tooltip("Looks good: to Finished")
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        cx.spawn(async (cx) => {
+          if (!(await B.accept(id, i.file))) { notify({ title: "Couldn't mark it checked", body: i.title, level: "error" }); return; }
+          const at = Date.now();
+          this.undo = { id, file: i.file, title: i.title, at };
+          if (this.taskOpen === i.file) this.taskOpen = null;
+          cx.notify();
+          await cx.sleep(6000);
+          if (this.undo?.at === at) { this.undo = null; cx.notify(); }
+        });
+      }).child(icon("check", 14));
+  }
+
+  /** For a few seconds after a ✓: "✓ <title> → Finished" and Undo, which takes it back to To check. */
+  undoBar(t) {
+    const u = this.undo;
+    return h_flex().flex_none().mx(12).mb(10).px(12).h(34).gap(8).items_center().rounded(9).bg(t.ansi2 + "1f").text_size(12.5)
+      .child(icon("check", 13, t.ansi2)).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`${u.title} → Finished`))
+      .child(div().id("undo").flex_none().px(8).h(24).flex().items_center().rounded(6).cursor_pointer().font_medium().text_color(t.ansi2).hover((s) => s.bg(t.ansi2 + "26"))
+        .on_click((_e, cx) => { this.undo = null; cx.spawn(async (cx) => { await B.accept(u.id, u.file, true); cx.notify(); }); cx.notify(); }).child("Undo"));
   }
 
   /** An open work item's sections, the same in a card and a row: what it says (why it is stuck,
@@ -504,14 +534,16 @@ export default class Bots extends View {
       .child(this.atButton(t, key, `[${k.name || k.address}] `));
   }
 
-  /** Needs you (cards), In progress (rows, then sub-agents no item names), Finished (closed). */
+  /** Needs you (cards), To check (done, for the person to accept), In progress (rows, then sub-agents
+   *  no item names), Finished (closed). */
   work(t, v) {
     // Answered in the conversation: below the ones still waiting.
     const asks = v.items.filter((i) => i.state === "needs_you").sort((a, b) => Number(a.answered) - Number(b.answered)), ended = v.items.filter((i) => i.state === "done" || i.state === "canceled");
-    const going = v.items.filter((i) => !asks.includes(i) && !ended.includes(i));
+    const checks = v.items.filter((i) => i.state === "tocheck");
+    const going = v.items.filter((i) => !asks.includes(i) && !ended.includes(i) && !checks.includes(i));
     const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
     // The only Start: in the middle when there is nothing else, else a banner over the work.
-    const off = v.status === "off", nothing = !asks.length && !going.length && !v.loose.length;
+    const off = v.status === "off", nothing = !asks.length && !checks.length && !going.length && !v.loose.length;
     const start = this.button(t, "start", B.isStarting(v.id) ? "Starting…" : "Start the bot", (_e, cx) => { cx.spawn(async (cx) => { await B.open(v.id, cx); cx.notify(); }); cx.notify(); }, true);
     const banner = (name, color, text, button) => h_flex().flex_none().p(12).gap(8).items_center().rounded(10).border_1().border_color(color === t.blocked ? t.blocked + "80" : t.border).bg(t.surface).text_size(13)
       .child(icon(name, 14, color)).child(div().flex_1().child(text)).child(button);
@@ -523,6 +555,7 @@ export default class Bots extends View {
       ...(v.status === "blocked" ? [banner("shield-alert", t.blocked, "The bot is waiting for your approval.", this.button(t, "appr", "Show", (_e, cx) => cx.spawn(async (cx) => B.open(v.id, cx))))] : []),
       ...(off && !nothing ? [banner("power", t.dim, "The bot isn’t running.", start)] : []),
       ...(asks.length ? [label("Needs you"), ...asks.map((i) => this.askCard(t, i, v))] : []),
+      ...(checks.length ? [label("To check"), ...checks.map((i) => this.taskRow(t, i, v))] : []),
       ...(going.length || v.loose.length ? [label("In progress"), ...going.map((i) => this.taskRow(t, i, v)), ...v.loose.map((k) => this.looseRow(t, k))] : []),
       ...(nothing ? [off ? this.empty(t, "power", "The bot isn’t running.", start) : this.empty(t, "circle-check", "No open work.")] : []),
       ...(ended.length ? [h_flex().id("ended").flex_none().mt(6).h(24).px(2).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).hover((s) => s.text_color(t.foreground))
@@ -793,7 +826,8 @@ export default class Bots extends View {
               .child(unseen ? `${state} · ${unseen}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks", dotOn("tasks"))).child(seg("memory", "Memory", dotOn("mem")))
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
-      .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)));
+      .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)))
+      .when(Boolean(this.undo) && this.undo.id === v.id && this.tab === "work", (el) => el.child(this.undoBar(t)));
   }
 
   listPart(t) {

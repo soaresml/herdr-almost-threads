@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -60,7 +60,16 @@ async function loadOn(on) {
     // Only work/'s own files: its folders (reports, archive/) hold no items.
     const files = found.bots.get(folder).filter((n) => n.endsWith(".md"));
     const texts = await Promise.all(files.map((n) => text(`work/${n}`)));
-    const items = files.map((n, i) => { const w = parseWork(texts[i], `${dir}/work/${n}`); return w && { ...w, at: timeOf(folder, n) }; }).filter(Boolean);
+    // TRANSITION(0.2): when this bot's To check began (.claude/accepted-before, written once, here so a bot not restarted gets it too): a done item older counts as accepted; 0.2 起移除
+    let since = Number((await text(".claude/accepted-before"))?.trim());
+    if (!(since > 0)) {
+      since = Date.now();
+      const p = `${dir}/.claude/accepted-before`, t = `${since}\n`;
+      await (found.texts ? writeOver(p, t, on) : put(p, t, on)).catch(() => {});
+    }
+    // Each item; a done one is To check until the person accepts it (its ✓), Finished after.
+    const items = files.map((n, i) => { const w = parseWork(texts[i], `${dir}/work/${n}`); return w && { ...w, at: timeOf(folder, n) }; }).filter(Boolean)
+      .map((w) => ({ ...w, checked: isAccepted(w, since) }));
     // Its chats, which session each of its terminals holds (the session hook's) and which conversation made each item (the work command's).
     const [chatsText, sessionsText, madeText] = await Promise.all([text(".claude/chats.json"), text(".claude/sessions.txt"), text(".claude/work-made.txt")]);
     const saved = parseChats(chatsText), sessions = parseSessions(sessionsText), made = parseMade(madeText);
@@ -198,12 +207,12 @@ export function view(id) {
 function publish() {
   const sum = bots.map((b) => {
     const v = view(b.id);
-    const stalled = v.items.filter((i) => i.state === "stalled").length;
-    const note = v.needs ? (v.needs === 1 ? "Needs you" : `Needs you · ${v.needs}`) : v.working ? `Working · ${v.working} sub-agent${v.working > 1 ? "s" : ""}`
-      : v.status === "working" || v.chatWorking ? "Working" : v.status === "off" ? "Not running" : stalled ? `${stalled} stalled` : "Idle";
+    const stalled = v.items.filter((i) => i.state === "stalled").length, check = v.items.filter((i) => i.state === "tocheck").length;
+    // Needs you, then what waits for the person to check, then what runs.
+    const note = botNote({ needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", stalled });
     const tab = tabOf(b.id);
     // Its chats under it (a click shows one's tab), and the closed ones (a click resumes one).
-    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working || (v.chatWorking ? 1 : 0), note, tab, machine: b.on,
+    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working || (v.chatWorking ? 1 : 0), check, note, tab, machine: b.on,
       tabs: [tab, ...v.chats.map((c) => c.tab)].filter(Boolean),
       chats: v.chats.map((c) => ({ id: c.id, title: c.title, tab: c.tab, address: c.address, note: c.word, tone: c.color })),
       earlier: v.earlier.map((c) => ({ id: c.id, title: c.title, at: c.at })) };
@@ -338,13 +347,15 @@ async function archive() {
       const item = parseWork(await read(`${dirOf(id)}/work/${n}`), `${dirOf(id)}/work/${n}`);
       if (item) items.push(item);
     }
-    if (items.some((i) => i.status === "done" || i.status === "canceled")) all.push({ id, items });
+    if (items.some((i) => i.status === "done" || i.status === "canceled")) all.push({ id, items, since: Number((await read(`${dirOf(id)}/.claude/accepted-before`))?.trim()) || 0 });
   }
   const times = await fileTimes(all.map((b) => `${dirOf(b.id)}/work`));
   for (const b of all) {
     const t = times.get(`${dirOf(b.id)}/work`.toLowerCase());
     if (!t) continue;
-    for (const file of archivable(b.items, t, Date.now())) {
+    // Only what the person accepted (or canceled) moves.
+    const items = b.items.map((i) => ({ ...i, checked: isAccepted({ ...i, at: t.get(i.file.split("/").pop()) ?? 0 }, b.since) }));
+    for (const file of archivable(items, t, Date.now())) {
       const text = await read(file), to = `${dirOf(b.id)}/work/archive/${file.split("/").pop()}`;
       if (text === null) continue;
       await fs.mkdir(`${dirOf(b.id)}/work/archive`, { recursive: true }).catch(() => {});
@@ -380,6 +391,20 @@ export const release = (owner) => {
   if (reader === owner) { reader = null; readingSince = 0; }
 };
 export const changed = () => { dirty = true; lastTick = 0; setShared("herdr-claude-bot.stale", Date.now()); };
+
+/** The person accepts a done item (its card's ✓): `accepted: <local time>` goes in its header and
+ *  it moves to Finished; `undo` takes the line out again. The bot isn't told: what it did is done. */
+export async function accept(id, file, undo = false) {
+  const b = get(id);
+  if (!b) return false;
+  const text = await read(file, b.on);
+  if (text === null) return false;
+  const stamp = undo ? "" : acceptStamp(Date.now()), next = setAccepted(text, stamp);
+  if (next !== text) { try { await writeText(file, next, text, b.on); } catch { return false; } }
+  b.items = b.items.map((i) => (i.file === file ? { ...i, accepted: stamp, checked: !undo, at: Date.now() } : i));
+  publish(); changed();
+  return true;
+}
 
 /** A bot another mod asked to show, once; null when there is none. */
 export function takeOpen() {
@@ -572,7 +597,8 @@ export async function open(id, cx, fresh = false) {
     await writeRules(b);
     // Its own conversation, by its session (bot.json, kept up to date as /clear changes it:
     // chatsSync): --resume, so a chat started later in its folder is never taken for it. One whose
-    // session was never written down (a bot from before chats) goes on with the folder's latest.
+    // session was never written down (a bot from before chats) goes on with the folder's latest
+    // (TRANSITION(0.2): core.js mainStart's --continue; 0.2 起移除).
     const kept = fresh ? new Set() : await conversations(dir, on);
     const which = mainStart({ session: b.session, tracked: b.cfg.tracked, kept, fresh });
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.

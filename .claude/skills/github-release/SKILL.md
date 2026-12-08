@@ -26,6 +26,11 @@ Run in two phases. Never do phase 2 in the same turn as phase 1.
      `git diff --stat <tag>..HEAD -- threads install.ps1 README.md`. Read the diffs of anything
      whose effect on the user isn't clear from its message. Ignore changes outside the scope above.
    - Unpushed commits and a dirty tree: `git status -sb`. Mention them; they would ship.
+   - Transition code: `git grep -n "TRANSITION(" -- "*.js"` (code kept only for old bots and older
+     versions, each marked `TRANSITION(0.2): <what it keeps working>`). List every hit in the
+     proposal file. When the version would be 0.2.0 or above, these must be removed first: stop
+     and say which, instead of proposing. A 0.2.0 or later release says in its Update section
+     that anyone on 0.1.3 or earlier updates to the last 0.1.x release first.
 2. Propose the next version (semver, still 0.x):
    - New thing the user can see or do: minor (`0.1.3` -> `0.2.0`).
    - Only fixes and polish: patch (`0.1.0` -> `0.1.1`).
@@ -70,7 +75,8 @@ wins over your memory of it.
 
 1. Check: on `main`, the tree clean, `git fetch` and not behind `origin/main`, `gh auth status`
    OK, and the tag `v<version>` exists neither locally nor on GitHub
-   (`git ls-remote --tags origin v<version>`). Any problem: stop and say what.
+   (`git ls-remote --tags origin v<version>`), and for 0.2.0 or above `git grep -n "TRANSITION(" -- "*.js"`
+   finds nothing. Any problem: stop and say what.
 2. Set `VERSION` in `threads/shared/version.js`, keeping the file's encoding and CRLF line
    ends. Run `install.ps1 -Sync` (PowerShell) so every mod's copy matches; `git status` should
    show only `version.js` files changed (skip the commit if the version was already right).

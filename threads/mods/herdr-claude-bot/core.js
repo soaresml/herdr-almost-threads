@@ -96,6 +96,7 @@ export function memNews(seen, now) {
   const out = new Map();
   if (seen === undefined || seen === null || !now) return out;
   for (const [f, c] of now) {
+    // TRANSITION(0.2): what was seen kept from before edits counted (0.1.4: the newest time seen) reads as seen up to that time; 0.2 起移除
     const s = typeof seen === "number" ? (c.at <= seen ? c.sig : undefined) : seen[f];
     if (s === undefined) out.set(f, "new");
     else if (s !== c.sig) out.set(f, "edited");
@@ -196,7 +197,7 @@ Each piece of work you hand out has a file in ${dir}/work/; more work on the sam
   sh ~/.herdr-claude-bot/bots/${base(dir)}/.claude/work new "<title>" --project <folder> --worker <sub-agent> --task -
   sh ~/.herdr-claude-bot/bots/${base(dir)}/.claude/work set <id> <status> [--for <what it waits for>] [--ask <what the person decides>] [--result <text>] [--worker <sub-agent>]
   sh ~/.herdr-claude-bot/bots/${base(dir)}/.claude/work list
-Status is working, needs_you (anything the person has to decide or answer: --ask), waiting (on anything else: --for), done (once its Result says what changed and how it was checked) or canceled. Set it when it changes, and add to the Result each time one of its sub-agents finishes.
+Status is working, needs_you (anything the person has to decide or answer: --ask), waiting (on anything else: --for), done (finished, for the person to check: its Result says what changed and how it was checked; more on it later sets it back to working) or canceled. Set it when it changes, and add to the Result each time one of its sub-agents finishes.
 
 ## Memory
 - The work you hand out and its status live only in work/. Everything else you keep goes in memory: about the person, how you run the work, or anything they ask you to remember, in your auto memory; what is only about one project, in that project's memory instead (the folder of its index below).
@@ -237,7 +238,7 @@ export function parseWork(text, file) {
   return {
     file, id: head.id || base(file).replace(/\D.*$/, "") || "?", title: head.title,
     status: STATUSES.includes(head.status) ? head.status : "working",
-    project: head.project ?? "", done_means: head.done_means ?? "", waiting_for: head.waiting_for ?? "",
+    project: head.project ?? "", done_means: head.done_means ?? "", waiting_for: head.waiting_for ?? "", accepted: head.accepted ?? "",
     workers: (head.workers ?? "").replace(/^\[|\]$/g, "").split(",").map((w) => w.trim().replace(/^["']|["']$/g, "")).filter(Boolean),
     question: section("Question"),
     result: section("Result"),
@@ -262,14 +263,16 @@ export function owners(items) {
 /** What is really going on, what runs first and the file's word after it: a sub-agent of the item
  *  that asks for an approval or works says more than a word the bot may not have changed yet.
  *  `live`: name or address -> status of running terminals; `botWorking`: the bot is in a turn;
- *  `mine(w)`: the item is sub-agent w's current one (owners). Canceled is the person's word and stays. */
+ *  `mine(w)`: the item is sub-agent w's current one (owners). Canceled is the person's word and stays.
+ *  Done is "tocheck" until the person accepts it (`checked`: isAccepted), then "done"; done without
+ *  a Result and not accepted, "unchecked". */
 export function stateOf(item, live, botWorking, mine = () => true) {
   if (item.status === "canceled") return "canceled";
   const running = item.workers.filter(mine).map((w) => live.get(w)).filter(Boolean);
   if (running.includes("blocked") || running.includes("error")) return "needs_you";
   if (running.includes("working")) return "working";
   if (item.status === "needs_you") return "needs_you";
-  if (item.status === "done") return item.result ? "done" : "unchecked";
+  if (item.status === "done") return item.checked ? "done" : item.result ? "tocheck" : "unchecked";
   if (item.status === "waiting") return item.waiting_for ? "waiting" : "stalled";
   return botWorking ? "working" : "stalled";
 }
@@ -283,6 +286,7 @@ export const approver = (item, live, mine = () => true) =>
  *  a bot that skipped the Question says what it waits for), else "". */
 export function askText(item) {
   if (item.question?.trim()) return item.question.trim();
+  // TRANSITION(0.2): a bot on the rules from before the work command may set needs_you without a Question (037); the work command refuses that, 0.2 起移除
   const paras = (item.result ?? "").replace(/\r\n/g, "\n").trim().split(/\n\s*\n/);
   const last = paras[paras.length - 1] ?? "";
   // One paragraph of several lines (a log): its last line.
@@ -312,23 +316,63 @@ export function approvalOf(screen) {
   if (!title || title.length > 40 || /^╌/.test(title)) return null;
   return what && !/^╌/.test(what) ? `${title}: ${what}` : title;
 }
-const ORDER = { needs_you: 0, stalled: 1, unchecked: 2, working: 3, waiting: 4, done: 5, canceled: 6 };
+const ORDER = { needs_you: 0, tocheck: 1, stalled: 2, unchecked: 3, working: 4, waiting: 5, done: 6, canceled: 7 };
 export const sortWork = (items) => [...items].sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.id) - Number(a.id));
 
-/** Finished work items (done or canceled) no one changed for 30 days: their files move to
- *  work/archive/, which nothing reads. `times`: file name -> last changed (ms). The item with the
- *  highest number stays, so a bot looking at work/ for the next number never starts over. */
+/** What the lists say under a bot's name: Needs you first, then the work done for the person to
+ *  check ("2 to check"), then what runs, then why nothing does. `check`: its To check items;
+ *  `working`: its sub-agents at work; `busy`: it or a chat in a turn. */
+export function botNote({ needs = 0, check = 0, working = 0, busy = false, off = false, stalled = 0 }) {
+  if (needs) return needs === 1 ? "Needs you" : `Needs you · ${needs}`;
+  if (check) return `${check} to check`;
+  if (working) return `Working · ${working} sub-agent${working > 1 ? "s" : ""}`;
+  if (busy) return "Working";
+  if (off) return "Not running";
+  return stalled ? `${stalled} stalled` : "Idle";
+}
+
+// ---- To check: a done item waits for the person to accept it (its card's ✓) -------------------
+/** Whether the person accepted a done item: its `accepted` time, which the ✓ writes in its header
+ *  (and the work command takes out when the bot opens it again). `since`: when this bot's To check
+ *  began (.claude/accepted-before, written once). */
+export function isAccepted(item, since) {
+  if (item.accepted) return true;
+  // TRANSITION(0.2): a done item from before To check (its file older than `since`) counts as accepted, so updating doesn't fill To check with every old item; 0.2 起移除
+  return since > 0 && item.at > 0 && item.at < since;
+}
+/** A work file's text with its header's `accepted:` line set to `value` (a local "2026-12-08T10:31"),
+ *  or taken out (`value` empty): everything else as it was, line ends included. */
+export function setAccepted(text, value) {
+  const crlf = /\r\n/.test(text), lines = text.replace(/\r\n/g, "\n").split("\n");
+  if (lines[0] !== "---") return text;
+  const end = lines.indexOf("---", 1);
+  if (end < 0) return text;
+  const head = lines.slice(1, end).filter((l) => !/^\s*accepted\s*:/.test(l));
+  if (value) head.push(`accepted: ${value}`);
+  const out = ["---", ...head, ...lines.slice(end)].join("\n");
+  return crlf ? out.replace(/\n/g, "\r\n") : out;
+}
+/** The time the ✓ writes: local, to the minute. */
+export function acceptStamp(at) {
+  const t = new Date(at), p = (n) => String(n).padStart(2, "0");
+  return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`;
+}
+
+/** Finished work items (done and accepted, or canceled) no one changed for 30 days: their files
+ *  move to work/archive/, which nothing reads. `times`: file name -> last changed (ms). The item with
+ *  the highest number stays, so a bot looking at work/ for the next number never starts over. */
 export const ARCHIVE_AFTER = 30 * 24 * 3600 * 1000;
 export function archivable(items, times, now) {
   const num = (i) => Number(/^(\d+)/.exec(base(i.file))?.[1] ?? -1);
   const top = Math.max(-1, ...items.map(num));
-  return items.filter((i) => (i.status === "done" || i.status === "canceled") && num(i) !== top
+  return items.filter((i) => ((i.status === "done" && i.checked) || i.status === "canceled") && num(i) !== top
     && times.has(base(i.file)) && now - times.get(base(i.file)) > ARCHIVE_AFTER).map((i) => i.file);
 }
 
 /** What a bot is told when a conversation starts, is cleared or compacted (its SessionStart hook
  *  prints this, .claude/open-work.txt): its open work items, by file. Only text for people: a hook
  *  from before chats prints it as it is. */
+// TRANSITION(0.2): whose each item is goes in open-work-owners.txt, not on these lines, because a bot not restarted since before 0.1.4 still has the hook that `cat`s this file; from 0.2 every bot has openWorkHook, 0.2 起移除 (the separate file may stay; this constraint goes)
 const openOf = (items) => items.filter((i) => i.status === "working" || i.status === "needs_you" || i.status === "waiting")
   .sort((a, b) => base(a.file).localeCompare(base(b.file)));
 export function openWorkText(items) {
@@ -413,7 +457,9 @@ export function syncChats(saved, live, sessions, mainLive, now, keep = 20) {
  *  Claude keeps for the folder. */
 export function mainStart({ session, tracked, kept, fresh }) {
   if (fresh || !kept.size) return ["--session-id", session];
-  return tracked && kept.has(session) ? ["--resume", session] : ["--continue"];
+  if (tracked && kept.has(session)) return ["--resume", session];
+  // TRANSITION(0.2): a bot whose session the hook never wrote down (started before 0.1.4's chats) goes on with its folder's latest conversation; 0.2 起移除
+  return ["--continue"];
 }
 /** The chats that come back when a bot starts: open when it stopped, with a session Claude still
  *  keeps, and not running already (`running`: their terminals). */
@@ -556,15 +602,15 @@ const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
 /** The program call that reads a bots' folder on a machine in one go, each line kind after \x1e:
  *  "B\t<bot>" for each bot's folder, "W\t<bot>\t<file>\t<ms>" for each file in its work/ (when it last changed), "T\t<name>" for
  *  each removed bot, and "C\t<bot>\t<file>" before the text of its bot.json, CLAUDE.md,
- *  .claude/open-work.txt, .claude/open-work-owners.txt, .claude/chats.json, .claude/sessions.txt, .claude/work-made.txt and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
+ *  .claude/open-work.txt, .claude/open-work-owners.txt, .claude/chats.json, .claude/sessions.txt, .claude/work-made.txt, .claude/accepted-before and work/*.md (and "C\ttrash/<name>\tbot.json" for a removed one's). */
 export function scanCall(root, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
     + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0}};`
-    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');C $b '.claude/work-made.txt' (Join-Path $d '.claude\\work-made.txt');`
+    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');C $b '.claude/work-made.txt' (Join-Path $d '.claude\\work-made.txt');C $b '.claude/accepted-before' (Join-Path $d '.claude\\accepted-before');`
     + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
     + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
   return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; cat "$3"; printf '\\n'; }; }; `
-    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; c "$n" .claude/work-made.txt "\${b}.claude/work-made.txt"; `
+    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; c "$n" .claude/work-made.txt "\${b}.claude/work-made.txt"; c "$n" .claude/accepted-before "\${b}.claude/accepted-before"; `
     + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null); printf '\\036W\\t%s\\t%s\\t%s000\\n' "$n" "$w" "$m"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
     + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
 }
