@@ -97,13 +97,19 @@ async function loadOn(on, began = Date.now()) {
   return { out, removed: found.trash.filter((n) => removedOf(n)).length };
 }
 
-let loads = 0;
-async function load() {
+let loads = 0, localAt = 0;
+/** `remoteOnly`: the other machines alone (nothing can be watched there, so they are read every 30 s;
+ *  this computer's folder is watched, and read on a change or every 5 minutes). */
+async function load(remoteOnly = false) {
   // Every machine at once, each shown as soon as it is read: one slow, unreachable or never
   // answering (its call made by a copy that closed) holds back neither the others nor the panel,
   // and keeps its bots as last read. Only the latest read lays what it found over the list.
   const ons = machinesNow(), got = new Map(), mine = ++loads, began = Date.now();
-  await Promise.all(ons.map((on) => loadOn(on, began).catch(() => null).then((r) => { got.set(on, r); if (mine === loads) take(ons, got); })));
+  await Promise.all(ons.filter((on) => on || !remoteOnly).map((on) => loadOn(on, began).catch(() => null).then((r) => {
+    got.set(on, r);
+    if (!on && r) localAt = began;
+    if (mine === loads) take(ons, got);
+  })));
 }
 function take(ons, got) {
   const out = [];
@@ -325,9 +331,12 @@ export async function tick(owner, cx, force = false) {
   if (plan.publish) { publish(); heard(); asked(); chatsSync(); }
   if (!plan.load) return;
   const mine = readingSince = Date.now();
+  // Due only by another machine's 30 s: this computer's folder is watched, so it is read again only
+  // on a change there (or after 5 minutes).
+  const remoteOnly = !force && !dirty && !((shared("herdr-claude-bot.stale") ?? 0) > loadedAt) && watcher !== null && Date.now() - localAt < 300000;
   reader = owner; dirty = false;
   try {
-    await load(); loadedAt = Date.now();
+    await load(remoteOnly); loadedAt = Date.now();
     publish();
     // After the read, so the lists never wait for it (its program call is the slowest step).
     if (Date.now() - archivedAt > 6 * 3600 * 1000) { archivedAt = Date.now(); await archive().catch(() => {}); }

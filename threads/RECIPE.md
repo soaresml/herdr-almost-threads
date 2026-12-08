@@ -528,7 +528,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   The person's own "always allow" goes to `settings.local.json`, which the mod leaves alone.
 - The mod reads `bots/` again when its folder watch sees a change that matters there (not
   pictures, not a bot's `.claude/` but its `sessions.txt` and `work-made.txt`, not what is in `work/`'s own folders), else every 5 minutes
-  (30 s while another machine is connected);
+  (another machine's every 30 s, that machine alone: nothing there can be watched). On Windows a
+  watch gives each path with `\\?\` before it, taken off before it is judged (core.js `slashes`);
   the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
   mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
   read does. A read belongs to the copy that started it: a call awaited by a copy that closed (an
