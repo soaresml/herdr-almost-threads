@@ -1,7 +1,7 @@
 // Bots: reading ~/.herdr-claude-bot, starting a bot's Claude, and what other mods may see of it.
 // Each machine Herdr is connected to has its own ~/.herdr-claude-bot (place.js): a bot there is
 // "<machine>/<handle>" (core.js keyOf), one here its handle.
-// Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, note, tab, machine }] for any
+// Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, check, note, starting, tab, machine }] for any
 // layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
 // "herdr-claude-bot.rev" redraws the copies (set when what was read changed). A copy may not see another's module state: each reads
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
@@ -191,7 +191,12 @@ export function view(id) {
   // What an agent waiting for an approval asks, read when it turned blocked (`asked`).
   const asking = (w) => { const a = asks[address.get(w)]; return a && a.since === (since.get(w) ?? 0) ? a.text : null; };
   // A turn in any of its conversations counts as the bot at work.
-  const botWorking = term?.status === "working" || chats.live.some((c) => c.status === "working"), own = owners(b.items), said = (shared("herdr-claude-bot.said") ?? {})[id] ?? 0;
+  const busy = term?.status === "working" || chats.live.some((c) => c.status === "working"), own = owners(b.items), said = (shared("herdr-claude-bot.said") ?? {})[id] ?? 0;
+  // What runs is known now, the files as last read (another machine's: every 30 s, each call there
+  // slow): an item read before the bot's last write may still say working. So it counts as stalled
+  // only once the bot has been still for a minute.
+  const stillSince = term ? (typeof term.since === "number" ? term.since : times.get(term.address) ?? 0) : 0;
+  const botWorking = busy || (stillSince > 0 && Date.now() - stillSince < 60000);
   // A chat's work (not the bot's own conversation's, nor one nobody knows): its name by the title.
   const chatOfItemNow = chatOfWork({ ...b, saved: chats.saved }, chats.saved.chats, term ? bareAddress(term.address) : "");
   const chatName = (i) => { const c = chatOfItemNow(i); return c && c !== "main" ? titled.get(c) ?? (chatOf.get(c)?.title || "another chat") : null; };
@@ -226,10 +231,10 @@ function publish() {
     const v = view(b.id);
     const stalled = v.items.filter((i) => i.state === "stalled").length, check = v.items.filter((i) => i.state === "tocheck").length;
     // Needs you, then what waits for the person to check, then what runs.
-    const note = botNote({ needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", stalled });
+    const note = botNote({ starting: isStarting(b.id), needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", stalled });
     const tab = tabOf(b.id);
     // Its chats under it (a click shows one's tab), and the closed ones (a click resumes one).
-    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working || (v.chatWorking ? 1 : 0), check, note, tab, machine: b.on,
+    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working || (v.chatWorking ? 1 : 0), check, note, starting: isStarting(b.id), tab, machine: b.on,
       tabs: [tab, ...v.chats.map((c) => c.tab)].filter(Boolean),
       chats: v.chats.map((c) => ({ id: c.id, title: c.title, tab: c.tab, address: c.address, note: c.word, tone: c.color })),
       earlier: v.earlier.map((c) => ({ id: c.id, title: c.title, at: c.at })) };
@@ -590,9 +595,12 @@ function reveal(address, tries, cx, name = null, select = true) {
 /** Its rules and Claude settings, rewritten at each start and clear. */
 async function writeRules(b) {
   const dir = b.dir, projects = projectsOf(b.claude), h = homeOf(b.on);
-  await put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(h, p)}/MEMORY.md` }))), b.on);
-  await put(`${dir}/.claude/work`, WORK_SH, b.on);
-  await put(`${dir}/.claude/settings.json`, settingsFor(b.folder, dir, projects), b.on);
+  // At once: on another machine each is a few calls there.
+  await Promise.all([
+    put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(h, p)}/MEMORY.md` }))), b.on),
+    put(`${dir}/.claude/work`, WORK_SH, b.on),
+    put(`${dir}/.claude/settings.json`, settingsFor(b.folder, dir, projects), b.on),
+  ]);
 }
 
 /** Clears a bot's conversation in its own terminal, as /clear typed there: the same address, so
@@ -621,6 +629,8 @@ export async function open(id, cx, fresh = false) {
   if (term?.agentRuns && !fresh) { reveal(term.address, 10, cx); return; }
   const mark = starting.begin(id);
   if (!mark) return;
+  // The lists say "Starting…" under it meanwhile (on another machine a start takes many slow calls).
+  publish();
   try {
     await load();
     const b = get(id);
@@ -630,12 +640,12 @@ export async function open(id, cx, fresh = false) {
       b.session = crypto.randomUUID();
       if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n", on))) throw new Error("bot.json changed meanwhile. Try again.");
     }
-    await writeRules(b);
     // Its own conversation, by its session (bot.json, kept up to date as /clear changes it:
     // chatsSync): --resume, so a chat started later in its folder is never taken for it. One whose
     // session was never written down (a bot from before chats) goes on with the folder's latest
     // (TRANSITION(0.2): core.js mainStart's --continue; 0.2 起移除).
-    const kept = fresh ? new Set() : await conversations(dir, on);
+    // Asked while its files are written (another machine's calls are slow).
+    const [kept] = await Promise.all([fresh ? new Set() : conversations(dir, on), writeRules(b)]);
     const which = mainStart({ session: b.session, tracked: b.cfg.tracked, kept, fresh });
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
     // --name: its name in Claude's /resume and on the phone (Remote Control).
@@ -649,7 +659,7 @@ export async function open(id, cx, fresh = false) {
     for (const c of back) await startChat(b, c, cx, false).catch(() => {});
   } catch (e) {
     notify({ title: "Couldn't start the bot", body: String(e?.message ?? e), level: "error" });
-  } finally { starting.done(id, mark); }
+  } finally { starting.done(id, mark); publish(); }
 }
 
 /** Starts Claude in a bot's folder, in a tab of the Bots space: like `hc run --bg --keep`, but at its
@@ -657,11 +667,11 @@ export async function open(id, cx, fresh = false) {
  *  screen, drawn at that width, comes out broken). On another machine: started there, labelled with
  *  its ids there. Its address. */
 async function startIn(b, argv, name, tab) {
-  const on = b.on, size = await tabSize();
+  const on = b.on, [size, full] = await Promise.all([tabSize(), wantsFullscreen(on)]);
   const r = await api("terminal.run", {
     argv, name, cwd: native(b.dir, windowsOf(on)), keep: true, no_parent: true,
     labels: { "herdr.space": SPACE, "herdr.tab": tab }, ...(size ? { size } : {}),
-    ...((await wantsFullscreen(on)) ? { env: { CLAUDE_CODE_NO_FLICKER: "1" } } : {}), ...(on ? { on } : {}),
+    ...(full ? { env: { CLAUDE_CODE_NO_FLICKER: "1" } } : {}), ...(on ? { on } : {}),
   });
   return on && machineOf(r.address) !== on ? `${on}/${bareAddress(r.address)}` : r.address;
 }

@@ -244,7 +244,7 @@ export default class Sidebar extends View {
           .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
       .children(list.flatMap((b) => {
         // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
-        const color = b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
+        const color = b.starting ? t.dim : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
         return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
           .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
           .on_click(() => this.showBot(b))

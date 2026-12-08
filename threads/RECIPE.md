@@ -564,7 +564,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   runs first (core.js `stateOf`): a sub-agent of the item asking for an approval is Needs you, one
   working is Working, whatever the file says (a bot may not have changed it yet); else the file's
   word: Needs you, Ready to check (done, until the person accepts it), Done (accepted), No result
-  (done without one), Waiting, Stalled (nothing runs). Canceled stays. A bot hands one sub-agent the next work in the same project, so a sub-agent counts only
+  (done without one), Waiting, Stalled (nothing runs, and the bot has been still for a minute: the
+  files may be read later than what runs is known, every 30 s on another machine, so an item read
+  before the bot's last write would look stalled). Canceled stays. A bot hands one sub-agent the next work in the same project, so a sub-agent counts only
   for the item changed last that names it (`owners`). Herdr's "done" (a turn that ended unseen) is
   "Replied", like idle: it says nothing of the work. A sub-agent no item names is Untracked. An
   answer is typed into the bot with `hc send`. Each work file's time comes with the read (here one
@@ -660,7 +662,9 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     stands in for the file in any read begun before they ended (core.js `overlayMarks`); a read
     begun after that still differs means the file changed since, and the file wins. The bot isn't told. More on it later
     (the @, then the bot's `work set <id> working`) brings it back to In progress. The lists say
-    "2 to check" in `ansi2` under the bot when nothing needs the person (core.js `botNote`). A
+    "2 to check" in `ansi2` under the bot when nothing needs the person (core.js `botNote`), and
+    "Starting…" in `dim` while it is being started (another machine's start is many slow calls;
+    the ones that don't wait on each other go at once). A
     done item from before To check counts as accepted: older than `.claude/accepted-before`, which
     the mod writes once when it first reads the bot (TRANSITION(0.2)).
   - Every card and row does something on a click (core.js `clickOf`, the same for both): working,

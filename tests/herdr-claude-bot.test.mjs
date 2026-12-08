@@ -1116,6 +1116,8 @@ ok("to check: only accepted done work (or canceled) is archived", () => {
 ok("to check: the lists say it after Needs you and before what runs", () => {
   assert.equal(botNote({ needs: 1, check: 2, working: 1 }), "Needs you");
   assert.equal(botNote({ needs: 2 }), "Needs you · 2");
+  // Being started (another machine's start takes many slow calls): said, whatever it last showed.
+  assert.equal(botNote({ starting: true, off: true, check: 1 }), "Starting…");
   assert.equal(botNote({ check: 2, working: 1, busy: true }), "2 to check");
   assert.equal(botNote({ check: 1 }), "1 to check");
   assert.equal(botNote({ working: 2 }), "Working · 2 sub-agents");

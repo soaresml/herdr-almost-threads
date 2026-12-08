@@ -347,7 +347,8 @@ export const sortWork = (items) => [...items].sort((a, b) => ORDER[a.state] - OR
 /** What the lists say under a bot's name: Needs you first, then the work done for the person to
  *  check ("2 to check"), then what runs, then why nothing does. `check`: its To check items;
  *  `working`: its sub-agents at work; `busy`: it or a chat in a turn. */
-export function botNote({ needs = 0, check = 0, working = 0, busy = false, off = false, stalled = 0 }) {
+export function botNote({ starting = false, needs = 0, check = 0, working = 0, busy = false, off = false, stalled = 0 }) {
+  if (starting) return "Starting…";
   if (needs) return needs === 1 ? "Needs you" : `Needs you · ${needs}`;
   if (check) return `${check} to check`;
   if (working) return `Working · ${working} sub-agent${working > 1 ? "s" : ""}`;
