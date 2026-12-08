@@ -118,8 +118,8 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
   and the chats that were open come back with it.
 - **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
 - **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
-  new since you last looked. Click a memory to read it, or hand it to the bot to change, remove
-  or move.
+  new or edited since you last looked and when each last changed. Click a memory to read it, or
+  hand it to the bot to change, remove or move.
 - **Recently removed.** A removed bot can come back, or be deleted for good (to the Recycle Bin).
 - **Other machines.** Bots running on a machine Herdr is connected to show up too, with their
   tasks and memory, and New bot can make one there.

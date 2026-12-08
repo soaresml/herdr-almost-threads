@@ -1,25 +1,28 @@
 // The Memory tab's reading: what Claude remembers for a bot and for each of its projects, read as
-// little as possible. A cache file keeps each memory file's description and time, so a file is read
-// once, again only when the folder watch says it changed, and never while the tab is closed.
-// It also keeps when the person last looked at each bot's memory ("new" counts from there).
+// little as possible. A cache file keeps each memory file's description, time and content sum, so a
+// file is read again only when it is new, its time changed (an edit made while nothing watched it)
+// or a watch reported it, and nothing is read while the panel is closed.
+// It also keeps what the person last saw of each bot's memory: each file's content sum, so a memory
+// written since is "new", one changed since "edited", and one only written again or touched neither.
 // On another machine (`on`), where nothing can be watched, one program call reads all of a bot's
-// memory folders there: each file's name, time and header (scanRemote).
+// memory folders there: each file's name, time, content sum and header (scanRemote).
 // A folder not read yet is "reading", one whose read failed "failed" (it keeps what was read before);
 // neither is "no memories".
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
-import { memoryHead, timeless, fileTimed, headsCall, parseHeads } from "./core.js";
+import { memoryEntry, toRead, headsCall, parseHeads } from "./core.js";
 import { fileTimes } from "./bots.js";
 import { reach, run } from "./place.js";
 
 const FILE = () => `${appHome().replace(/\\/g, "/")}/data/herdr-claude-bot/memory.json`;
-let cache = null, saved = null; // { dirs: { [dir]: { [name]: { title, at } } }, seen: { [botId]: time } }
+let cache = null, saved = null; // { dirs: { [dir]: { [name]: { title, at, mtime, sig } } }, dots: { [botId]: { tasks, mem } } }
 
 async function loadCache() {
   if (cache) return;
   saved = await readTextFile(FILE()).catch(() => null);
   try { cache = JSON.parse(saved ?? "null"); } catch {}
-  if (!cache?.dirs) cache = { dirs: {}, seen: {} };
+  if (!cache?.dirs) cache = { dirs: {}, dots: {} };
+  delete cache.seen; // when the tab was last opened, from before edits counted: the dots say it now
 }
 async function save() {
   for (let tries = 0; tries < 3; tries++) {
@@ -30,14 +33,14 @@ async function save() {
     saved = await readTextFile(FILE()).catch(() => null);
     let theirs = null;
     try { theirs = JSON.parse(saved ?? "null"); } catch {}
-    if (theirs?.dirs) cache = { dirs: { ...theirs.dirs, ...cache.dirs }, seen: { ...theirs.seen, ...cache.seen }, dots: { ...theirs.dots, ...cache.dots } };
+    if (theirs?.dirs) cache = { dirs: { ...theirs.dirs, ...cache.dirs }, dots: { ...theirs.dots, ...cache.dots } };
   }
 }
 
 const isMemory = (n) => n.endsWith(".md") && n !== "MEMORY.md";
-async function head(dir, name) {
+async function read(dir, name, mtime) {
   const text = await readTextFile(`${dir}/${name}`).catch(() => null);
-  return text === null ? null : memoryHead(text);
+  return text === null ? null : memoryEntry(text, mtime);
 }
 /** The cache's name for a folder: its path here, "<machine>|<path>" on another machine. */
 const slot = (dir, on) => (on ? `${on}|${dir}` : dir);
@@ -46,34 +49,32 @@ const states = new Map(); // slot -> "ok" | "failed" (not there yet: "reading")
 /** Whether a folder was read: "reading" (not yet), "ok", or "failed" (what was read before stays). */
 export const stateOf = (dir, on = null) => states.get(slot(dir, on)) ?? "reading";
 
-/** Brings one folder of this computer up to date. `changed`: paths a watch reported (null: only look
- *  for new and gone files; containing the folder itself: read everything again). Another machine's
- *  folders go through scanRemote. */
-export async function scan(dir, changed = null, on = null) {
+/** Brings one folder of this computer up to date: a file is read again when it is new, its file's
+ *  time is not the one read (edited while nothing watched it), or a watch reported it (`changed`;
+ *  containing the folder itself: all). `times`: its files' times (name -> ms) when the caller asked
+ *  already (one program call for several folders; null: not known), else asked here. Another
+ *  machine's folders go through scanRemote. */
+export async function scan(dir, changed = null, on = null, times = undefined) {
   if (on) return scanRemote([dir], on);
   await loadCache();
   const at = slot(dir, on), known = (cache.dirs[at] ??= {}), low = norm(dir);
   const all = changed?.some((p) => norm(p) === low);
   const names = await fs.readdir(dir).then((l) => l.filter(isMemory)).catch(() => []);
+  if (times === undefined) times = names.length ? (await fileTimes([dir]).catch(() => null))?.get(low) ?? null : null;
   const again = new Set((changed ?? []).map(norm).filter((p) => p.startsWith(low + "/")).map((p) => p.slice(low.length + 1)));
   const here = new Set(names);
   for (const n of Object.keys(known)) if (!here.has(n)) delete known[n];
-  for (const n of names) {
-    if (known[n] && !all && !again.has(n.toLowerCase())) continue;
-    const h = await head(dir, n);
-    if (h) known[n] = h; else delete known[n];
+  for (const n of toRead(known, names, times, again, all)) {
+    const e = await read(dir, n, times?.get(n) ?? known[n]?.mtime ?? 0);
+    if (e) known[n] = e; else delete known[n];
   }
-  // A memory Claude hasn't dated yet: when its file changed, one program call for the folder,
-  // and only for files read just now (or never asked).
-  const undated = timeless(known);
-  if (undated.length) fileTimed(known, undated, (await fileTimes([dir]).catch(() => new Map())).get(low) ?? new Map());
   if (!names.length) delete cache.dirs[at];
   states.set(at, "ok");
   await save();
 }
 
-/** Reads memory folders on another machine in one program call: every file's name, time and
- *  header. A call that fails or runs out of time marks them "failed" and keeps what they had. */
+/** Reads memory folders on another machine in one program call: every file's name, time, content
+ *  sum and header. A call that fails or runs out of time marks them "failed" and keeps what they had. */
 export async function scanRemote(dirs, on) {
   await loadCache();
   const w = await reach(on);
@@ -83,16 +84,24 @@ export async function scanRemote(dirs, on) {
     const at = slot(dir, on);
     if (!got) { states.set(at, "failed"); return; }
     const known = {};
-    for (const [n, f] of got[i] ?? []) {
-      if (!isMemory(n)) continue;
-      const h = memoryHead(f.text);
-      // Not dated by Claude yet: when its file changed.
-      known[n] = h.at ? h : { ...h, at: f.at, byFile: true };
-    }
+    for (const [n, f] of got[i] ?? []) if (isMemory(n)) known[n] = memoryEntry(f.text, f.at, f.sig || undefined);
     if (Object.keys(known).length) cache.dirs[at] = known; else delete cache.dirs[at];
     states.set(at, "ok");
   });
   await save();
+}
+
+/** Brings a bot's memory folders up to date (scan, scanRemote), at most every 30 s unless `now`:
+ *  for its tabs' dots while its panel shows, and when the Memory tab opens. Here, one program call
+ *  asks all the folders' file times. */
+const asked = new Map(); // bot id -> ms
+export async function refresh(id, dirs, on, now = false) {
+  if (!now && Date.now() - (asked.get(id) ?? 0) < 30000) return;
+  asked.set(id, Date.now());
+  await loadCache();
+  if (on) return scanRemote(dirs, on);
+  const times = await fileTimes(dirs).catch(() => null);
+  for (const d of dirs) await scan(d, null, null, times ? times.get(norm(d)) ?? new Map() : null);
 }
 // A watch may spell a path with backslashes or in another case (Windows).
 const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -103,23 +112,15 @@ export const exists = (dir) => fs.readdir(dir).then(() => true, () => false);
 /** A folder's memories from the cache, newest first: [{ file, name, title, at }]. */
 export function entries(dir, on = null) {
   const known = cache?.dirs[slot(dir, on)] ?? {};
-  return Object.entries(known).map(([name, h]) => ({ file: `${dir}/${name}`, name, title: h.title || name.replace(/\.md$/, ""), at: h.at }))
+  return Object.entries(known).map(([name, h]) => ({ file: `${dir}/${name}`, name, title: h.title || name.replace(/\.md$/, ""), at: h.at, sig: h.sig }))
     .sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
-}
-
-/** When the person last looked at a bot's memory; looking now moves it to now. */
-export async function look(id) {
-  await loadCache();
-  const before = cache.seen?.[id] ?? 0;
-  (cache.seen ??= {})[id] = Date.now();
-  await save();
-  return before;
 }
 
 // ---- The panel's unread dots ------------------------------------------------------------------
 // What the person last saw of each bot's Tasks and Memory, kept with the cache so a reload or a
-// restart keeps it: dots[id] = { tasks: { file: state }, mem: ms }. A bot met for the first time has
-// none: then all it has counts as seen (core.js unread).
+// restart keeps it: dots[id] = { tasks: { file: state }, mem: { file: content sum } } (from before
+// edits counted, mem was the newest time seen: core.js memNews reads both). A bot met for the first
+// time has none: then all it has counts as seen (core.js unread).
 
 /** Reads the cache now (the dots need it before the Memory tab ever opens). */
 export const ready = () => loadCache();
@@ -134,23 +135,9 @@ export function see(id, tab, value) {
   save();
 }
 
-// When a bot's memory last changed (its newest memory file's time, MEMORY.md aside): asked of its
-// folders at most every 30 s while its panel shows, one program call for all of them.
-const latest = new Map(); // id -> { at, files: Map(path -> ms), asked }
-/** The newest memory file's time for a bot, as last found (undefined: not yet). */
-export const latestOf = (id) => latest.get(id)?.at;
-/** Each memory file's time for a bot, as last found: Map(path with / -> ms), or undefined. */
-export const filesOf = (id) => latest.get(id)?.files;
-/** Looks again when due (or `now`); resolves to the time found. */
-export async function pollLatest(id, dirs, on, now = false) {
-  const l = latest.get(id);
-  if (!now && l && Date.now() - l.asked < 30000) return l.at;
-  latest.set(id, { at: l?.at, files: l?.files, asked: Date.now() });
-  const got = await fileTimes(dirs, on).catch(() => null);
-  if (!got) return l?.at;
-  let at = 0;
-  const files = new Map();
-  for (const d of dirs) for (const [n, ms] of got.get(d.replace(/\\/g, "/").toLowerCase()) ?? []) if (isMemory(n)) { files.set(`${d}/${n}`, ms); if (ms > at) at = ms; }
-  latest.set(id, { at, files, asked: Date.now() });
-  return at;
+/** Each memory of a bot's folders as read: Map(file -> { sig, at }) (core.js memNews); undefined
+ *  until every folder was read. */
+export function current(dirs, on = null) {
+  if (!cache || dirs.some((d) => stateOf(d, on) !== "ok")) return undefined;
+  return new Map(dirs.flatMap((d) => entries(d, on).map((e) => [e.file, { sig: e.sig, at: e.at }])));
 }

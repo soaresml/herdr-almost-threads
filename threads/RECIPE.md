@@ -499,7 +499,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   Recently removed, restoring and deleting there list what they need in one call each. Such a bot is `<machine>/<handle>`, its terminal `<machine>/t7`; only that
   machine's terminals count for it. A machine that can't be reached keeps its bots as last read.
   There, the Memory tab reads all the bot's memory folders in one program call (each file's name,
-  time and first 40 lines) and again every 15 s. A folder not read yet shows "Reading…", one
+  time, content sum and first 40 lines) and again every 15 s. A folder not read yet shows "Reading…", one
   that couldn't be read "Couldn't read" in `blocked` and keeps what it had; neither is listed
   under "No memories yet". Files open
   in Files with `on`; "Open its folder" and the New bot dialog's "Other folder…" (this computer's
@@ -576,7 +576,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot (the rail's colours, `dim` when nothing runs), its name, and under it its state in
   the sidebar's colours ("Needs you" in `blocked`, "Working" and "Working · 2 sub-agents" in `working`,
   else `dim`: "Idle", "Not running"; on Memory also
-  "· 4 new memories"). Then Tasks and Memory (the only Start is in Tasks), and "…": New chat
+  "· 2 new, 3 edited", what was news when the person came to it: core.js `newsText`). Then Tasks and Memory (the only Start is in Tasks), and "…": New chat
   (`message-square-plus`; asked of the engine through shared "herdr-claude-bot.chat"), Open CLAUDE.md,
   Open its folder, then Clear conversation… (`eraser`, icon and text in `ansi1` like Remove…): a dialog like Remove's (its Clear button red like Remove's) says it starts over
   like /clear while memory, CLAUDE.md, tasks and sub-agents stay (and, in `blocked`, that its current
@@ -606,14 +606,16 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     what; canceled titles in `muted`).
   - Unread dots: Tasks or Memory gets a 6 px `done` dot beside its label when it has news the
     person hasn't seen: on Tasks a new item or an item in another state (a changed Result alone
-    isn't), on Memory a memory file new or changed (the bot's and its projects', their times asked
-    of the folders every 30 s while the panel shows the bot, memory.js `pollLatest`). Seen means
+    isn't), on Memory a memory new or edited (the bot's and its projects', brought up to date every
+    30 s while the panel shows the bot, memory.js `refresh`; core.js `memNews`): what was seen is
+    each file's content sum, so a file only written again or touched isn't news. Seen means
     seeable: the panel open on this bot's tab and Herdr in front (`seeingNow`); then what changes
     is seen as it changes, and leaving counts it seen up to then. Coming to a tab gives the rows
     that were news a 6 px `done` dot after the title (on Memory before it); they stay until the
     person leaves the tab, closes the panel or Herdr goes behind (core.js `seenNow`, `newRows`).
     What was seen is kept per bot in memory.json (`dots`), so a reload or restart keeps it; a bot
-    met for the first time has all it holds seen.
+    met for the first time has all it holds seen (one kept from before edits counted, the newest
+    time seen, counts what is newer as new).
   - Needs you: red-edged cards (`surface`, 11 px inside so the 1 px edge keeps the column and the
     @ in the rows' places). They only remind: the answer goes in the bot's conversation, beside
     the panel, so they have no answer buttons. Two kinds: "Your decision · project · Work 3 · 5m
@@ -663,23 +665,30 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     closes the row. Memory: "Just learned" (the newest 5 memories of the bot and its projects, each with where it is
   from), then the bot's row (its 22 px face) and one row per project (the
   sidebar's badge), newest first: "168 memories · 19h ago",
-  and a "4 new" badge for those since the tab was last opened ("1 new" for one). A memory line shows up to two
-  lines of its text (cut with … past that), with the dot before it when it is new. Projects with none share one line. A row
-  opens its list (newest first, with a search, `MEMORY.md` at the top). A click opens a memory in
+  and a badge for the news there ("2 new, 1 edited", "1 new"). A memory line shows up to two
+  lines of its text (cut with … past that), with the dot before it while it is news. Under it,
+  `dim` and "·" between: "new" or "edited" while it is news, when it last changed (core.js `ago`,
+  as Tasks': "just now", "5m ago", "2h ago", "3d ago" within 7 days, then "12/1", "2025/12/1" in
+  another year; the full "2026-12-08 14:32" under the pointer; its file's name when it has no
+  time), where it is kept (Just learned) and, open, its type. Its time is the newer of its file's
+  and its header's `modified`, and redraws with the panel. Projects with none share one line. A row
+  opens its list (the last changed first, with a search, `MEMORY.md` at the top). A click opens a memory in
   place as a card like a work item's (one at a time): its text without the file's header, `**` and
-  `[[ ]]` dropped, up to 12 lines (then Read the rest ↗), its type after where it is from,
+  `[[ ]]` dropped, up to 12 lines (then Read the rest ↗),
   and under it the file's name, a link (" ↗" under the pointer) that opens it. A description in
   quotes comes with its escapes undone (`\"` shows as `"`). A second click on the row closes it. The @ puts `@<file> ` in the bot's input without Enter (clipboard and
   `terminal.paste`, the clipboard put back), at once while Claude runs (working too: it queues
   typing); it waits, with a notice, only while the bot asks for approval or until a bot that isn't
   running has started. You say what to do with it. The bot keeps what is only about one project in that project's memory (its
   settings let it write its projects' memory folders), its own way of working in its own.
-- The Memory tab reads nothing while closed. When it opens, it lists each folder and reads only the
-  files it hasn't seen; each file's description and `modified` time stay in
-  `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. A memory Claude Code hasn't dated yet
-  (no `modified`) takes its file's time, asked with one PowerShell or `stat` call for the folder
-  when such a file was just read. While it shows, a folder watch rereads only
-  the files that changed (a memory folder Claude hasn't made yet: the folder above it is watched until it appears).
+- The Memory tab reads nothing while the panel is closed. Each file's description, time, file time
+  and content sum stay in `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. Reading a
+  bot's folders (the tab opening, the 30 s refresh) asks their files' times in one PowerShell or
+  `stat` call and reads a file again only when it is new or its time is not the one read (core.js
+  `toRead`): an edit made while nothing watched it gets its new title too. While the tab shows, a
+  folder watch rereads the files that changed (a memory folder Claude hasn't made yet: the folder
+  above it is watched until it appears). Another machine's: one call brings every file's time,
+  content sum (MD5 in PowerShell, `cksum` in sh) and first 40 lines.
 - No schedules and nothing that runs by itself but a sub-agent's note when it ends. Codex is a
   sub-agent only: its Windows sandbox can't run `hc`.
 

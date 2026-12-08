@@ -10,7 +10,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } 
 import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
-import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow } from "./core.js";
+import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime } from "./core.js";
 import { linked } from "./links.js";
 import { readText } from "./place.js";
 
@@ -246,11 +246,11 @@ export default class Bots extends View {
       return;
     }
     this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null; this.taskOpen = null;
-    this.watches = new Map(); this.memFor = null; this.memBot = null; this.seenAt = null; this.drill = null;
+    this.watches = new Map(); this.memFor = null; this.memBot = null; this.drill = null;
     this.find = InputState.new({ placeholder: "Search" });
     this.memOpen = null; this.memFile = null; this.bodies = new Map(); // the memory shown open, and the texts read
     this.find.on("change", (_e, cx) => cx.notify());
-    this.rows = new Set(); this.seeing = null; // the rows' dots of the tab come to, and what the person saw last draw
+    this.rows = new Set(); this.memRows = new Map(); this.seeing = null; // the rows' dots of the tab come to (Memory's: file -> "new" | "edited"), and what the person saw last draw
     if (checking()) return;
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
     cx.spawn(async (cx) => { await M.ready(); cx.notify(); });
@@ -547,17 +547,15 @@ export default class Bots extends View {
     if (want === this.memFor) return;
     for (const w of this.watches.values()) w.cancel();
     this.watches.clear();
-    // Each time the tab opens, "new" counts from the last time it was looked at.
-    if (want && (!this.memFor || v.id !== this.memBot)) this.seenAt = null;
     if (v?.id !== this.memBot) this.drill = null;
     this.memFor = want; this.memBot = want ? v.id : null;
     if (!want) return;
     cx.spawn(async (cx) => {
-      if (this.seenAt === null) { const before = await M.look(v.id); this.seenAt = before || Date.now(); }
       this.reading = true; cx.notify();
-      // Another machine's: all its folders in one program call, then again every 15 s.
-      if (v.on) await M.scanRemote(dirs.map((s) => s.dir), v.on);
-      else for (const s of dirs) { if (this.memFor !== want) return; await M.scan(s.dir); cx.notify(); }
+      // Every folder, a file read again only when new or changed (here, one call asks their times;
+      // another machine's: all in one program call, then again every 15 s).
+      await M.refresh(v.id, dirs.map((s) => s.dir), v.on, true);
+      if (this.memFor !== want) return;
       this.reading = false; cx.notify();
       if (v.on) this.pollMemory(dirs, v.on, want, cx);
       else for (const s of dirs) this.watchMemory(s, want, cx);
@@ -603,14 +601,16 @@ export default class Bots extends View {
     });
   }
 
-  newBadge(t, n) {
-    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(`${n} new`);
+  newBadge(t, text) {
+    return div().flex_none().h(18).px(6).flex().items_center().rounded(9).bg(t.done + "33").text_color(t.done).text_size(11).font_semibold().child(text);
   }
 
   /** One memory. A click opens it in place as a card (its text, its file's name under it), a second
-   *  closes it. One open at a time. Its @ puts "@<file> " in the bot's input. */
-  memLine(t, key, i, sub, isNew) {
-    const hot = this.hov === key, open = this.memOpen === key;
+   *  closes it. One open at a time. Its @ puts "@<file> " in the bot's input. Under its title: "new"
+   *  or "edited" while it is news (with the dot), when it last changed (the full time under the
+   *  pointer; its file's name when it has none), `from` (where it is kept) and, open, its type. */
+  memLine(t, key, i, from, kind, now) {
+    const open = this.memOpen === key, when = ago(i.at, now);
     const text = open || i.title.length <= 120 ? i.title : i.title.slice(0, 118).trimEnd() + "…";
     const b = open ? this.bodies.get(i.file) : null;
     return this.row(t, key, open)
@@ -624,9 +624,14 @@ export default class Bots extends View {
       // dot before the title, only then.
       .child(this.rowTop(t, null, [
         h_flex().items_start().gap(8)
-          .when(isNew, (el) => el.child(div().h(18).flex_none().flex().items_center().child(div().size(6).rounded(3).bg(t.done))))
+          .when(Boolean(kind), (el) => el.child(div().h(18).flex_none().flex().items_center().child(div().size(6).rounded(3).bg(t.done))))
           .child(div().flex_1().min_w(0).when(!open, (el) => el.max_h(36).overflow_hidden()).text_size(13).line_height("18px").font_medium().text_color(t.foreground).child(text)),
-        div().mt(2).truncate().text_size(12).text_color(t.dim).child(b?.type ? `${sub} · ${b.type}` : sub),
+        h_flex().mt(2).min_w(0).gap(4).overflow_hidden().text_size(12).text_color(t.dim).children([
+          kind && div().flex_none().child(kind),
+          when ? div().id(`${key}-at`).flex_none().tooltip(fullTime(i.at)).child(when) : !from && div().flex_none().child(i.name),
+          from && div().flex_none().child(from),
+          b?.type && div().min_w(0).truncate().child(b.type),
+        ].filter(Boolean).flatMap((el, n) => (n ? [div().flex_none().child("·"), el] : [el]))),
       ], this.atButton(t, key, mention(i.file, this.on))))
       .when(open, (el) => el.children(this.memText(t, key, i, b)));
   }
@@ -650,23 +655,23 @@ export default class Bots extends View {
     ];
   }
 
-  /** The bot or one project: how many it remembers, how many are new, when it last learned. Click to see them all. */
-  sourceRow(t, s, seen, now) {
-    const n = s.items.length, fresh = s.items.filter((i) => i.at > seen).length, state = M.stateOf(s.dir, s.on);
+  /** The bot or one project: how many it remembers, how many are new or edited, when it last learned. Click to see them all. */
+  sourceRow(t, s, now) {
+    const n = s.items.length, fresh = newsText(s.items.map((i) => this.memRows.get(i.file)).filter(Boolean)), state = M.stateOf(s.dir, s.on);
     // Not read yet or not readable: said so, never "none yet"; what was read before stays.
     const what = n ? `${n} memor${n === 1 ? "y" : "ies"} · ${ago(s.items[0].at, now) || "—"}` : state === "reading" ? "Reading…" : state === "failed" ? "" : "none yet";
     return h_flex().id(`ms-${s.key}`).flex_none().h(36).px(8).gap(9).items_center().rounded(7).cursor_pointer().text_size(13).hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => { this.drill = s.key; this.find.set_value(""); cx.notify(); })
       .child(s.bot ? face(s.look, 22) : badge(s.label))
       .child(div().min_w(0).truncate().font_medium().child(s.label))
-      .when(fresh > 0, (el) => el.child(this.newBadge(t, fresh)))
+      .when(Boolean(fresh), (el) => el.child(this.newBadge(t, fresh)))
       .child(div().flex_1())
       .when(state === "failed", (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child(n ? "Couldn’t read ·" : "Couldn’t read")))
       .when(Boolean(what), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(what)));
   }
 
-  /** Everything one source remembers, newest first, with a search. */
-  memoryList(t, s, seen, now) {
+  /** Everything one source remembers, the last changed first, with a search. */
+  memoryList(t, s, now) {
     const q = this.find.value().trim().toLowerCase();
     const shown = q ? s.items.filter((i) => i.title.toLowerCase().includes(q) || i.name.toLowerCase().includes(q)) : s.items;
     return [
@@ -677,7 +682,7 @@ export default class Bots extends View {
         .when(s.items.length > 0, (el) => el.child(this.link(t, "m-index", "MEMORY.md", "Open Claude's index of these memories", `${s.dir}/MEMORY.md`))),
       h_flex().flex_none().h(30).px(10).gap(8).mb(4).items_center().rounded(7).border_1().border_color(t.border).bg(t.surface)
         .child(icon("search", 13, t.dim)).child(Input.new(this.find).flex_1().h(28).text_size(12.5).text_color(t.foreground)),
-      ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, ago(i.at, now) || i.name, this.rows.has(i.file))),
+      ...shown.slice(0, 300).map((i) => this.memLine(t, `ml-${i.file}`, i, null, this.memRows.get(i.file), now)),
       ...(shown.length ? [] : [q ? this.empty(t, "search", "Nothing matches.") : ({ reading: this.empty(t, "book-open", "Reading…"), failed: this.empty(t, "book-open", "Couldn’t read these memories. Trying again.") })[M.stateOf(s.dir, s.on)] ?? this.empty(t, "book-open", "Nothing remembered yet.")]),
     ];
   }
@@ -689,10 +694,10 @@ export default class Bots extends View {
   }
 
   memory(t, v) {
-    const now = Date.now(), seen = this.seenAt ?? Infinity;
+    const now = Date.now();
     const sources = this.memSources(v).map((s) => ({ ...s, items: M.entries(s.dir, s.on) }));
     const open = this.drill && sources.find((s) => s.key === this.drill);
-    if (open) return this.memoryList(t, open, seen, now);
+    if (open) return this.memoryList(t, open, now);
     const [bot, ...projects] = sources;
     // A project shows as having none only once its folder was read; until then, or when it can't be, it keeps a row.
     const read = (s) => M.stateOf(s.dir, s.on) === "ok";
@@ -703,11 +708,11 @@ export default class Bots extends View {
     const note = (text) => div().flex_none().px(8).py(6).text_size(12.5).text_color(t.dim).child(text);
     return [
       label("Just learned"),
-      ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, `${i.from} · ${ago(i.at, now)}`, this.rows.has(i.file))),
+      ...recent.map((i) => this.memLine(t, `mr-${i.file}`, i, i.from, this.memRows.get(i.file), now)),
       ...(recent.length ? [] : [this.reading ? note("Reading…") : this.empty(t, "book-open", "Nothing yet. Claude saves what it learns by itself.")]),
       label(projects.length ? `This bot and ${projects.length} project${projects.length > 1 ? "s" : ""}` : "This bot"),
-      this.sourceRow(t, bot, seen, now),
-      ...used.map((s) => this.sourceRow(t, s, seen, now)),
+      this.sourceRow(t, bot, now),
+      ...used.map((s) => this.sourceRow(t, s, now)),
       ...(empty.length ? [note(`No memories yet: ${empty.map((s) => s.label).join(", ")}`)] : []),
     ];
   }
@@ -715,42 +720,44 @@ export default class Bots extends View {
   /** Whether the person can see this bot's tab now: the panel shows it and Herdr is in front. */
   seeingNow(v) { return Boolean(v) && this.part === "work" && workShown() && Boolean(window()?.active); }
 
-  /** The tabs' unread dots and the rows' dots (core.js seenNow, newRows): what is seen counts as
-   *  seen as it changes; coming to a tab dots the rows that were news; leaving it clears them and
-   *  counts it seen up to then. Memory's times are asked of its folders (memory.js pollLatest), so
-   *  coming to or leaving Memory asks again first. Each draw and every 2 s. */
+  /** The tabs' unread dots and the rows' dots (core.js seenNow, newRows, memNews): what is seen
+   *  counts as seen as it changes; coming to a tab dots the rows that were news (Memory's: new or
+   *  edited, by each file's content sum); leaving it clears them and counts it seen up to then.
+   *  Memory's folders are brought up to date first (memory.js refresh: every 30 s while the panel
+   *  shows, and at once on coming to or leaving Memory). Each draw and every 2 s. */
   dots(v, cx) {
     if (checking()) return;
-    const dirsOf = (b) => this.memSources(b).map((s) => s.dir);
+    const dirsOf = (b) => this.memSources(b).map((s) => s.dir), memOf = (b) => M.current(dirsOf(b), b.on);
+    const seeMem = (id, b) => { const now = b && memOf(b); if (now) M.see(id, "mem", memSeen(now)); };
     if (v && workShown() && Date.now() - (this.polled ?? 0) > 30000) {
       this.polled = Date.now();
-      cx.spawn(async (cx) => { await M.pollLatest(v.id, dirsOf(v), v.on); cx.notify(); });
+      cx.spawn(async (cx) => { await M.refresh(v.id, dirsOf(v), v.on); cx.notify(); });
     }
     const cur = { id: v?.id ?? null, tab: this.tab === "work" ? "tasks" : "mem", seeing: this.seeingNow(v) };
     const step = seenNow(this.seeing, cur), tasksOf = (id) => { const b = B.view(id); return b ? tasksSeen(b.items) : undefined; };
     this.seeing = cur;
-    if (step.leave) this.rows = new Set();
+    if (step.leave) { this.rows = new Set(); this.memRows = new Map(); }
     if (step.enter?.tab === "tasks") this.rows = new Set(newRows("tasks", M.seenOf(cur.id, "tasks"), tasksOf(cur.id)));
     if (step.enter?.tab === "mem") {
       const id = cur.id, want = `${id}|mem`;
       this.memEntering = want;
       cx.spawn(async (cx) => {
-        await M.pollLatest(id, dirsOf(v), v.on, true);
+        await M.refresh(id, dirsOf(v), v.on, true);
         if (this.memEntering !== want) return;
-        if (this.seeing?.seeing && this.seeing.id === id && this.seeing.tab === "mem") this.rows = new Set(newRows("mem", M.seenOf(id, "mem"), M.filesOf(id)));
-        if (M.latestOf(id) !== undefined) M.see(id, "mem", M.latestOf(id));
+        if (this.seeing?.seeing && this.seeing.id === id && this.seeing.tab === "mem") this.memRows = memNews(M.seenOf(id, "mem"), memOf(v));
+        seeMem(id, v);
         this.memEntering = null; cx.notify();
       });
     }
     for (const m of step.mark) {
       if (m.tab === "tasks") { const now = tasksOf(m.id); if (now) M.see(m.id, "tasks", now); continue; }
       const left = !(cur.seeing && m.id === cur.id && m.tab === cur.tab), b = B.view(m.id);
-      if (left && b) { if (this.memEntering?.startsWith(`${m.id}|`)) this.memEntering = null; cx.spawn(async (cx) => { await M.pollLatest(m.id, dirsOf(b), b.on, true); if (M.latestOf(m.id) !== undefined) M.see(m.id, "mem", M.latestOf(m.id)); cx.notify(); }); }
-      else if (!left && !this.memEntering && M.latestOf(m.id) !== undefined) M.see(m.id, "mem", M.latestOf(m.id));
+      if (left && b) { if (this.memEntering?.startsWith(`${m.id}|`)) this.memEntering = null; cx.spawn(async (cx) => { await M.refresh(m.id, dirsOf(b), b.on, true); seeMem(m.id, b); cx.notify(); }); }
+      else if (!left && !this.memEntering) seeMem(m.id, b);
     }
     // A bot met for the first time: all it has counts as seen.
     if (v && M.seenOf(v.id, "tasks") === undefined) M.see(v.id, "tasks", tasksSeen(v.items));
-    if (v && M.seenOf(v.id, "mem") === undefined && M.latestOf(v.id) !== undefined) M.see(v.id, "mem", M.latestOf(v.id));
+    if (v && M.seenOf(v.id, "mem") === undefined) seeMem(v.id, v);
   }
 
   workPanel(t, cx) {
@@ -764,7 +771,7 @@ export default class Bots extends View {
     if (!v && !B.ready()) return div().size_full().bg(t.canvas);
     if (!v) return v_flex().size_full().bg(t.canvas).items_center().justify_center().gap(10).text_color(t.dim).child(icon("bot-message-square", 24, t.dim)).child(div().text_size(13).child("No bots yet.")).child(this.button(t, "first", "New bot", () => newBot(), true));
     // A tab with news gets a dot, except the one the person sees now.
-    const dotOn = (tab) => !(this.seeing?.seeing && this.seeing.id === v.id && this.seeing.tab === tab) && unread(tab, M.seenOf(v.id, tab), tab === "tasks" ? tasksSeen(v.items) : M.latestOf(v.id));
+    const dotOn = (tab) => !(this.seeing?.seeing && this.seeing.id === v.id && this.seeing.tab === tab) && unread(tab, M.seenOf(v.id, tab), tab === "tasks" ? tasksSeen(v.items) : M.current(this.memSources(v).map((s) => s.dir), v.on));
     const seg = (id, label, dot) => div().id(`seg-${id}`).h(26).px(10).gap(6).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; this.dots(v, cx); cx.notify(); }).child(label).when(dot, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.done)));
     const off = v.status === "off", color = v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim;
@@ -773,7 +780,8 @@ export default class Bots extends View {
     if (fresh?.id === v.id && fresh.at > (this.freshSeen ?? 0) && Date.now() - fresh.at < 5000) { this.freshSeen = fresh.at; cx.spawn(async (cx) => { await B.clear(v.id, cx); cx.notify(); }); }
     const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
     const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
-    const unseen = this.tab === "memory" && this.seenAt ? this.memSources(v).reduce((n, s) => n + M.entries(s.dir, s.on).filter((x) => x.at > this.seenAt).length, 0) : 0;
+    // On Memory, what was news when the person came to it: "2 new, 3 edited".
+    const unseen = this.tab === "memory" ? newsText(this.memRows.values()) : "";
     return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
       .child(h_flex().flex_none().h(56).pl(6).pr(12).gap(6).items_center().border_b(1).border_color(t.border)
         .child(h_flex().id("hd-edit").min_w(0).gap(10).items_center().pl(8).pr(12).py(6).rounded(9).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Edit name and picture")
@@ -782,7 +790,7 @@ export default class Bots extends View {
           .child(v_flex().min_w(0)
             .child(div().truncate().text_size(13).font_semibold().child(v.name))
             .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim)
-              .child(unseen ? `${state} · ${unseen} new memor${unseen === 1 ? "y" : "ies"}` : state))))
+              .child(unseen ? `${state} · ${unseen}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks", dotOn("tasks"))).child(seg("memory", "Memory", dotOn("mem")))
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
       .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)));

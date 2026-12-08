@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, timeless, fileTimed, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -57,10 +57,13 @@ ok("memory head", () => {
   assert.equal(memoryHead('---\ndescription: "what \\"bot 規則\\" means"\n---\n').title, 'what "bot 規則" means');
   assert.equal(memoryHead("---\ndescription: 'it''s fine'\n---\n").title, "it's fine");
 });
-ok("ago", () => {
-  const now = Date.parse("2026-12-04T12:00:00Z"), h = 3600000;
-  assert.deepEqual([0, now - 60000, now - 5 * 60000, now - 3 * h, now - 30 * h, now - 4 * 24 * h, now - 20 * 24 * h].map((t) => ago(t, now)),
-    ["", "just now", "5m ago", "3h ago", "yesterday", "4d ago", "2w ago"]);
+ok("ago: relative within 7 days, then the date (its year only in another year)", () => {
+  const now = new Date(2026, 11, 8, 14, 32).getTime(), h = 3600000;
+  assert.deepEqual([0, now - 60000, now - 5 * 60000, now - 3 * h, now - 30 * h, now - 6 * 24 * h, now - 7 * 24 * h, new Date(2026, 0, 3).getTime(), new Date(2025, 11, 1).getTime()].map((t) => ago(t, now)),
+    ["", "just now", "5m ago", "3h ago", "1d ago", "6d ago", "12/1", "1/3", "2025/12/1"]);
+  assert.equal(fullTime(now), "2026-12-08 14:32");
+  assert.equal(fullTime(new Date(2026, 0, 3, 9, 5).getTime()), "2026-01-03 09:05");
+  assert.equal(fullTime(0), "");
 });
 ok("newest across sources", () => {
   const got = newest([{ label: "This bot", items: [{ title: "a", at: 5 }, { title: "x", at: 0 }] }, { label: "P", items: [{ title: "b", at: 9 }, { title: "c", at: 1 }] }], 2);
@@ -163,17 +166,52 @@ ok("long-finished items go to the archive, the newest number stays", () => {
   // No time known: it stays.
   assert.deepEqual(archivable([w("001-a.md", "done"), w("002-b.md", "done")], new Map(), now), []);
 });
-ok("a memory without modified gets its file's time, asked once", () => {
-  const known = { "a.md": memoryHead("---\nname: a\nmodified: 2026-12-01T10:00:00Z\n---\nx"), "b.md": memoryHead("---\nname: b\n---\nx"), "c.md": memoryHead("---\nname: c\n---\nx") };
-  assert.deepEqual(timeless(known), ["b.md", "c.md"]);
-  fileTimed(known, timeless(known), new Map([["a.md", 1], ["b.md", 5000]]));
-  assert.equal(known["a.md"].at, Date.parse("2026-12-01T10:00:00Z"));
-  assert.equal(known["b.md"].at, 5000);
-  assert.equal(known["c.md"].at, 0);
-  // Not asked again until the file is read again (its entry is new then).
-  assert.deepEqual(timeless(known), []);
-  // Then it counts among the newest memories.
-  assert.deepEqual(newest([{ label: "B", items: Object.values(known) }], 5).map((i) => i.title), ["a", "b"]);
+ok("a memory's time: the newer of its file's and its header's modified", () => {
+  const at = Date.parse("2026-12-01T10:00:00Z");
+  const a = memoryEntry("---\nname: a\nmodified: 2026-12-01T10:00:00Z\n---\nx", at - 5000);
+  assert.deepEqual([a.title, a.at, a.mtime], ["a", at, at - 5000]);
+  assert.equal(memoryEntry("---\nname: a\nmodified: 2026-12-01T10:00:00Z\n---\nx", at + 5000).at, at + 5000);
+  assert.equal(memoryEntry("---\nname: b\n---\nx", 5000).at, 5000);
+  assert.equal(memoryEntry("---\nname: c\n---\nx", 0).at, 0);
+  // Its content's sum: the same for the same text (line ends aside), another for another.
+  assert.equal(memorySig("a\r\nb"), memorySig("a\nb"));
+  assert.notEqual(memorySig("a\nb"), memorySig("a\nc"));
+  assert.equal(memoryEntry("x", 1).sig, memorySig("x"));
+  assert.equal(memoryEntry("x", 1, "abc").sig, "abc");
+  assert.deepEqual(newest([{ label: "B", items: [a, memoryEntry("---\nname: b\n---\n", at + 1)] }], 5).map((i) => i.title), ["b", "a"]);
+});
+ok("memory: an edited file is read again, so its title follows (the bug: a title left as it was)", () => {
+  const known = { "a.md": memoryEntry("---\ndescription: Old title\n---\n", 100), "b.md": memoryEntry("---\ndescription: B\n---\n", 200) };
+  // Nothing changed: nothing read.
+  assert.deepEqual(toRead(known, ["a.md", "b.md"], new Map([["a.md", 100], ["b.md", 200]])), []);
+  // a.md edited while nothing watched it (the tab closed): its time moved, it is read again.
+  assert.deepEqual(toRead(known, ["a.md", "b.md"], new Map([["a.md", 900], ["b.md", 200]])), ["a.md"]);
+  known["a.md"] = memoryEntry("---\ndescription: New title\n---\n", 900);
+  assert.equal(known["a.md"].title, "New title");
+  // A new file; one a watch reported; everything (the folder reported); times not known: only new ones.
+  assert.deepEqual(toRead(known, ["a.md", "b.md", "c.md"], new Map([["a.md", 900], ["b.md", 200]])), ["c.md"]);
+  assert.deepEqual(toRead(known, ["a.md", "b.md"], new Map([["a.md", 900], ["b.md", 200]]), new Set(["b.md"])), ["b.md"]);
+  assert.deepEqual(toRead(known, ["a.md", "b.md"], null, new Set(), true), ["a.md", "b.md"]);
+  assert.deepEqual(toRead(known, ["a.md", "b.md", "c.md"], null), ["c.md"]);
+  // From before sums were kept: read once more.
+  assert.deepEqual(toRead({ "a.md": { title: "x", at: 1 } }, ["a.md"], new Map([["a.md", 1]])), ["a.md"]);
+});
+ok("memory news: new, edited, unchanged; a file only written again or touched is not news", () => {
+  const now = (o) => new Map(Object.entries(o).map(([f, [sig, at]]) => [f, { sig, at }]));
+  const seen = memSeen(now({ "m/a.md": ["s1", 100], "m/b.md": ["s2", 200] }));
+  assert.deepEqual(seen, { "m/a.md": "s1", "m/b.md": "s2" });
+  const later = now({ "m/a.md": ["s1", 900], "m/b.md": ["s3", 950], "m/c.md": ["s4", 990] }); // a touched, b edited, c new
+  assert.deepEqual([...memNews(seen, later)], [["m/b.md", "edited"], ["m/c.md", "new"]]);
+  assert.equal(unread("mem", seen, later), true);
+  assert.equal(unread("mem", seen, now({ "m/a.md": ["s1", 900], "m/b.md": ["s2", 200] })), false);
+  assert.deepEqual(newRows("mem", seen, later), ["m/b.md", "m/c.md"]);
+  // Never seen: nothing is news. Seen before edits counted (the newest time seen): what is newer is new.
+  assert.equal(memNews(undefined, later).size, 0);
+  assert.deepEqual([...memNews(920, later)], [["m/b.md", "new"], ["m/c.md", "new"]]);
+  assert.equal(newsText(["new", "edited", "edited", "new", "edited"]), "2 new, 3 edited");
+  assert.equal(newsText(["edited"]), "1 edited");
+  assert.equal(newsText(new Map([["x", "new"]]).values()), "1 new");
+  assert.equal(newsText([]), "");
 });
 ok("a new conversation is told its open work items", () => {
   const items = [{ ...w("013-b.md", "waiting"), title: "B" }, { ...w("012-a.md", "working"), title: "A" }, { ...w("011-x.md", "done"), title: "X" }, { ...w("014-c.md", "needs_you"), title: "C" }, { ...w("015-d.md", "canceled"), title: "D" }];
@@ -265,10 +303,10 @@ ok("the scan of a bots' folder, as printed", () => {
   assert.ok(!sameText(null, "x"));
   assert.ok(!sameText("a\n", "b\n"));
   assert.deepEqual(parseList("D\t0\na.md\nb.md\nD\t2\n", 3), [["a.md", "b.md"], null, []]);
-  const h = parseHeads("\x1eD\t1\n\x1eF\t1700000000000\ta.md\n---\nname: a\n---\n\x1eF\t5\tb.md\nD\t0\n\x1eD\t9\n\x1eF\t1\tx.md\n", 2);
+  const h = parseHeads("\x1eD\t1\n\x1eF\t1700000000000\tAB12\ta.md\n---\nname: a\n---\n\x1eF\t5\t99\tb.md\nD\t0\n\x1eD\t9\n\x1eF\t1\t0\tx.md\n", 2);
   assert.equal(h[0], null);
-  assert.deepEqual(h[1].get("a.md"), { at: 1700000000000, text: "---\nname: a\n---" });
-  assert.deepEqual(h[1].get("b.md"), { at: 5, text: "D\t0" });
+  assert.deepEqual(h[1].get("a.md"), { at: 1700000000000, sig: "AB12", text: "---\nname: a\n---" });
+  assert.deepEqual(h[1].get("b.md"), { at: 5, sig: "99", text: "D\t0" });
   assert.equal(h[1].size, 2);
 });
 
@@ -329,6 +367,17 @@ for (const windows of shells) ok(`the scan and list calls run (${windows ? "Powe
     assert.ok(h[1].get("a.md").at > 1_600_000_000_000);
     assert.equal(h[1].get("no-end.md").text.split("\n").filter(Boolean).length, 40);
     assert.equal(h[1].get("MEMORY.md").text.trim(), "- [a](a.md)");
+    // Each file's content sum, by that machine's program: the same for the same content, another once edited.
+    assert.match(h[1].get("a.md").sig, /^\w+$/);
+    const sumOf = () => parseHeads(go(headsCall([`${root}/mem`], windows)).stdout, 1)[0];
+    const s0 = sumOf();
+    writeFileSync(`${root}/mem/a.md`, "---\nname: a\ndescription: 中文的記憶\n---\nbody\n"); // written again, same text
+    assert.equal(sumOf().get("a.md").sig, s0.get("a.md").sig);
+    writeFileSync(`${root}/mem/a.md`, "---\nname: a\ndescription: 改過的標題\n---\nbody\n");
+    const s1 = sumOf();
+    assert.notEqual(s1.get("a.md").sig, s0.get("a.md").sig);
+    assert.equal(memoryEntry(s1.get("a.md").text, s1.get("a.md").at, s1.get("a.md").sig).title, "改過的標題");
+    assert.equal(s1.get("no-end.md").sig, s0.get("no-end.md").sig);
     // No bots' folder yet: nothing, and no error.
     const none = go(scanCall(`${root}/nowhere`, windows));
     assert.equal(none.status, 0);
@@ -514,38 +563,52 @@ ok("the end of the newest conversation (real program call)", () => {
 // The panel's dots, driven as main.js does: `see` keeps what is seen; `rows` the rows' dots.
 function panel() {
   const p = { store: {}, rows: [], prev: null, data: { tasks: {}, mem: new Map() } };
-  const value = (tab) => (tab === "tasks" ? { ...p.data.tasks } : Math.max(0, ...p.data.mem.values()));
+  const value = (tab) => (tab === "tasks" ? { ...p.data.tasks } : memSeen(p.data.mem));
   p.view = (tab, seeing) => {
     const cur = { id: "b", tab, seeing }, step = seenNow(p.prev, cur);
     p.prev = cur;
     if (step.leave) p.rows = [];
     if (step.enter) p.rows = newRows(step.enter.tab, p.store[step.enter.tab], step.enter.tab === "tasks" ? p.data.tasks : p.data.mem);
+    if (step.enter?.tab === "mem") p.kinds = memNews(p.store.mem, p.data.mem);
     for (const m of step.mark) p.store[m.tab] = value(m.tab);
     for (const t of ["tasks", "mem"]) if (p.store[t] === undefined) p.store[t] = value(t);
   };
-  p.dot = (tab) => !(p.prev?.seeing && p.prev.tab === tab) && unread(tab, p.store[tab], value(tab));
+  p.dot = (tab) => !(p.prev?.seeing && p.prev.tab === tab) && unread(tab, p.store[tab], tab === "tasks" ? value(tab) : p.data.mem);
   return p;
 }
 ok("dots: seen as it changes, news elsewhere gets a dot", () => {
   const p = panel();
-  p.data.tasks = { "001.md": "working" }; p.data.mem = new Map([["m/a.md", 100]]);
+  const mem = (o) => new Map(Object.entries(o).map(([f, [sig, at]]) => [f, { sig, at }]));
+  p.data.tasks = { "001.md": "working" }; p.data.mem = mem({ "m/a.md": ["a1", 100] });
   p.view("tasks", true);
   assert.equal(p.dot("tasks"), false); assert.equal(p.dot("mem"), false); // first sight: all seen
   // On Tasks, Tasks changes: no dot, no row dot.
   p.data.tasks = { "001.md": "done", "002.md": "working" }; p.view("tasks", true);
   assert.equal(p.dot("tasks"), false); assert.deepEqual(p.rows, []);
   // On Tasks, Memory changes: Memory's dot.
-  p.data.mem = new Map([["m/a.md", 100], ["m/b.md", 200]]); p.view("tasks", true);
+  p.data.mem = mem({ "m/a.md": ["a1", 100], "m/b.md": ["b1", 200] }); p.view("tasks", true);
   assert.equal(p.dot("mem"), true); assert.equal(p.dot("tasks"), false);
   // To Memory: its dot goes, the changed memory's row gets one; Tasks stays clear.
   p.view("mem", true);
   assert.equal(p.dot("mem"), false); assert.deepEqual(p.rows, ["m/b.md"]); assert.equal(p.dot("tasks"), false);
   // A change while on Memory adds no row dot.
-  p.data.mem = new Map([["m/a.md", 300], ["m/b.md", 200]]); p.view("mem", true);
-  assert.deepEqual(p.rows, ["m/b.md"]);
+  p.data.mem = mem({ "m/a.md": ["a2", 300], "m/b.md": ["b1", 200] }); p.view("mem", true);
+  assert.deepEqual(p.rows, ["m/b.md"]); assert.deepEqual([...p.kinds], [["m/b.md", "new"]]);
   // Back to Tasks: Memory's rows clear, nothing lights up for what was seen there.
   p.view("tasks", true);
   assert.deepEqual(p.rows, []); assert.equal(p.dot("mem"), false); assert.equal(p.dot("tasks"), false);
+  // An edit on Tasks: Memory's dot; coming to it, the row's dot says edited. A touch: nothing.
+  p.data.mem = mem({ "m/a.md": ["a3", 400], "m/b.md": ["b1", 500] }); p.view("tasks", true);
+  assert.equal(p.dot("mem"), true);
+  p.view("mem", true);
+  assert.deepEqual([...p.kinds], [["m/a.md", "edited"]]); assert.equal(p.dot("mem"), false);
+  p.view("tasks", true);
+  p.data.mem = mem({ "m/a.md": ["a3", 600], "m/b.md": ["b1", 700] }); p.view("tasks", true);
+  assert.equal(p.dot("mem"), false);
+  // Seen only when seen: an edit while Herdr is behind stays news.
+  p.view("mem", false); p.data.mem = mem({ "m/a.md": ["a4", 800], "m/b.md": ["b1", 700] }); p.view("mem", false);
+  assert.equal(p.dot("mem"), true);
+  p.view("mem", true); assert.deepEqual([...p.kinds], [["m/a.md", "edited"]]);
 });
 ok("dots: what changed while the panel was closed or Herdr behind stays dotted", () => {
   const p = panel();

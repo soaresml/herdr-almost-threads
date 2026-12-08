@@ -69,14 +69,46 @@ export function memoryHead(text) {
   return { title: field("description") || field("name"), at: Number.isFinite(at) ? at : 0 };
 }
 
-/** The memories of one folder (name -> { title, at }) whose header has no time (Claude Code adds
- *  `modified` later) and whose file time wasn't asked yet. */
-export const timeless = (known) => Object.keys(known).filter((n) => !known[n].at && !known[n].byFile);
-/** Gives those the time their file last changed (`times`: name -> ms); asked once per reading of
- *  the file, found or not. */
-export function fileTimed(known, names, times) {
-  for (const n of names) if (known[n]) known[n] = { ...known[n], at: times.get(n) ?? 0, byFile: true };
-  return known;
+/** A memory file's content, in short: what tells an edit from a file only written again or touched
+ *  (its time changes, this doesn't). This computer's files are summed here; another machine's there,
+ *  by its own program (headsCall): only ever compared with sums of the same machine. */
+export const memorySig = (text) => hash((text ?? "").replace(/^﻿/, "").replace(/\r\n/g, "\n")).toString(36);
+/** One memory as the Memory tab keeps it: its header's description, its file's time and content sum.
+ *  Its time is the newer of the file's and the header's `modified` (Claude Code writes that later). */
+export function memoryEntry(text, mtime, sig = memorySig(text)) {
+  const h = memoryHead(text);
+  return { title: h.title, at: Math.max(h.at, mtime || 0), mtime: mtime || 0, sig };
+}
+
+/** Which memory files of a folder to read (again): `known` the cache's (name -> memoryEntry),
+ *  `names` the folder's now, `times` their files' times (name -> ms; null: not known), `again` names
+ *  a watch reported (lower case), `all` everything. A file is kept when it was read before (with its
+ *  sum) and its file's time is still the one read then: an edit made while nothing watched it (the
+ *  tab closed, Herdr off) changes the time, so its title is never left as it was. */
+export const toRead = (known, names, times, again = new Set(), all = false) =>
+  names.filter((n) => !(known[n]?.sig && !all && !again.has(n.toLowerCase()) && (times?.get(n) === undefined || known[n].mtime === times.get(n))));
+
+/** Which memories are news since `seen` (what was last seen: file -> content sum; from before
+ *  edits counted, the newest time seen; undefined: never seen, so nothing is news), of `now`
+ *  (Map(file -> { sig, at })): Map(file -> "new" | "edited"). A file only written again or touched
+ *  keeps its sum: not news. */
+export function memNews(seen, now) {
+  const out = new Map();
+  if (seen === undefined || seen === null || !now) return out;
+  for (const [f, c] of now) {
+    const s = typeof seen === "number" ? (c.at <= seen ? c.sig : undefined) : seen[f];
+    if (s === undefined) out.set(f, "new");
+    else if (s !== c.sig) out.set(f, "edited");
+  }
+  return out;
+}
+/** What is seen of memories now (memNews's `seen`): file -> content sum. */
+export const memSeen = (now) => Object.fromEntries([...(now ?? [])].map(([f, c]) => [f, c.sig]));
+/** "2 new, 3 edited", "1 new", "4 edited" or "" for memNews's kinds. */
+export function newsText(kinds) {
+  const n = { new: 0, edited: 0 };
+  for (const k of kinds) n[k]++;
+  return [n.new ? `${n.new} new` : "", n.edited ? `${n.edited} edited` : ""].filter(Boolean).join(", ");
 }
 
 // ---- Removed bots (trash/<code>-<time>) ------------------------------------------------------
@@ -119,7 +151,8 @@ export function memoryBody(text) {
   return { type, text: body };
 }
 
-/** "just now", "5m ago", "3h ago", "yesterday", "4d ago", "2w ago", then the date. */
+/** "just now", "5m ago", "3h ago", "3d ago" within 7 days, then the date: "12/1" ("2025/12/1" in
+ *  another year), local time. */
 export function ago(at, now) {
   if (!at) return "";
   const m = Math.max(0, Math.floor((now - at) / 60000));
@@ -127,10 +160,15 @@ export function ago(at, now) {
   if (m < 60) return `${m}m ago`;
   if (m < 1440) return `${Math.floor(m / 60)}h ago`;
   const d = Math.floor(m / 1440);
-  if (d < 2) return "yesterday";
-  if (d < 14) return `${d}d ago`;
-  if (d < 60) return `${Math.floor(d / 7)}w ago`;
-  return new Date(at).toISOString().slice(0, 10);
+  if (d < 7) return `${d}d ago`;
+  const t = new Date(at), md = `${t.getMonth() + 1}/${t.getDate()}`;
+  return t.getFullYear() === new Date(now).getFullYear() ? md : `${t.getFullYear()}/${md}`;
+}
+/** The full local time, for a tooltip over ago's: "2026-12-08 14:32". */
+export function fullTime(at) {
+  if (!at) return "";
+  const t = new Date(at), p = (n) => String(n).padStart(2, "0");
+  return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`;
 }
 
 /** The newest `n` memories across sources ([{ label, items: [{ at }] }]), each with its source's label. */
@@ -557,24 +595,25 @@ export function listCall(dirs, windows) {
   return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf 'D\\t%s\\n' "$i"; ls -1A "$d"; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
 }
 /** The program call that reads memory folders on a machine in one go: "\x1eD\t<i>" before the i-th
- *  folder (nothing for one that isn't there), then for each .md file in it "\x1eF\t<ms>\t<name>"
- *  and its first 40 lines (its header is all the Memory tab needs). */
+ *  folder (nothing for one that isn't there), then for each .md file in it "\x1eF\t<ms>\t<sum>\t<name>"
+ *  (its content's sum, by that machine's own program: MD5 in PowerShell, cksum in sh) and its first
+ *  40 lines (its header is all the Memory tab needs). */
 export function headsCall(dirs, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$i=0;foreach($d in @(${dirs.map((d) => psQuote(native(d, true))).join(",")})){if(Test-Path -LiteralPath $d -PathType Container){"$($s)D\`t$i";`
-    + `Get-ChildItem -LiteralPath $d -File -Filter *.md -Force -EA 0|%{"$($s)F\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$($_.Name)";Get-Content -LiteralPath $_.FullName -TotalCount 40 -Encoding UTF8 -EA 0}};$i++};exit 0`]];
-  return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf '\\036D\\t%s\\n' "$i"; for f in "$d"/*.md; do [ -f "$f" ] || continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); printf '\\036F\\t%s000\\t%s\\n' "$t" "$(basename "$f")"; head -n 40 "$f"; printf '\\n'; done; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
+    + `Get-ChildItem -LiteralPath $d -File -Filter *.md -Force -EA 0|%{"$($s)F\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$((Get-FileHash -LiteralPath $_.FullName -Algorithm MD5 -EA 0).Hash)\`t$($_.Name)";Get-Content -LiteralPath $_.FullName -TotalCount 40 -Encoding UTF8 -EA 0}};$i++};exit 0`]];
+  return ["sh", ["-c", `i=0; for d in "$@"; do if [ -d "$d" ]; then printf '\\036D\\t%s\\n' "$i"; for f in "$d"/*.md; do [ -f "$f" ] || continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); c=$(cksum < "$f" | cut -d " " -f 1); printf '\\036F\\t%s000\\t%s\\t%s\\n' "$t" "$c" "$(basename "$f")"; head -n 40 "$f"; printf '\\n'; done; fi; i=$((i+1)); done; true`, "sh", ...dirs]];
 }
-/** What headsCall printed: for each folder Map(name -> { at, text }), or null when it isn't there. */
+/** What headsCall printed: for each folder Map(name -> { at, sig, text }), or null when it isn't there. */
 export function parseHeads(stdout, n) {
   const out = Array.from({ length: n }, () => null);
   let dir = null, file = null;
   for (const line of (stdout ?? "").split(/\r?\n/)) {
-    const d = /^\x1eD\t(\d+)$/.exec(line), f = /^\x1eF\t(\d+)\t(.+)$/.exec(line);
+    const d = /^\x1eD\t(\d+)$/.exec(line), f = /^\x1eF\t(\d+)\t([^\t]*)\t(.+)$/.exec(line);
     if (d) { const i = Number(d[1]); dir = i < n ? (out[i] = new Map()) : null; file = null; }
-    else if (f && dir) { file = { at: Number(f[1]), lines: [] }; dir.set(f[2], file); }
+    else if (f && dir) { file = { at: Number(f[1]), sig: f[2], lines: [] }; dir.set(f[3], file); }
     else if (file) file.lines.push(line);
   }
-  for (const m of out) if (m) for (const [k, v] of m) m.set(k, { at: v.at, text: v.lines.join("\n") });
+  for (const m of out) if (m) for (const [k, v] of m) m.set(k, { at: v.at, sig: v.sig, text: v.lines.join("\n") });
   return out;
 }
 
@@ -733,17 +772,18 @@ export function lastTyped(stdout) {
 /** What the Tasks tab shows that counts as news: each item's state, by file name (a changed Result alone isn't). */
 export const tasksSeen = (items) => Object.fromEntries(items.map((i) => [base(i.file), i.state]));
 /** Whether a tab has news since `seen` (undefined: never seen, so nothing is news). Tasks: an item
- *  not seen before or in another state; Memory: a memory file newer than the newest seen. */
+ *  not seen before or in another state; Memory (`now`: Map(file -> { sig, at })): a memory new or
+ *  edited (memNews). */
 export function unread(tab, seen, now) {
   if (seen === undefined || seen === null || now === undefined || now === null) return false;
-  if (tab === "mem") return now > seen;
+  if (tab === "mem") return memNews(seen, now).size > 0;
   return Object.entries(now).some(([f, s]) => seen[f] !== s);
 }
 /** The rows of a tab that are news since `seen`, when the person comes to it: Tasks, the item files
- *  new or in another state; Memory (`now`: Map(file -> ms)), the memory files changed after it. */
+ *  new or in another state; Memory, the memory files new or edited (memNews says which). */
 export function newRows(tab, seen, now) {
   if (seen === undefined || seen === null || !now) return [];
-  if (tab === "mem") return [...now].filter(([, at]) => at > seen).map(([f]) => f);
+  if (tab === "mem") return [...memNews(seen, now).keys()];
   return Object.entries(now).filter(([f, s]) => seen[f] !== s).map(([f]) => f);
 }
 /** What changes when the panel goes from `prev` to `cur` ({ id, tab, seeing }: whether the person
