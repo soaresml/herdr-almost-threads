@@ -513,7 +513,11 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   syncing its chats waits only while one moves. Its SessionStart hook writes which session each terminal holds
   (`HC_TERMINAL_ID`, at every start, clear, compaction and resume) to `.claude/sessions.txt`; the mod
   keeps the chats in `.claude/chats.json` in the rows' order (core.js `syncChats`): a terminal is
-  the chat whose session it holds, else the open one it was (a /clear), else a new one. Closed or
+  the chat whose session it holds, else the open one it was (a /clear), else a new one; the first
+  tab, before its session is written down, holds the bot's own (bot.json `session`: `open` starts it
+  by that). One chat for each conversation (core.js `oneEach`, also after chatsSync looks up a
+  session): the one in a tab, else the open one, else the one closed last, and the main's
+  conversation is never a closed chat (its Resume would only bring the main back). Closed or
   stopped is told by what is there when it looks, not by watching it go (it may go while no
   window looks, or from another computer's): a chat whose tab is gone while its space is there,
   and whose terminal ended, was closed: a dim row where it was (the last 5 Claude still keeps; one

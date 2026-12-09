@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, oneEach, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -188,7 +188,7 @@ export function chatsOf(b) {
   for (const term of byTerm.keys()) tabSeen.set(`${b.on ?? ""}/${term}`, at);
   const closing = new Set([...running].filter((term) => !byTerm.has(term) && at - (tabSeen.get(`${b.on ?? ""}/${term}`) ?? 0) < CLOSING));
   const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: tab.named ? tab.name : ownTitle(k, b), at: k.created_ms })),
-    b.sessions ?? new Map(), Boolean(now), at, 5, running, closing);
+    b.sessions ?? new Map(), Boolean(now), at, 5, running, closing, b.cfg?.session ?? null);
   const name = (c, n) => (c.title && c.title !== b.name ? c.title : n ? `${b.name} ${n + 1}` : b.name);
   const live = r.live.map((c, n) => {
     const { tab, k } = byTerm.get(c.term), [word, color] = CHAT_WORD[k.status] ?? CHAT_WORD.idle;
@@ -370,7 +370,7 @@ function chatsSync() {
         if (next.chats.some((c) => !c.open && !c.session)) {
           const sessions = parseSessions(await read(`${b.dir}/.claude/sessions.txt`, b.on).catch(() => null));
           if (sessions.size) b.sessions = sessions;
-          out = { ...out, chats: out.chats.map((c) => (!c.open && !c.session && sessions.has(c.term) ? { ...c, session: sessions.get(c.term) } : c)) };
+          out = { ...out, chats: oneEach(out.chats.map((c) => (!c.open && !c.session && sessions.has(c.term) ? { ...c, session: sessions.get(c.term) } : c)), chats.live[0]?.session ?? b.cfg?.session ?? null, new Set(chats.live.map((c) => c.id))) };
         }
         // A closed chat Claude kept nothing of (closed before anything was said) can't come back: not listed.
         if (out.chats.some((c) => !c.open)) { const kept = await conversations(b.dir, b.on).catch(() => null); if (kept) out = { ...out, chats: out.chats.filter((c) => c.open || kept.has(c.session)) }; }

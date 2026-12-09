@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, oneEach, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -773,6 +773,59 @@ ok("chats: a bot started again resumes its main in a new terminal: one chat, no 
   const broken = { chats: [{ id: "t-t2-1", session: null, term: "t2", title: "", open: true, at: 1 }, { id: S1, session: S1, term: "t2", title: "Bot", open: true, at: 1 }], workers: {} };
   r = syncChats(broken, [{ term: "t2", title: "" }], new Map([["t2", S1]]), true, 300, 5, new Set(["t2"]));
   assert.deepEqual(r.saved.chats.map((c) => c.id), [S1]);
+});
+ok("chats: a bot starting again: its first tab is its main before the session hook says so, the old record never dims", () => {
+  // Stopped with its main open (S1, in t1); started in t2, read before t2's session was written down.
+  const stopped = { chats: [{ id: S1, session: S1, term: "t1", title: "Bot", open: true, at: 10 }], workers: {} };
+  let r = syncChats(stopped, [{ term: "t2", title: "" }], new Map([["t1", S1]]), true, 100, 5, new Set(["t2"]), new Set(), S1);
+  assert.deepEqual(r.saved.chats.map((c) => [c.id, c.term, c.open]), [[S1, "t2", true]]);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.open]), [[S1, true]]);
+  assert.deepEqual(r.closed, []);
+  // Its session read: nothing moves.
+  r = syncChats(r.saved, [{ term: "t2", title: "" }], new Map([["t1", S1], ["t2", S1]]), true, 200, 5, new Set(["t2"]), new Set(), S1);
+  assert.deepEqual(r.saved.chats.map((c) => [c.id, c.term, c.open]), [[S1, "t2", true]]);
+});
+ok("chats: a main closed before its session was read leaves no chat behind", () => {
+  // Started in t2, closed at once (its space still there for that read): nothing to list, nothing kept.
+  let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }], workers: {} }, [{ term: "t2" }], new Map(), true, 100, 5, new Set(["t2"]), new Set(), S1);
+  r = syncChats(r.saved, [], new Map(), true, 200, 5, new Set(), new Set(), S1);
+  assert.deepEqual(r.rows, []);
+  assert.deepEqual(r.saved.chats, []);
+  // A stand-in an older version wrote, its session looked up after it closed (chatsSync): the main's, so no chat.
+  const filled = [{ id: "t-t2-1", session: S1, term: "t2", title: "", open: false, at: 200 }];
+  assert.deepEqual(oneEach(filled, S1), []);
+  assert.deepEqual(syncChats({ chats: filled, workers: {} }, [], new Map(), false, 300, 5, new Set(), new Set(), S1).rows, []);
+});
+ok("chats: one chat for each conversation: duplicates fold into the one open, else the one closed last", () => {
+  // As 0.1.7 left a bot (asd): its main's conversation four times, one open.
+  const asd = { chats: [
+    { id: "t-wm", session: S1, term: "t4", title: "", open: true, at: 40 },
+    { id: "t-wg", session: S1, term: "t3", title: "", open: false, at: 30 },
+    { id: "t-w9", session: S1, term: "t2", title: "", open: false, at: 20 },
+    { id: "t-w8", session: S1, term: "t1", title: "", open: false, at: 10 } ], workers: {} };
+  let r = syncChats(asd, [], new Map(), false, 100, 5, new Set(), new Set(), S1);
+  assert.deepEqual(r.saved.chats.map((c) => c.id), ["t-wm"]);
+  assert.deepEqual(r.rows, []);
+  // Another conversation closed twice: the later one; one also open in a tab: only the tab's.
+  const two = { chats: [
+    { id: "m", session: S1, term: "t1", title: "", open: true, at: 1 },
+    { id: "x-old", session: S2, term: "t2", title: "", open: false, at: 10 },
+    { id: "x-new", session: S2, term: "t3", title: "", open: false, at: 20 },
+    { id: "y-closed", session: S3, term: "t4", title: "", open: false, at: 30 },
+    { id: "y", session: S3, term: "t5", title: "", open: true, at: 5 } ], workers: {} };
+  r = syncChats(two, [{ term: "t1" }, { term: "t5" }], new Map([["t1", S1], ["t5", S3]]), true, 100, 5, new Set(["t1", "t5"]), new Set(), S1);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.open]), [["m", true], ["x-new", false], ["y", true]]);
+  assert.deepEqual(r.saved.chats.map((c) => c.id).sort(), ["m", "x-new", "y"]);
+});
+ok("chats: the main closed while a chat stays: that chat is the main now, the old main a dim row to resume", () => {
+  const saved = { chats: [{ id: "m", session: S1, term: "t1", title: "Main", open: true, at: 1 }, { id: "c", session: S2, term: "t2", title: "Chat", open: true, at: 2 }], workers: {} };
+  const sess = new Map([["t1", S1], ["t2", S2]]);
+  // bot.json still says S1 (chatsSync writes S2 a moment later), then S2: listed either way.
+  for (const main of [S1, S2]) {
+    const r = syncChats(saved, [{ term: "t2" }], sess, true, 100, 5, new Set(["t2"]), new Set(), main);
+    assert.deepEqual(r.rows.map((c) => [c.id, c.open]).sort(), [["c", true], ["m", false]]);
+    assert.equal(r.live[0].session, S2);
+  }
 });
 ok("chats: one closed before its session was read is kept a minute, unlisted, for chatsSync to look it up", () => {
   let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }], workers: {} }, [{ term: "t1", title: "" }, { term: "t3", title: "" }], new Map([["t1", S1]]), true, 100);

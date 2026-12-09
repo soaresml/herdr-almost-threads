@@ -484,6 +484,21 @@ export function parseChats(text) {
  *  or its own): without the spinner before it; "" while Claude has none. */
 export const chatTitle = (raw) => { const t = (raw ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim(); return !t || /^claude( code)?$/i.test(t) ? "" : t; };
 
+/** At most one chat for each conversation (session), whatever wrote them and in whatever order: the
+ *  one in a tab now (`live`, ids), else an open one, else the closed one closed last; and the main's
+ *  conversation (`main`) is never a closed chat (Resume would only bring the main back). One with no
+ *  session yet stays as it is. Order kept. */
+export function oneEach(chats, main, live = new Set()) {
+  const rank = (c) => (live.has(c.id) ? 3 : c.open ? 2 : 1);
+  const best = new Map();
+  for (const c of chats) {
+    if (!c.session) continue;
+    const b = best.get(c.session);
+    if (!b || rank(c) > rank(b) || (rank(c) === rank(b) && !c.open && c.at > b.at)) best.set(c.session, c);
+  }
+  return chats.filter((c) => !c.session || (best.get(c.session) === c && (c.open || c.session !== main)));
+}
+
 /** A bot's chats brought up to date with what runs. A bot is a Herdr space, each chat one of its
  *  tabs, the first its main. `live`: its tabs' Claude terminals in tab order, [{ term (as its
  *  machine writes it), title, at (when it started) }]; `sessions`: parseSessions; `spaceThere`: its
@@ -495,14 +510,22 @@ export const chatTitle = (raw) => { const t = (raw ?? "").replace(/^[^\p{L}\p{N}
  *  Undo); one closed before its session was known is kept a minute, unlisted, for chatsSync to
  *  look it up. `running`: the terminals still running (one is never closed, wherever its tab went).
  *  `closing`: those whose tab went a moment ago, still running as Claude ends: an open chat there is
- *  listed as closing (`closing: true`, a dim row), so its row doesn't go and come back. Returns { saved: the new chats.json, in the order the rows show, live: [chat] in `live`'s
+ *  listed as closing (`closing: true`, a dim row), so its row doesn't go and come back. `main`: the
+ *  bot's own conversation (bot.json `session`): its first tab holds it until its session hook says
+ *  otherwise (`open` starts it by that session), so it is never taken for a new chat. Every chat is
+ *  one conversation (oneEach). Returns { saved: the new chats.json, in the order the rows show, live: [chat] in `live`'s
  *  order, closed: [chat] listed, rows: [chat] the live and closed ones in their order }. */
-export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, running = new Set(), closing = new Set()) {
-  const chats = saved.chats.map((c) => ({ ...c })), seen = new Set();
-  const shown = live.map((k) => {
-    const session = sessions.get(k.term) ?? null;
-    let c = (session && chats.find((x) => x.session === session && !seen.has(x.id))) || chats.find((x) => x.open && x.term === k.term && !seen.has(x.id));
-    if (!c) { c = { id: session ?? `t-${k.term}-${k.at || now}`, session, term: k.term, title: "", open: true, at: now }; chats.push(c); }
+export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, running = new Set(), closing = new Set(), main = null) {
+  const all = saved.chats.map((c) => ({ ...c })), seen = new Set();
+  // The first tab, its session not written down yet: the bot's own, unless another tab holds that.
+  const mainFirst = main && !live.some((k) => sessions.get(k.term) === main) ? main : null;
+  // A conversation's chat: its open one first (a closed copy left by an older version is no other chat).
+  const ofSession = (s) => all.find((x) => x.session === s && x.open && !seen.has(x.id)) ?? all.find((x) => x.session === s && !seen.has(x.id));
+  const shown = live.map((k, i) => {
+    let session = sessions.get(k.term) ?? null;
+    let c = (session && ofSession(session)) || all.find((x) => x.open && x.term === k.term && !seen.has(x.id));
+    if (!c && !session && i === 0 && mainFirst) { session = mainFirst; c = ofSession(session); }
+    if (!c) { c = { id: session ?? `t-${k.term}-${k.at || now}`, session, term: k.term, title: "", open: true, at: now }; all.push(c); }
     seen.add(c.id);
     if (session) c.session = session;
     c.term = k.term; c.open = true; delete c.gone;
@@ -514,7 +537,9 @@ export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, runn
   // one's (a bot started again resumes its main): that stand-in is no chat.
   const terms = new Set(shown.map((c) => c.term));
   const standIn = (c) => c.open && !seen.has(c.id) && !c.session && terms.has(c.term);
-  for (const c of chats) if (c.open && !seen.has(c.id) && spaceThere && !running.has(c.term)) { c.open = false; c.at = now; }
+  for (const c of all) if (c.open && !seen.has(c.id) && spaceThere && !running.has(c.term)) { c.open = false; c.at = now; }
+  // One chat for each conversation: the main's now is its first tab's (one dragged first), else bot.json's.
+  const chats = oneEach(all, shown[0]?.session ?? main, seen);
   const closed = chats.filter((c) => !c.open && c.session && !c.gone).sort((a, b) => b.at - a.at).slice(0, keep);
   const undoing = chats.filter((c) => !c.open && c.gone && now - c.gone < 60000);
   // Closed before its session was read: kept a minute, unlisted, for the session to be looked up (bots.js chatsSync).
