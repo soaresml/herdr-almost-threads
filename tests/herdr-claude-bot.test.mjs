@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -243,8 +243,13 @@ ok("the bots' list follows what runs whatever a read does", () => {
   const now = 1_000_000, read = { now, loadedAt: now - 5000, watcher: Infinity, bots: 1 };
   assert.deepEqual(tickPlan({ ...read }), { publish: true, load: false, watch: false });
   // Reading now (or failing again and again: another copy asked, and it is retried): published all the same.
-  assert.deepEqual(tickPlan({ ...read, readingSince: now - 1000, stale: now - 100 }), { publish: true, load: false, watch: false });
-  assert.deepEqual(tickPlan({ ...read, stale: now - 100 }), { publish: true, load: true, watch: false });
+  assert.deepEqual(tickPlan({ ...read, readingSince: now - 1000 }), { publish: true, load: false, watch: false });
+  // Another copy changed the files (a chat taken off the list): what this one holds is older than what
+  // that one published, so it waits for its own read, at most STALE_HOLD.
+  assert.deepEqual(tickPlan({ ...read, stale: now - 100 }), { publish: false, load: true, watch: false });
+  assert.deepEqual(tickPlan({ ...read, readingSince: now - 1000, stale: now - 100 }), { publish: false, load: false, watch: false });
+  assert.equal(tickPlan({ ...read, loadedAt: now - 50, stale: now - 100 }).publish, true);
+  assert.deepEqual(tickPlan({ ...read, loadedAt: now - 30000, readingSince: now - 20000, stale: now - STALE_HOLD - 1 }), { publish: true, load: false, watch: false });
   // A read whose copy closed never ends: after STUCK_READ it no longer holds the next.
   assert.equal(tickPlan({ ...read, readingSince: now - STUCK_READ - 1, stale: now - 100 }).load, true);
   // Sooner when that copy stopped ticking (a layout reloaded by an install closes the copies while the

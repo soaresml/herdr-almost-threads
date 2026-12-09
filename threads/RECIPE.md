@@ -71,7 +71,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   pointer `hover` behind it and two 22 px buttons (`muted`, `raised` under the pointer): `history`
   resumes it in its place (`herdr-claude-bot.chat`; its tab moved there), `x` takes it off the list
   (`herdr-claude-bot.forget`; Claude keeps the conversation), with no question: for 5 s an "Undo"
-  row stands where it was ("Removed "<name>"", 12 px `dim`, Undo in `foreground`). Right-click (and
+  row stands where it was ("Removed "<name>"", 12 px `dim`, Undo in `foreground`), and for 10 s
+  after it the row stays away whatever the list says (a copy may still publish it). Right-click (and
   the rail's): Show, New chat, Edit…, Clear closed chats (while it lists any),
   Remove… (a dialog names the sub-agents that stop with it; the bot ends, its space closes and its
   folder moves to `~/.herdr-claude-bot/trash`); a 220 px popup, 137 px tall (168 with the fifth
@@ -561,7 +562,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   watch gives each path with `\\?\` before it, taken off before it is judged (core.js `slashes`);
   the other copies redraw (`herdr-claude-bot.rev`) only when what it read changed. The list other
   mods show (`herdr-claude-bot.bots`) is written at every tick and each time a part draws, whatever a
-  read does. A read belongs to the copy that started it: a call awaited by a copy that closed (an
+  read does, but not by a copy behind another's change (`herdr-claude-bot.stale` newer than its last
+  read, for 15 s at most: core.js `tickPlan`): its list is older than what that copy wrote. A read belongs to the copy that started it: a call awaited by a copy that closed (an
   install saves file after file, and each save reloads the layout's copies) never ends, so such a
   read is dropped once that copy stops ticking for 5 s (a minute at most), and the folder watch
   moves the same way. Each machine's bots are shown as soon as that machine is read: one slow or

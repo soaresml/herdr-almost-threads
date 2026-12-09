@@ -401,8 +401,9 @@ export async function tick(owner, cx, force = false) {
   } catch {} finally { if (readingSince === mine) { readingSince = 0; reader = null; } }
 }
 
-/** The list other mods show, now: any copy may call it as it draws (no read). */
-export function publishNow() { if (loadedAt) publish(); }
+/** The list other mods show, now: any copy may call it as it draws (no read), but not one behind
+ *  another copy's change (core.js tickPlan). */
+export function publishNow() { if (tickPlan({ now: Date.now(), stale: shared("herdr-claude-bot.stale") ?? 0, loadedAt }).publish) publish(); }
 
 /** When the files in some folders were last changed: Map(folder -> Map(name -> ms)). One program
  *  call for all; folders it can't read are left out. Folders are keyed in lower case with /;

@@ -257,7 +257,7 @@ export default class Sidebar extends View {
       .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
           .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
-      .children(list.flatMap((b) => {
+      .children(list.map((x) => this.withoutForgotten(x)).flatMap((b) => {
         // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
         const color = b.starting ? t.dim : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
         return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
@@ -278,6 +278,12 @@ export default class Sidebar extends View {
         .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere())))));
   }
 
+  /** A bot as its rows show: without a closed chat taken off its list for 10 s after its Undo went
+   *  (another copy of herdr-claude-bot may still publish it until that copy reads its list again). */
+  withoutForgotten(b) {
+    const now = Date.now(), gone = (this.forgot ?? []).filter((f) => f.bot === b.id && f.until > now);
+    return gone.length ? { ...b, rows: (b.rows ?? []).filter((c) => c.open || !gone.some((f) => f.chat === c.id)) } : b;
+  }
   /** A bot's rows, under it on a guide line, as Spaces lists a space's tabs: each of its chats (a tab
    *  of its space; the first is its main, and says so) by its name, with a dot and the word of its
    *  state (a click shows its tab and the bot's panel); and its closed chats, dimmed where they were,
@@ -310,7 +316,11 @@ export default class Sidebar extends View {
             const at = Date.now();
             setShared("herdr-claude-bot.forget", { id: b.id, chat: c.id, at });
             this.undo = { bot: b.id, chat: c.id, title: c.title, at, index: rows.indexOf(c) };
-            cx.timer.after(5000, (cx) => { if (this.undo?.at === at) { this.undo = null; cx.notify(); } });
+            cx.timer.after(5000, (cx) => {
+              if (this.undo?.at !== at) return;
+              this.forgot = [...(this.forgot ?? []).filter((f) => f.until > Date.now()), { bot: b.id, chat: c.id, until: Date.now() + 10000 }];
+              this.undo = null; cx.notify();
+            });
             cx.notify();
           }))));
     });
