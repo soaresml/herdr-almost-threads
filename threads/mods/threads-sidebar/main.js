@@ -24,6 +24,15 @@ const botFace = (b, size, t) => b.avatar
   ? div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg((b.color ?? t.accent) + "33").flex().items_center().justify_center()
     .child(image(`mods/herdr-claude-bot/avatars/${b.avatar}.png`).size(Math.round(size * 0.9)))
   : div().size(size).flex_none().flex().items_center().justify_center().rounded(Math.round(size * 0.3)).bg(t.accent + "28").child(icon("bot-message-square", Math.round(size * 0.55), t.accent));
+// herdr-claude-bot's chat colours: "online" (live, free for more) has no theme key: a faded ansi2.
+const toneColor = (t, tone) => tone === "online" ? t.ansi2 + "8c" : t[tone];
+/** Its face with herdr-claude-bot's dot for it at the bottom right (`dot`: core.js faceDot; none
+ *  while it is being started or isn't running, or from an older engine). */
+const botFaceDot = (b, size, t) => div().relative().flex_none().child(botFace(b, size, t))
+  .when(Boolean(b.dot), (el) => el.child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.chrome).bg(toneColor(t, b.dot) ?? t.dim)));
+/** Whether a bot's chats are listed under it: not while its main is its only one (its face's dot
+ *  says how that one is). Its closed chats listed keep them shown, and so does an Undo of one. */
+const listsChats = (b, undo) => (b.rows ?? []).filter((c) => c.open).length > 1 || (b.rows ?? []).some((c) => !c.open) || undo?.bot === b.id;
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 function toggleSidebar() {
@@ -251,15 +260,15 @@ export default class Sidebar extends View {
         // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
         const color = b.starting ? t.dim : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
         return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
-          .when(!b.rows && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
+          .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
           .on_click(() => this.showBot(b))
           .on_mouse_down("right", () => this.botMenu(b))
-          .child(botFace(b, 28, t))
+          .child(botFaceDot(b, 28, t))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
             .child(h_flex().min_w(0).gap(4).items_center()
               .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
-              .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...this.chats(t, b, here)];
+              .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
       }))
       // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
       .when(this.removedHere() > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
@@ -284,7 +293,7 @@ export default class Sidebar extends View {
           const sp = c.tab ? spaces().find((s) => s.tabs.some((x) => x.id === c.tab)) : null;
           if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); showPanel("bot-work"); }
         })
-        .child(div().size(7).flex_none().rounded(4).bg(t[c.tone] ?? t.dim))
+        .child(div().size(7).flex_none().rounded(4).bg(toneColor(t, c.tone) ?? t.dim))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(c.tab === here ? t.foreground : t.muted).child(c.title))
         .when(c.id === first, (el) => el.child(div().flex_none().h(16).px(5).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim)
           .tooltip("The first tab is the bot's main conversation: drag another tab first to change it").child("main")))
@@ -567,20 +576,18 @@ export default class Sidebar extends View {
   }
 
   /** Bots on the rail (the machine in view's): a 34 px face each, as `bots` does (click, right click,
-   *  the shown one `selected`), a dot for what it needs; then a short `border` line before the
+   *  the shown one `selected`, its face's dot); then a short `border` line before the
    *  tabs. Nothing without bots. */
   railBots(t) {
     const list = this.botsHere();
     if (!list.length) return [];
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
     return [...list.map((b) => {
-      const dot = b.needs ? t.blocked : b.working || b.status === "working" ? t.working : null;
       return div().id(`rail-bot-${b.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
         .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
         .on_click(() => this.showBot(b))
         .on_mouse_down("right", () => this.botMenu(b))
-        .child(botFace(b, 22, t))
-        .when(Boolean(dot), (el) => el.child(div().absolute().top(4).right(4).size(7).rounded(4).bg(dot)));
+        .child(botFaceDot(b, 22, t));
     }), div().flex_none().w(20).h(1).my(2).bg(t.border)];
   }
 

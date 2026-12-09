@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -1198,6 +1198,17 @@ ok("to check: the lists say it after Needs you and before what runs", () => {
   assert.equal(botNote({ off: true, stalled: 1 }), "Not running");
   assert.equal(botNote({ stalled: 1 }), "1 stalled");
   assert.equal(botNote({}), "Idle");
+});
+ok("a bot's face: its dot says needs you, then working, then free for more; none being started or off", () => {
+  assert.equal(faceDot({ needs: 1, working: 2, status: "working" }), "blocked");
+  assert.equal(faceDot({ working: 1, status: "idle" }), "working");
+  assert.equal(faceDot({ status: "working" }), "working");
+  assert.equal(faceDot({ status: "idle" }), "online");
+  assert.equal(faceDot({ status: "done" }), "online");
+  assert.equal(faceDot({ status: "off" }), null);
+  // Off, with work that needs the person: still said.
+  assert.equal(faceDot({ status: "off", needs: 1 }), "blocked");
+  assert.equal(faceDot({ starting: true, status: "off", needs: 1 }), null);
 });
 ok("to check: the rules say done waits for the person and more on it goes back to working, in as many lines", () => {
   const section = RULES("C:/Users/me/.herdr-claude-bot/bots/zz-w").split("## Work items\n")[1].split("\n## ")[0].trim().split("\n");

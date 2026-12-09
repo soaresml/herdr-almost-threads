@@ -36,8 +36,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   matches under "No tabs match." ("4 matches on this computer"; a click shows them). New tab
   and New space from the sidebar start on the listed machine. Folded to the rail: under New tab,
   a 34 px button per bot of the listed machine (its face at 22 px, the name as tooltip,
-  `selected` while its tab is shown, a `blocked` dot while it needs something, `working` while
-  it works; click and right click as in Bots), then a 20 px `border` line; nothing without
+  `selected` while its tab is shown, its face's dot as in Bots; click and right click as in
+  Bots), then a 20 px `border` line; nothing without
   bots, and no `+` or Recently removed. Then only the listed machine's badges; at the bottom, over a 1 px `border` line, a 34 px button per
   machine (its icon; the listed one `raised`; another with a `blocked` dot while it has tabs
   needing approval; a click shows it).
@@ -49,14 +49,20 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Bots** (`herdr-claude-bot`), over the list: the listed machine's bots (an older engine names no
   machine: this computer's), a 28 px "Bots" line with `+` (New bot, on the listed machine),
   14 px under the bots a 28 px "Tabs" (or "Spaces", grouped) line in the same `dim` 12 px names the list,
-  then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%), its name, and what matters most
+  then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%; at its
+  bottom right a 9 px dot with a 2 px `chrome` edge, core.js `faceDot`: `blocked` while it needs
+  you, `working` while it or a sub-agent works, `ansi2` at 55% (`8c`) while it runs free for more,
+  none while it starts or isn't running: its words say so), its name, and what matters most
   (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
   it isn't running, and the panel's Bot tab: a running bot's space is shown by the click itself
   (`space.select`, at the tab it shows, on whichever machine), then herdr-claude-bot does the rest
   (or starts it). A bot is a Herdr space of its own (named after it, its folder the bot's), which
   isn't listed among the spaces; each of its chats is a tab there, the first its main. Under it, as
-  Spaces lists a space's tabs (always, one tab too), a row per chat on a guide line (1 px `border`
-  21 px in), 44 px in: a 28 px row each with a 7 px dot of its state's colour, its name (the tab's
+  Spaces lists a space's tabs (but not while its main is its only chat and none closed is listed:
+  then its face's dot says how it is, and the bot's row is `selected` while the main's tab is
+  shown), a row per chat on a guide line (1 px `border`
+  21 px in), 44 px in: a 28 px row each with a 7 px dot of its state's colour (Idle and Replied
+  `ansi2` at 55%), its name (the tab's
   name when someone named it, else Claude's title for it, 12.5 px `muted`, `foreground` when its tab
   is shown, else "<bot> 2"), on the first a 16 px "main" tag (10.5 px `dim`, 1 px `border`, 4 px
   corners) and the bot's words for its state on the right (11 px: Working, Needs you, Replied,
@@ -592,7 +598,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   files may be read later than what runs is known, every 30 s on another machine, so an item read
   before the bot's last write would look stalled). Canceled stays. A bot hands one sub-agent the next work in the same project, so a sub-agent counts only
   for the item changed last that names it (`owners`). Herdr's "done" (a turn that ended unseen) is
-  "Replied", like idle (both `ansi2`, green: free for more): it says nothing of the work. A sub-agent no item names is Untracked. An
+  "Replied", like idle (both a faded `ansi2` dot, `ansi2` at 55%, and the word in `ansi2`: free
+  for more): it says nothing of the work. A sub-agent no item names is Untracked. An
   answer is typed into the bot with `hc send`. Each work file's time comes with the read (here one
   program call for every bot, there in the same call as the files).
 - A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
@@ -607,7 +614,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   on the right Name, then the picker (44 px tiles, then the tile colours). Nothing changes until Save;
   Escape or Cancel leaves it as it was. The footer shows its folder (a click opens it). Renaming also
   renames its tab.
-- The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with a status dot (the rail's colours, `dim` when nothing runs), its name, and under it its state in
+- The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with the sidebar's status dot (9 px, a 2 px `canvas` edge; none while it starts or isn't running), its name, and under it its state in
   the sidebar's colours ("Needs you" in `blocked`, "Working" and "Working · 2 sub-agents" in `working`,
   else `dim`: "Idle", "Not running"; on Memory also
   "· 2 new, 3 edited", what was news when the person came to it: core.js `newsText`). Then Tasks and Memory (the only Start is in Tasks), and "…": New chat
@@ -698,7 +705,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     what the card shows above it, so the question isn't said twice), or with none of these a `muted` line on where it
     stands ("No result yet · changed 5m ago · no sub-agent on it"), then
     Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state, "name
-    · Working"; Idle and Replied `ansi2`; an ended one a 6 px ring and its words in `dim`, "+2" for the agents under it; a click shows it: its pane, else threads' peek
+    · Working"; Idle and Replied the faded `ansi2`; an ended one a 6 px ring and its words in `dim`, "+2" for the agents under it; a click shows it: its pane, else threads' peek
     through shared "threads.peek.soon", else Herdr's; ended: a note).
   - The bot not running: with nothing else to show, a power icon, "The bot isn’t running." and a
     solid "Start the bot" in the middle; with work, a banner over it (like the approval one, a

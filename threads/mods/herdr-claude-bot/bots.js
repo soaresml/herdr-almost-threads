@@ -1,13 +1,13 @@
 // Bots: reading ~/.herdr-claude-bot, starting a bot's Claude, and what other mods may see of it.
 // Each machine Herdr is connected to has its own ~/.herdr-claude-bot (place.js): a bot there is
 // "<machine>/<handle>" (core.js keyOf), one here its handle.
-// Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, check, note, starting, tab, machine }] for any
+// Shared state: "herdr-claude-bot.bots" = [{ id, name, avatar, color, status, needs, working, check, note, starting, dot, tab, machine }] for any
 // layout's list; "herdr-claude-bot.open" = { id, at } asks to show (and start) a bot;
 // "herdr-claude-bot.rev" redraws the copies (set when what was read changed). A copy may not see another's module state: each reads
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -171,7 +171,7 @@ const titleOf = (address) => panes().find((p) => p.terminal === address)?.title 
 /** A terminal's title, when Claude gave it one (until then it is the terminal's address or name; a
  *  main's, started with --name, is the bot's name: no chat's own either). */
 const ownTitle = (k, b) => { const t = titleOf(k.address).trim(); return [bareAddress(k.address), k.address, k.name, b.name].includes(t) ? "" : t; };
-const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "ansi2"], idle: ["Idle", "ansi2"] };
+const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "online"], idle: ["Idle", "online"] };
 /** A bot's chats now: { live: [{ id, title, address, tab, status, word, color, session }] in tab
  *  order (the first is its main), rows: the live ones and the closed ones listed, in their order
  *  ({ id, title, open, at }), saved: chats.json as it should be, there: its space is open }. */
@@ -270,7 +270,9 @@ function publish() {
     const tab = v.chats[0]?.tab ?? tabOf(b.id), sp = spaces().find((s) => s.id === spaceOf(b.id));
     // Its space (every tab of it is the bot's, chat or not), and its rows under it: its chats, the
     // first its main (a click shows one's tab), and the closed ones, dimmed where they were.
-    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working: v.working || (v.chatWorking ? 1 : 0), check, note, starting: isStarting(b.id), tab, machine: b.on,
+    const working = v.working || (v.chatWorking ? 1 : 0);
+    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working, check, note, starting: isStarting(b.id), tab, machine: b.on,
+      dot: faceDot({ starting: isStarting(b.id), needs: v.needs, working, status: v.status }),
       space: sp?.id ?? null, tabs: sp ? sp.tabs.map((t) => t.id) : [tab].filter(Boolean),
       rows: v.rows.map((c) => (c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at })) };
   });

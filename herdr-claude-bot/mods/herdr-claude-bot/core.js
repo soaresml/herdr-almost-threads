@@ -358,6 +358,15 @@ export function botNote({ starting = false, needs = 0, check = 0, working = 0, b
   if (off) return "Not running";
   return stalled ? `${stalled} stalled` : "Idle";
 }
+/** The dot on a bot's face: "blocked" while it needs the person, "working" while it or a sub-agent
+ *  works, "online" while it runs free for more; none while it is being started or isn't running
+ *  (its words say so). */
+export function faceDot({ starting = false, needs = 0, working = 0, status = "off" }) {
+  if (starting) return null;
+  if (needs) return "blocked";
+  if (working || status === "working") return "working";
+  return status === "off" ? null : "online";
+}
 
 // ---- To check: a done item waits for the person to accept it (its card's ✓) -------------------
 /** Whether the person accepted a done item: its `accepted` time, which the ✓ writes in its header

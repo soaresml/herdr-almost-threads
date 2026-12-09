@@ -10,7 +10,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } 
 import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
-import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime } from "./core.js";
+import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime, faceDot } from "./core.js";
 import { linked } from "./links.js";
 import { readText } from "./place.js";
 
@@ -180,7 +180,10 @@ const STUCK = {
   unchecked: ["The bot marked it done without writing what was done or how it was checked.", "Ask the bot for the result", "this is marked done without a result; write what was done and how it was checked in its Result"],
 };
 // Herdr's "done" is a turn that ended while no one looked, not finished work: it waits like idle.
-const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "ansi2"], done: ["Replied", "ansi2"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
+const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "online"], done: ["Replied", "online"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
+// "online" (no theme key): live and free for more; its dot a faded ansi2, its word ansi2.
+const dotColor = (t, key) => key === "online" ? t.ansi2 + "8c" : t[key];
+const wordColor = (t, key) => key === "online" ? t.ansi2 : t[key];
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program (this
  *  computer's files only). `on`: the bot's machine. */
@@ -385,7 +388,7 @@ export default class Bots extends View {
   /** A row's state, in a 16 px column left of its title: the spinner while working, a circled check
    *  for what is ready to check, else a dot in the state's colour (a ring for what only waits). */
   stateIcon(t, kind, color) {
-    const c = t[color];
+    const c = dotColor(t, color);
     return div().w(16).h(18).flex_none().flex().items_center().justify_center()
       .child(kind === "working" ? svg(ICON("spinner")).size(12).flex_none().text_color(c).spin(900)
         : kind === "tocheck" ? svg(ICON("circle-check")).size(12).flex_none().text_color(c)
@@ -395,7 +398,7 @@ export default class Bots extends View {
   /** A row's second line: the state's word in its colour, then the rest in `dim`. */
   subLine(t, word, color, rest) {
     return h_flex().mt(2).min_w(0).text_size(12)
-      .child(div().flex_none().text_color(t[color]).child(word))
+      .child(div().flex_none().text_color(wordColor(t, color)).child(word))
       .when(Boolean(rest), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(` · ${rest}`)));
   }
 
@@ -510,12 +513,12 @@ export default class Bots extends View {
   taskDetail(t, i, v, shown = "") {
     const chips = i.workers.map((w) => {
       const k = workerOf(w, this.on), live = k?.state === "live";
-      const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "ansi2"] : ["Ended", "dim"];
+      const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "online"] : ["Ended", "dim"];
       const n = live ? agentsUnder(k.address) : 0;
       return h_flex().id(`wk-${i.file}-${w}`).h(24).px(9).gap(6).items_center().rounded(12).bg(t.hover).cursor_pointer()
         .text_size(12).text_color(live ? t.foreground : t.dim).hover((s) => s.bg(t.selected)).tooltip(live ? `Look at ${w}` : `${w} has ended`)
         .on_click((_e, cx) => { cx.stop_propagation(); lookAt(k?.address ?? w, w); })
-        .child(live ? div().size(6).flex_none().rounded(3).bg(t[color]) : div().size(6).flex_none().rounded(3).border_1().border_color(t.dim)).child(`${w} · ${word}`)
+        .child(live ? div().size(6).flex_none().rounded(3).bg(dotColor(t, color)) : div().size(6).flex_none().rounded(3).border_1().border_color(t.dim)).child(`${w} · ${word}`)
         .when(n > 0, (el) => el.child(div().text_color(t.muted).child(`+${n}`)));
     });
     const why = STUCK[i.state], waits = i.state === "waiting" ? i.waiting_for?.trim() : "";
@@ -825,7 +828,7 @@ export default class Bots extends View {
     const dotOn = (tab) => !(this.seeing?.seeing && this.seeing.id === v.id && this.seeing.tab === tab) && unread(tab, M.seenOf(v.id, tab), tab === "tasks" ? tasksSeen(v.items) : M.current(this.memSources(v).map((s) => s.dir), v.on));
     const seg = (id, label, dot) => div().id(`seg-${id}`).h(26).px(10).gap(6).flex().items_center().rounded(6).cursor_pointer().text_size(12.5).text_color(this.tab === id ? t.foreground : t.muted).when(this.tab === id, (el) => el.bg(t.raised))
       .on_click((_e, cx) => { this.tab = id; this.dots(v, cx); cx.notify(); }).child(label).when(dot, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.done)));
-    const off = v.status === "off", color = v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim;
+    const off = v.status === "off", dot = faceDot({ starting: B.isStarting(v.id), needs: v.needs, working: v.working, status: v.status });
     const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
     const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
     // On Memory, what was news when the person came to it: "2 new, 3 edited".
@@ -834,7 +837,8 @@ export default class Bots extends View {
       .child(h_flex().flex_none().h(56).pl(6).pr(12).gap(6).items_center().border_b(1).border_color(t.border)
         .child(h_flex().id("hd-edit").min_w(0).gap(10).items_center().pl(8).pr(12).py(6).rounded(9).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Edit name and picture")
           .on_click(() => editOf(v.id))
-          .child(div().relative().child(face(v.look, 30)).child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(color)))
+          .child(div().relative().child(face(v.look, 30))
+            .when(Boolean(dot), (el) => el.child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(dotColor(t, dot)))))
           .child(v_flex().min_w(0)
             .child(div().truncate().text_size(13).font_semibold().child(v.name))
             .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim)
