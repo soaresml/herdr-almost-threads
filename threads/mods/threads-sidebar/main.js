@@ -24,12 +24,13 @@ const botFace = (b, size, t) => b.avatar
   ? div().size(size).flex_none().rounded(Math.round(size * 0.3)).bg((b.color ?? t.accent) + "33").flex().items_center().justify_center()
     .child(image(`mods/herdr-claude-bot/avatars/${b.avatar}.png`).size(Math.round(size * 0.9)))
   : div().size(size).flex_none().flex().items_center().justify_center().rounded(Math.round(size * 0.3)).bg(t.accent + "28").child(icon("bot-message-square", Math.round(size * 0.55), t.accent));
-// herdr-claude-bot's chat colours: "online" (live, free for more) has no theme key: a faded ansi2.
-const toneColor = (t, tone) => tone === "online" ? t.ansi2 + "8c" : t[tone];
+// herdr-claude-bot's chat colours: "online" (live, free for more) has no theme key: ansi2.
+const toneColor = (t, tone) => tone === "online" ? t.ansi2 : t[tone];
 /** Its face with herdr-claude-bot's dot for it at the bottom right (`dot`: core.js faceDot; none
- *  while it is being started or isn't running, or from an older engine). */
-const botFaceDot = (b, size, t) => div().relative().flex_none().child(botFace(b, size, t))
-  .when(Boolean(b.dot), (el) => el.child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.chrome).bg(toneColor(t, b.dot) ?? t.dim)));
+ *  while it is being started or isn't running, or from an older engine). `listed`: its chats are
+ *  listed under it, whose dots say "online" already: then only working and blocked show. */
+const botFaceDot = (b, size, t, listed = false) => div().relative().flex_none().child(botFace(b, size, t))
+  .when(Boolean(b.dot) && !(listed && b.dot === "online"), (el) => el.child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.chrome).bg(toneColor(t, b.dot) ?? t.dim)));
 /** Whether a bot's chats are listed under it: not while its main is its only one (its face's dot
  *  says how that one is). Its closed chats listed keep them shown, and so does an Undo of one. */
 const listsChats = (b, undo) => (b.rows ?? []).filter((c) => c.open).length > 1 || (b.rows ?? []).some((c) => !c.open) || undo?.bot === b.id;
@@ -263,7 +264,7 @@ export default class Sidebar extends View {
           .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
           .on_click(() => this.showBot(b))
           .on_mouse_down("right", () => this.botMenu(b))
-          .child(botFaceDot(b, 28, t))
+          .child(botFaceDot(b, 28, t, listsChats(b, this.undo)))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
             .child(h_flex().min_w(0).gap(4).items_center()

@@ -181,8 +181,8 @@ const STUCK = {
 };
 // Herdr's "done" is a turn that ended while no one looked, not finished work: it waits like idle.
 const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "online"], done: ["Replied", "online"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
-// "online" (no theme key): live and free for more; its dot a faded ansi2, its word ansi2.
-const dotColor = (t, key) => key === "online" ? t.ansi2 + "8c" : t[key];
+// "online" (no theme key): live and free for more; its dot and its word ansi2.
+const dotColor = (t, key) => key === "online" ? t.ansi2 : t[key];
 const wordColor = (t, key) => key === "online" ? t.ansi2 : t[key];
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program (this
