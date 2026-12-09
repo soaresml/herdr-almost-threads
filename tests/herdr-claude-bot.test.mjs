@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -367,6 +367,28 @@ ok("the scan of a bots' folder, as printed", () => {
 // The program calls themselves, on a folder made for it: PowerShell on Windows, sh where there is one.
 const sh = process.platform === "win32" ? ["C:/Program Files/Git/bin/sh.exe"].find(existsSync) : "sh";
 const shells = [...(process.platform === "win32" ? [true] : []), ...(sh ? [false] : [])];
+// When work files last changed (bots.js fileTimes): on Windows through Git Bash's sh, not PowerShell.
+if (sh) ok("file times: each .md file's time in ms under its folder, a missing folder empty", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zz-times-")).replace(/\\/g, "/"), gone = `${dir}/nope`;
+  try {
+    writeFileSync(`${dir}/001-a.md`, "a"); writeFileSync(`${dir}/b c.md`, "b"); writeFileSync(`${dir}/x.txt`, "x");
+    utimesSync(`${dir}/001-a.md`, 1700000000, 1700000000.25);
+    const [cmd, args] = timesCall([dir, gone], process.platform === "win32", process.platform === "win32" ? sh : null);
+    const t = parseTimes(spawnSync(cmd, args, { encoding: "utf8" }).stdout);
+    const here = t.get(dir.toLowerCase());
+    assert.ok(Math.abs(here.get("001-a.md") - 1700000000250) <= 1000, String(here.get("001-a.md")));
+    if (process.platform === "win32") assert.ok(Math.abs(here.get("001-a.md") - 1700000000250) <= 1);
+    assert.ok(here.has("b c.md"));
+    assert.equal(here.has("x.txt"), false);
+    assert.equal(t.get(gone.toLowerCase()).size, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+ok("file times: PowerShell without Git Bash on Windows, sh elsewhere", () => {
+  assert.equal(timesCall(["C:/a"], true)[0], "powershell");
+  assert.equal(timesCall(["C:/a"], true, "C:/Git/bin/sh.exe")[0], "C:/Git/bin/sh.exe");
+  assert.equal(timesCall(["/a"], false)[0], "sh");
+  assert.deepEqual([...parseTimes("D\tC:\\A\\Work\r\n123\tx.md\r\nnoise\n").get("c:/a/work")], [["x.md", 123]]);
+});
 for (const windows of shells) ok(`the scan and list calls run (${windows ? "PowerShell" : "sh"})`, () => {
   const root = mkdtempSync(`${tmpdir()}/hcb-`).replace(/\\/g, "/");
   try {

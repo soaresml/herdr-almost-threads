@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks, takesRead } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -421,18 +421,27 @@ export async function fileTimes(dirs, on = null) {
   if (!dirs.length) return out;
   const w = on ? await reach(on) : where(null);
   if (!w) return out;
-  const r = w.windows
-    ? await runOn("powershell", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding=[Text.Encoding]::UTF8;foreach($d in @(${dirs.map((d) => "'" + d.replace(/\//g, "\\").replace(/'/g, "''") + "'").join(",")})){"D\`t$d";Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue|%{"$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$($_.Name)"}}`], on).catch(() => null)
-    : await runOn("sh", ["-c", `for d in "$@"; do printf 'D\\t%s\\n' "$d"; (cd "$d" || exit; if stat -c %Y . >/dev/null; then stat -c "%Y000\t%n" -- *.md; else stat -f "%m000\t%N" -- *.md; fi) 2>/dev/null; done`, "sh", ...dirs], on).catch(() => null);
-  let cur = null;
+  // This computer on Windows: Git Bash's sh, not PowerShell (seconds to start, at every read).
+  const sh = w.windows && !on ? await gitSh() : null;
+  let r = await runOn(...timesCall(dirs, w.windows, sh), on).catch(() => null);
+  if (sh && r?.code !== 0) { shHere = null; r = await runOn(...timesCall(dirs, w.windows), on).catch(() => null); }
+  return parseTimes(r?.stdout);
+}
+/** This computer's Git Bash sh (Claude Code on Windows runs its hooks in it), looked for once: where
+ *  Git installs it, else beside `where git`'s git. Each is tried by running it: a mod's fs.exists
+ *  never answers for a path outside its own folders. Null without one. */
+let shHere;
+async function gitSh() {
+  if (shHere !== undefined) return shHere;
+  const runs = async (p) => (await runOn(p, ["-c", "exit 0"], null, { timeout: 5000 }).catch(() => null))?.code === 0;
+  const tried = ["C:/Program Files/Git/bin/sh.exe", "C:/Program Files (x86)/Git/bin/sh.exe", `${homeOf(null)}/AppData/Local/Programs/Git/bin/sh.exe`];
+  for (const p of tried) if (await runs(p)) return (shHere = p);
+  const r = await runOn("cmd", ["/d", "/c", "where", "git"], null, { timeout: 5000 }).catch(() => null);
   for (const line of (r?.stdout ?? "").split(/\r?\n/)) {
-    const tab = line.indexOf("\t");
-    if (tab < 0) continue;
-    const head = line.slice(0, tab), rest = line.slice(tab + 1);
-    if (head === "D") { cur = new Map(); out.set(rest.replace(/\\/g, "/").toLowerCase(), cur); }
-    else if (cur && /^\d+$/.test(head)) cur.set(rest, Number(head));
+    const m = /^(.+?)[\\/](?:cmd|bin|mingw64[\\/]bin)[\\/]git\.exe$/i.exec(line.trim()), p = m && `${m[1].replace(/\\/g, "/")}/bin/sh.exe`;
+    if (p && !tried.includes(p) && (await runs(p))) return (shHere = p);
   }
-  return out;
+  return (shHere = null);
 }
 
 /** Moves each bot's long-finished work items to work/archive/ (archivable), never deleting one.

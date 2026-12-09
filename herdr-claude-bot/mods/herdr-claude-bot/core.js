@@ -681,6 +681,30 @@ export const untracked = (subs, items) => {
   return subs.filter((s) => !named.has(s.name) && !named.has(s.address));
 };
 
+// ---- When files last changed (bots.js fileTimes) ---------------------------------------------
+/** The call that lists when the files in `dirs` last changed: a "D\t<folder>" line for each, then
+ *  "<ms>\t<name>" lines (parseTimes). On Windows, Git Bash's sh when there is one (`sh`: its path):
+ *  GNU stat, .md files, a tenth of a second; else PowerShell, every file, seconds to start.
+ *  Elsewhere sh's stat (GNU or BSD), .md files. */
+export function timesCall(dirs, windows, sh = null) {
+  if (windows && sh) return [sh, ["-c", `for d in "$@"; do printf 'D\\t%s\\n' "$d"; (cd "$d" && stat -c '%.3Y	%n' -- *.md | sed 's/^\\([0-9]*\\)\\.\\([0-9]*\\)/\\1\\2/') 2>/dev/null; done`, "sh", ...dirs]];
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}foreach($d in @(${dirs.map((d) => "'" + d.replace(/\//g, "\\").replace(/'/g, "''") + "'").join(",")})){"D\`t$d";Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue|%{"$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))\`t$($_.Name)"}}`]];
+  return ["sh", ["-c", `for d in "$@"; do printf 'D\\t%s\\n' "$d"; (cd "$d" || exit; if stat -c %Y . >/dev/null; then stat -c "%Y000\t%n" -- *.md; else stat -f "%m000\t%N" -- *.md; fi) 2>/dev/null; done`, "sh", ...dirs]];
+}
+/** What timesCall printed: Map(folder, in lower case with / -> Map(name -> ms)). */
+export function parseTimes(stdout) {
+  const out = new Map();
+  let cur = null;
+  for (const line of (stdout ?? "").split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab < 0) continue;
+    const head = line.slice(0, tab), rest = line.slice(tab + 1);
+    if (head === "D") { cur = new Map(); out.set(rest.replace(/\\/g, "/").toLowerCase(), cur); }
+    else if (cur && /^\d+$/.test(head)) cur.set(rest, Number(head));
+  }
+  return out;
+}
+
 // ---- Other machines ----------------------------------------------------------------------------
 // Bots live on the machine their folder is on: this computer, or one Herdr reaches through
 // herdr-core (`machines()`), whose files and programs a mod reaches only through it. A bot here is

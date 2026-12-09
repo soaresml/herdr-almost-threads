@@ -612,7 +612,10 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   "Replied", like idle (both an `ansi2` dot and word: free
   for more): it says nothing of the work. A sub-agent no item names is Untracked. An
   answer is typed into the bot with `hc send`. Each work file's time comes with the read (here one
-  program call for every bot, there in the same call as the files).
+  program call for every bot, there in the same call as the files). Here on Windows that call is
+  Git Bash's sh with GNU `stat` (about 0.3 s; core.js `timesCall`), found once by running it where
+  Git puts it or beside `where git` (a mod's `fs.exists` never answers for a path outside its
+  folders); PowerShell (2.5 s and more to start, at every read) only without Git Bash.
 - A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
   replace the files and keep everyone's pick) and `color`. Without them, or with a number the set no
   longer has, it gets one picked from its id, the same every time.
@@ -748,8 +751,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   settings let it write its projects' memory folders), its own way of working in its own.
 - The Memory tab reads nothing while the panel is closed. Each file's description, time, file time
   and content sum stay in `~/.config/herdr-app/data/herdr-claude-bot/memory.json`. Reading a
-  bot's folders (the tab opening, the 30 s refresh) asks their files' times in one PowerShell or
-  `stat` call and reads a file again only when it is new or its time is not the one read (core.js
+  bot's folders (the tab opening, the 30 s refresh) asks their files' times in one `stat` call
+  (Git Bash's on Windows, else PowerShell) and reads a file again only when it is new or its time is not the one read (core.js
   `toRead`): an edit made while nothing watched it gets its new title too. While the tab shows, a
   folder watch rereads the files that changed (a memory folder Claude hasn't made yet: the folder
   above it is watched until it appears). Another machine's: one call brings every file's time,
