@@ -59,21 +59,24 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   running at once). A click shows the bot, starting it when it isn't running, and the panel's Bot tab: a running bot's space is shown by the click itself
   (`space.select`, at the tab it shows, on whichever machine), then herdr-claude-bot does the rest
   (or starts it). A bot is a Herdr space of its own (named after it, its folder the bot's), which
-  isn't listed among the spaces; each of its chats is a tab there, the first its main. Under it, as
+  isn't listed among the spaces; each of its chats is a tab there, one its main (its own conversation,
+  the one bot.json names, whatever its tab's place). Under it, as
   Spaces lists a space's tabs (but not while its main is its only chat and none closed is listed:
   then its face's dot says how it is, and the bot's row is `selected` while the main's tab is
   shown), a row per chat on a guide line (1 px `border`
   21 px in), 44 px in: a 28 px row each with a 7 px dot of its state's colour (Idle and Replied
-  `ansi2`), its name (the tab's
-  name when someone named it, else Claude's title for it, 12.5 px `muted`, `foreground` when its tab
-  is shown, else "<bot> 2"), on the first a 16 px "main" tag (10.5 px `dim`, 1 px `border`, 4 px
-  corners) and the bot's words for its state on the right (11 px: Working, Needs you, Replied,
+  `ansi2`), its name (the person's: the tab's name when someone named it, kept in chats.json `name`
+  and given to its tab again when it is resumed or started again; else Claude's title for it; 12.5 px
+  `muted`, `foreground` when its tab is shown; else the bot's for the main, "<bot> 2" for another),
+  the main's row first, with a 16 px "main" tag (10.5 px `dim`, 1 px `border`, 4 px corners; tooltip
+  "The bot's main conversation: right-click another chat to make it the main") and the bot's words for its state on the right (11 px: Working, Needs you, Replied,
   Idle); a click shows its tab and the panel's Bot tab. A chat whose tab was closed (its space
-  open) stays where its row was, dimmed: a 7 px ring in `dim` and its name in `dim` (while Claude
+  open) is a dim row after the open ones, the last closed first (the main's stays first, with its
+  tag and no `x`: its `history` starts the main again): a 7 px ring in `dim` and its name in `dim` (while Claude
   ends, up to 5 s after its tab went, the same row without buttons, tooltip "Closing: <name>":
   core.js `syncChats` `closing`, so the rows don't fold and come back); under the
   pointer `hover` behind it and two 22 px buttons (`muted`, `raised` under the pointer): `history`
-  resumes it in its place (`herdr-claude-bot.chat`; its tab moved there; meanwhile the row has a
+  resumes it (`herdr-claude-bot.chat`; its tab after the open ones, never before the main's; meanwhile the row has a
   10 px `working` spinner for its ring and "Resuming…" in `working` on the right, no buttons, until
   it is open, 20 s at most), `x` takes it off the list
   (`herdr-claude-bot.forget`; Claude keeps the conversation), with no question: for 5 s an "Undo"
@@ -83,7 +86,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   Remove… (a dialog names the sub-agents that stop with it; the bot ends, its space closes and its
   folder moves to `~/.herdr-claude-bot/trash`; its name comes from the shared list at once and the
   removal needs only its key, so it never waits on the dialog's own read of the bots); a 220 px popup, 137 px tall (168 with the fifth
-  row). Herdr's own tab and terminal menus, keys, + and renaming do what they always do. Not among search results.
+  row). An open chat's row has a menu of its own on right click (herdr-claude-bot `chatmenu`, the
+  same popup, 220 by 112 px): Make main (`pin`; `dim` and not to be chosen on the main's row:
+  `herdr-claude-bot.main`, bots.js `makeMain` writes its session in bot.json, its tab stays where it
+  is), Rename… and, over a 1 px `border` line, Close: Herdr's own `tab.rename` (it asks the name)
+  and `tab.close`, as the tab's. A dim row has no menu. Herdr's own tab and terminal menus, keys, +
+  and renaming do what they always do. Not among search results.
   While the listed machine keeps any removed bots (`herdr-claude-bot.removedBy`, per machine), a last
   30 px row in `dim` (trash icon, "Recently removed", that machine's count) opens the Recently
   removed dialog for that machine only (520 px, a 48 px title bar): each removed bot with its face, when, and
@@ -490,7 +498,7 @@ it comes back as it was and a notification says why. It closes when the last one
 only draws its list and gives the bot a panel tab (Bot, with Tasks and Memory inside). A bot is a real Claude Code terminal (`hc run
 --keep`, named after its handle (`bot-<code>` for a bot made before handles), going on with its
 own conversation by its session (`--resume <bot.json session>`, kept up to date as a /clear
-changes it or another tab becomes its main; one Claude doesn't have, by that `--session-id`, never
+changes it or Make main names another; one Claude doesn't have, by that `--session-id`, never
 the folder's latest, which may be a chat's; a bot whose session was never written down goes on
 with the folder's latest, `--continue`; the first one, and a cleared one while it isn't running,
 by a new `--session-id`),
@@ -499,11 +507,14 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 
 - A bot is a Herdr space (id `herdr-claude-bot-<handle>`, on its machine; its folder the bot's,
   named after it), and each of its chats a tab there: any Claude in a tab of its space (a live
-  `claude` terminal) is one of its conversations, and the first tab's is its main. Herdr's own
-  ways do the rest: + (or New chat in its menus: `<handle>.2`, `.3`…, a new tab at the end) starts
-  one, dragging a tab first makes it the main (its session goes in `bot.json`, which the next start
-  resumes, with `--name`), closing the first makes the next one the main, and closing the space
-  stops the bot. A bot from 0.1.5 or before, still in the shared Bots space, is moved as it runs
+  `claude` terminal) is one of its conversations, and its main is its own conversation, the one
+  `bot.json` names, wherever its tab is (core.js `mainTermOf`: the terminal holding that session,
+  else the one its record is in, else its own terminal, named for it, while its session isn't
+  written down; one moved to another space still counts). Herdr's own ways do the rest: + (or New
+  chat in its menus: `<handle>.2`, `.3`…, a new tab at the end) starts one, dragging tabs only
+  changes their order, a closed main stays first, dimmed, and closing the space stops the bot. Make
+  main (an open chat's menu) writes that chat's session in `bot.json`, which the next start resumes,
+  with `--name`; the main it was is one of its chats from then on. A bot from 0.1.5 or before, still in the shared Bots space, is moved as it runs
   (TRANSITION(0.2), bots.js `migrate`, the engine's copy only): the bot in view first, then each
   bot's terminals one at a time, main first (`terminal.park`, then `hc label` with its space and a
   new tab; Herdr shows it there), and the view follows to the tab that was shown. Another
@@ -513,14 +524,20 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   syncing its chats waits only while one moves. Its SessionStart hook writes which session each terminal holds
   (`HC_TERMINAL_ID`, at every start, clear, compaction and resume) to `.claude/sessions.txt`; the mod
   keeps the chats in `.claude/chats.json` in the rows' order (core.js `syncChats`): a terminal is
-  the chat whose session it holds, else the open one it was (a /clear), else a new one; the first
-  tab, before its session is written down, holds the bot's own (bot.json `session`: `open` starts it
-  by that). One chat for each conversation (core.js `oneEach`, also after chatsSync looks up a
-  session): the one in a tab, else the open one, else the one closed last, and the main's
-  conversation is never a closed chat (its Resume would only bring the main back). Closed or
+  the chat whose session it holds, else the open one it was (a /clear: the main's moves `bot.json`
+  with it), else a new one. Every terminal the mod starts is written down with its session at once
+  (core.js `startedChat`, the main's too), and the bot's own terminal, before its session is written
+  down, holds the bot's own. chats.json is read through `tidyChats`, whatever wrote it: one chat for
+  each conversation (core.js `oneEach`, again after chatsSync looks up a session, `settleChats`): the
+  one in a tab, else the open one, else the one closed last, the names going with it; the main's
+  record is never dropped. The order: the main, the open ones in their tabs' order, then the closed
+  ones, the last closed first. A chat's `name` is the person's, never replaced by Claude's `title`.
+  `tests/herdr-claude-bot.test.mjs` drives all of it with thousands of random sequences of what is
+  done to a bot (a model of its tabs, terminals, session hook, another writer) and checks the rules
+  after every step. Closed or
   stopped is told by what is there when it looks, not by watching it go (it may go while no
   window looks, or from another computer's): a chat whose tab is gone while its space is there,
-  and whose terminal ended, was closed: a dim row where it was (the last 5 Claude still keeps; one
+  and whose terminal ended, was closed: a dim row (the last 5 Claude still keeps; one
   taken off the list is marked `gone` and kept a minute for its Undo); its space gone (closed, or
   its machine not shown), its chats stay as they were, and those open come back when it starts,
   after its main, in their order (`chatsBack`). A work item belongs to

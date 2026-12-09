@@ -114,10 +114,12 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
   on any task, sub-agent or memory puts it in the bot's input, to say what to do with it.
 - **More than one conversation.** Each bot is a Herdr space of its own, and each chat with it a
   tab there: start one with + (or New chat in its menu) to keep unrelated things apart. Its tabs
-  are listed under the bot, its work is marked with the chat's name, and the first tab is its
-  main conversation: drag another tab first to change it. A closed tab stays as a dim row where it
-  was, to resume or take off the list (with an Undo; Claude keeps the conversation). Closing the
-  space stops the bot; when it starts again, its chats come back in their order.
+  are listed under the bot, its work is marked with the chat's name, and its main conversation is
+  listed first wherever its tab is: right-click another chat for Make main, Rename… or Close. A
+  name you give a chat stays with it, also when it is resumed. A closed tab stays as a dim row after
+  the open ones, to resume or take off the list (with an Undo; Claude keeps the conversation); a
+  closed main stays first, dimmed, to start again. Closing the space stops the bot; when it starts
+  again, its chats come back in their order.
 - **Any agent as a sub-agent.** Claude, Codex, Gemini, OpenCode or any other agent Herdr knows.
 - **Memory.** What Claude just learned, for the bot and for each of its projects, with what is
   new or edited since you last looked and when each last changed. Click a memory to read it, or

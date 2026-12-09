@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, oneEach, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -10,7 +10,9 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 
 let n = 0;
-const ok = (name, fn) => { fn(); n++; console.log("ok  ", name); };
+const failed = [];
+// Every test runs; the failures are listed at the end.
+const ok = (name, fn) => { try { fn(); n++; console.log("ok  ", name); } catch (e) { failed.push(name); console.log("FAIL", name, "\n", e?.stack ?? e); } };
 
 ok("slug", () => { assert.equal(slug("My Bot! 2"), "my-bot-2"); assert.equal(slug("小幫手"), ""); });
 
@@ -289,7 +291,7 @@ ok("state files cut short or edited by hand keep only what has the right kind", 
       dots: { bot: { tasks: { "001.md": "done" }, mem: 1700 }, b2: { mem: { f: "s" } } } });
   // chats.json: a chat without an id goes; what is drawn is text.
   const c = parseChats('{"chats":[null,1,{"id":{}},{"id":"c1","title":5,"session":7,"term":["t"],"open":"yes","at":"z"},{"id":"c2","title":"T","session":"s2","term":"t3","open":true,"at":4}],"workers":{"w":"main","x":5,"y":null}}');
-  assert.deepEqual(c.chats, [{ id: "c1", title: "5", session: "7", term: "", open: false, at: 0 }, { id: "c2", title: "T", session: "s2", term: "t3", open: true, at: 4 }]);
+  assert.deepEqual(c.chats, [{ id: "c1", title: "5", session: "7", term: "", name: "", open: false, at: 0 }, { id: "c2", title: "T", session: "s2", term: "t3", name: "", open: true, at: 4 }]);
   assert.deepEqual(c.workers, { w: "main" });
   for (const t of [null, "", "{", "[]", "42", '{"chats":"x","workers":[1]}']) assert.deepEqual(parseChats(t), { chats: [], workers: {} });
   // sessions.txt and work-made.txt: lines that don't read are skipped.
@@ -774,27 +776,30 @@ ok("chats: a bot started again resumes its main in a new terminal: one chat, no 
   r = syncChats(broken, [{ term: "t2", title: "" }], new Map([["t2", S1]]), true, 300, 5, new Set(["t2"]));
   assert.deepEqual(r.saved.chats.map((c) => c.id), [S1]);
 });
-ok("chats: a bot starting again: its first tab is its main before the session hook says so, the old record never dims", () => {
-  // Stopped with its main open (S1, in t1); started in t2, read before t2's session was written down.
+ok("chats: a bot starting again: its own terminal is its main before the session hook says so, the old record never dims", () => {
+  // Stopped with its main open (S1, in t1); started in t2 (its own terminal), read before t2's session was written down.
   const stopped = { chats: [{ id: S1, session: S1, term: "t1", title: "Bot", open: true, at: 10 }], workers: {} };
-  let r = syncChats(stopped, [{ term: "t2", title: "" }], new Map([["t1", S1]]), true, 100, 5, new Set(["t2"]), new Set(), S1);
+  let r = syncChats(stopped, [{ term: "t2", title: "", own: true }], new Map([["t1", S1]]), true, 100, 5, new Set(["t2"]), new Set(), S1);
   assert.deepEqual(r.saved.chats.map((c) => [c.id, c.term, c.open]), [[S1, "t2", true]]);
-  assert.deepEqual(r.rows.map((c) => [c.id, c.open]), [[S1, true]]);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.open, c.main === true]), [[S1, true, true]]);
   assert.deepEqual(r.closed, []);
   // Its session read: nothing moves.
-  r = syncChats(r.saved, [{ term: "t2", title: "" }], new Map([["t1", S1], ["t2", S1]]), true, 200, 5, new Set(["t2"]), new Set(), S1);
+  r = syncChats(r.saved, [{ term: "t2", title: "", own: true }], new Map([["t1", S1], ["t2", S1]]), true, 200, 5, new Set(["t2"]), new Set(), S1);
   assert.deepEqual(r.saved.chats.map((c) => [c.id, c.term, c.open]), [[S1, "t2", true]]);
+  assert.equal(r.main, S1);
 });
-ok("chats: a main closed before its session was read leaves no chat behind", () => {
-  // Started in t2, closed at once (its space still there for that read): nothing to list, nothing kept.
-  let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }], workers: {} }, [{ term: "t2" }], new Map(), true, 100, 5, new Set(["t2"]), new Set(), S1);
+ok("chats: a main closed before its session was read leaves one record, listed only while its space is there", () => {
+  // Started in t2, closed at once (its space still there for that read): its row dims, nothing more.
+  let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }], workers: {} }, [{ term: "t2", own: true }], new Map(), true, 100, 5, new Set(["t2"]), new Set(), S1);
   r = syncChats(r.saved, [], new Map(), true, 200, 5, new Set(), new Set(), S1);
-  assert.deepEqual(r.rows, []);
-  assert.deepEqual(r.saved.chats, []);
-  // A stand-in an older version wrote, its session looked up after it closed (chatsSync): the main's, so no chat.
-  const filled = [{ id: "t-t2-1", session: S1, term: "t2", title: "", open: false, at: 200 }];
-  assert.deepEqual(oneEach(filled, S1), []);
-  assert.deepEqual(syncChats({ chats: filled, workers: {} }, [], new Map(), false, 300, 5, new Set(), new Set(), S1).rows, []);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.open, c.main === true]), [[S1, false, true]]);
+  assert.deepEqual(r.saved.chats.map((c) => c.id), [S1]);
+  // Its space gone (the bot stopped): no rows; the next start takes the same record.
+  assert.deepEqual(syncChats(r.saved, [], new Map(), false, 300, 5, new Set(), new Set(), S1).rows, []);
+  // A stand-in another writer left, its session looked up after it closed (settleChats): the main's, so it folds into it.
+  const filled = [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }, { id: "t-t2-1", session: S1, term: "t2", title: "", open: false, at: 200 }];
+  assert.deepEqual(oneEach(filled).map((c) => c.id), [S1]);
+  assert.deepEqual(syncChats({ chats: filled, workers: {} }, [], new Map(), false, 300, 5, new Set(), new Set(), S1).saved.chats.map((c) => c.id), [S1]);
 });
 ok("chats: one chat for each conversation: duplicates fold into the one open, else the one closed last", () => {
   // As 0.1.7 left a bot (asd): its main's conversation four times, one open.
@@ -814,18 +819,200 @@ ok("chats: one chat for each conversation: duplicates fold into the one open, el
     { id: "y-closed", session: S3, term: "t4", title: "", open: false, at: 30 },
     { id: "y", session: S3, term: "t5", title: "", open: true, at: 5 } ], workers: {} };
   r = syncChats(two, [{ term: "t1" }, { term: "t5" }], new Map([["t1", S1], ["t5", S3]]), true, 100, 5, new Set(["t1", "t5"]), new Set(), S1);
-  assert.deepEqual(r.rows.map((c) => [c.id, c.open]), [["m", true], ["x-new", false], ["y", true]]);
-  assert.deepEqual(r.saved.chats.map((c) => c.id).sort(), ["m", "x-new", "y"]);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.open]), [["m", true], ["y", true], ["x-new", false]]);
+  assert.deepEqual(r.saved.chats.map((c) => c.id), ["m", "y", "x-new"]);
 });
-ok("chats: the main closed while a chat stays: that chat is the main now, the old main a dim row to resume", () => {
-  const saved = { chats: [{ id: "m", session: S1, term: "t1", title: "Main", open: true, at: 1 }, { id: "c", session: S2, term: "t2", title: "Chat", open: true, at: 2 }], workers: {} };
-  const sess = new Map([["t1", S1], ["t2", S2]]);
-  // bot.json still says S1 (chatsSync writes S2 a moment later), then S2: listed either way.
-  for (const main of [S1, S2]) {
-    const r = syncChats(saved, [{ term: "t2" }], sess, true, 100, 5, new Set(["t2"]), new Set(), main);
-    assert.deepEqual(r.rows.map((c) => [c.id, c.open]).sort(), [["c", true], ["m", false]]);
-    assert.equal(r.live[0].session, S2);
+ok("chats: the main is its own conversation wherever its tab is: tabs swapped, closed, resumed", () => {
+  const saved = { chats: [{ id: "m", session: S1, term: "t1", title: "", open: true, at: 1 }, { id: "c", session: S2, term: "t2", title: "Chat", open: true, at: 2 }], workers: {} };
+  const sess = new Map([["t1", S1], ["t2", S2]]), run = new Set(["t1", "t2"]);
+  const rows = (r) => r.rows.map((c) => `${c.id}:${c.closing ? "closing" : c.open ? "open" : "closed"}${c.main ? ":main" : ""}`);
+  // The chat dragged first: the main stays, first in the rows.
+  let r = syncChats(saved, [{ term: "t2" }, { term: "t1" }], sess, true, 10, 5, run, new Set(), S1);
+  assert.deepEqual(rows(r), ["m:open:main", "c:open"]);
+  assert.equal(r.main, S1);
+  // The main's tab closed, the chat still open: the main's row stays first, dimmed.
+  r = syncChats(r.saved, [{ term: "t2" }], sess, true, 20, 5, new Set(["t2"]), new Set(), S1);
+  assert.deepEqual(rows(r), ["m:closed:main", "c:open"]);
+  // Then the chat too: its space gone, nothing listed but what is closed (the main isn't a closed chat).
+  r = syncChats(r.saved, [], sess, false, 30, 5, new Set(), new Set(), S1);
+  assert.deepEqual(rows(r), []);
+  assert.deepEqual(r.saved.chats.map((c) => [c.id, c.open]), [["m", false], ["c", true]]);
+  // Started again: the main first, the chat after it, whatever order their tabs came in.
+  r = syncChats(r.saved, [{ term: "t4" }, { term: "t3", own: true }], new Map([["t4", S2]]), true, 40, 5, new Set(["t3", "t4"]), new Set(), S1);
+  assert.deepEqual(rows(r), ["m:open:main", "c:open"]);
+});
+ok("chats: the main's /clear moves the main with it; Make main is bot.json's session alone", () => {
+  const saved = { chats: [{ id: "m", session: S1, term: "t1", title: "", open: true, at: 1 }, { id: "c", session: S2, term: "t2", title: "", open: true, at: 2 }], workers: {} };
+  // /clear in the main: its terminal holds S3 now.
+  let r = syncChats(saved, [{ term: "t1", own: true }, { term: "t2" }], new Map([["t1", S3], ["t2", S2]]), true, 10, 5, new Set(["t1", "t2"]), new Set(), S1);
+  assert.equal(r.main, S3);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.session, c.main === true]), [["m", S3, true], ["c", S2, false]]);
+  // Make main (bot.json says S2): that chat's row first, the old main one of its chats.
+  r = syncChats(r.saved, [{ term: "t1", own: true }, { term: "t2" }], new Map([["t1", S3], ["t2", S2]]), true, 20, 5, new Set(["t1", "t2"]), new Set(), S2);
+  assert.equal(r.main, S2);
+  assert.deepEqual(r.rows.map((c) => [c.id, c.main === true]), [["c", true], ["m", false]]);
+  assert.equal(mainTermOf([{ term: "t1", own: true }, { term: "t2" }], new Map([["t1", S3], ["t2", S2]]), S2, r.saved.chats), "t2");
+  // A /clear not written down yet: the main's terminal is still the one its chat is in.
+  assert.equal(mainTermOf([{ term: "t1", own: true }, { term: "t2" }], new Map([["t2", S2]]), S1, saved.chats), "t1");
+  // Started, its session not written down: its own terminal.
+  assert.equal(mainTermOf([{ term: "t9" }, { term: "t8", own: true }], new Map(), S1, []), "t8");
+  assert.equal(mainTermOf([{ term: "t9" }], new Map(), S1, []), null);
+});
+ok("chats: the person's name for a chat stays: Claude's title doesn't replace it, a resumed tab is named again", () => {
+  let r = syncChats(parseChats(null), [{ term: "t1", own: true }, { term: "t2", title: "⠂ Release notes" }], new Map([["t1", S1], ["t2", S2]]), true, 10, 5, new Set(["t1", "t2"]), new Set(), S1);
+  // Renamed in its tab: its name.
+  r = syncChats(r.saved, [{ term: "t1", own: true }, { term: "t2", title: "⠂ Release notes", name: "Mine" }], new Map([["t1", S1], ["t2", S2]]), true, 20, 5, new Set(["t1", "t2"]), new Set(), S1);
+  const two = () => r.saved.chats.find((c) => c.session === S2);
+  assert.deepEqual([two().name, two().title], ["Mine", "Release notes"]);
+  // Closed, resumed in t3 (startedChat keeps its name): a tab without a name is named again; Claude's title doesn't replace it.
+  r = syncChats(r.saved, [{ term: "t1", own: true }], new Map([["t1", S1]]), true, 30, 5, new Set(["t1"]), new Set(), S1);
+  const back = startedChat(r.saved, two(), S2, "t3", 40);
+  r = syncChats(back, [{ term: "t1", own: true }, { term: "t3", title: "✳ Something else" }], new Map([["t1", S1]]), true, 50, 5, new Set(["t1", "t3"]), new Set(), S1);
+  assert.deepEqual(r.renames, [{ term: "t3", name: "Mine" }]);
+  assert.equal(two().name, "Mine");
+  assert.equal(two().title, "Something else");
+  // Where it goes: after the open ones, never before the main.
+  assert.deepEqual(r.rows.map((c) => c.session), [S1, S2]);
+});
+// ---- A bot's chats under any order of what people and programs do -----------------------------
+// A small model of Herdr around one bot (its space's tabs, their terminals, the session hook that
+// writes a terminal's session a moment after it starts, Claude ending a moment after its tab went,
+// another writer leaving chats.json in an older shape), driven by random sequences of operations
+// through the same core.js functions bots.js calls (syncChats, settleChats, startedChat, chatsBack,
+// mainTermOf, tidyChats, forgetChat). After every step, what must always hold is checked.
+function botModel(seed) {
+  let x = seed >>> 0 || 1;
+  const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+  const pick = (l) => l[Math.floor(rnd() * l.length)];
+  let now = 1000, n = 0;
+  const sess = () => `${(++n).toString(16).padStart(8, "0")}-${seed}`;
+  const S0 = sess();
+  const m = {
+    saved: { chats: [], workers: {} }, cfg: S0, space: false, tabs: [], // tabs: [{ id, term, name }]
+    terms: new Map(), // term -> { session (what it holds), own, alive, ending, hook (session written down) }
+    kept: new Set(), names: new Map(), // session -> the name the person gave it
+    exp: S0, mainTerm: null, log: [], rows: [], away: [],
+  };
+  const hooked = () => new Map([...m.terms].filter(([, k]) => k.hook).map(([t, k]) => [t, k.hook]));
+  const running = () => new Set([...m.terms].filter(([, k]) => k.alive).map(([t]) => t));
+  // bots.js terminalOf: its tabs' terminals and its open chats' still running in another space.
+  const liveMainTerm = () => mainTermOf([...m.tabs, ...m.away.filter((t) => m.terms.get(t.term).alive && m.saved.chats.some((c) => c.open && c.term === t.term))].map((t) => ({ term: t.term, own: m.terms.get(t.term).own })), hooked(), m.cfg, m.saved.chats);
+  let tn = 0;
+  const startTerm = (session, own) => { const term = `t${++tn}`; m.terms.set(term, { session, own, alive: true, ending: false, hook: null }); return term; };
+  const startChat = (chat) => {
+    const session = chat?.session ?? sess(), term = startTerm(session, false);
+    m.tabs.push({ id: `tab-${term}`, term, name: "" });
+    m.saved = startedChat(m.saved, chat, session, term, now);
+    m.space = true;
+    return term;
+  };
+  // bots.js open(): its own terminal by bot.json's session, its tab first, then the chats open when it stopped.
+  const start = () => {
+    const back = chatsBack(m.saved.chats, m.kept, running(), m.cfg);
+    const term = startTerm(m.cfg, true);
+    m.tabs.unshift({ id: `tab-${term}`, term, name: "" });
+    m.saved = startedChat(m.saved, m.saved.chats.find((c) => c.session === m.cfg) ?? null, m.cfg, term, now);
+    m.space = true; m.mainTerm = term;
+    for (const c of back) startChat(c);
+  };
+  // A main that ends before its /clear was written down: bot.json never hears of it (the next start resumes what it named).
+  const end = (term) => { const k = m.terms.get(term); if (m.mainTerm === term && k.hook !== k.session) m.exp = m.cfg; k.alive = false; k.ending = false; if (m.mainTerm === term) m.mainTerm = null; };
+  const ops = {
+    start() { if (!liveMainTerm()) start(); },
+    newChat() { if (!liveMainTerm()) start(); startChat(null); },
+    turn() { const t = m.tabs.length && pick(m.tabs); if (t) m.kept.add(m.terms.get(t.term).session); },
+    hook() { for (const k of m.terms.values()) if (k.alive && !k.hook && rnd() < 0.7) k.hook = k.session; },
+    closeTab() { const i = Math.floor(rnd() * m.tabs.length); if (!m.tabs.length) return; const [t] = m.tabs.splice(i, 1); m.terms.get(t.term).ending = true; if (!m.tabs.length) m.space = false; },
+    moveTab() { if (m.tabs.length < 2) return; const [t] = m.tabs.splice(Math.floor(rnd() * m.tabs.length), 1); m.tabs.splice(Math.floor(rnd() * (m.tabs.length + 1)), 0, t); },
+    moveAway() { if (!m.tabs.length) return; const [t] = m.tabs.splice(Math.floor(rnd() * m.tabs.length), 1); m.away.push(t); if (!m.tabs.length) m.space = false; },
+    rename() { const t = m.tabs.length && pick(m.tabs); if (!t) return; t.name = pick(["A", "B", "Mine", "Notes"]) + n; const k = m.terms.get(t.term); for (const s of [k.session, ...(k.past ?? [])]) m.names.set(s, t.name); },
+    resume() {
+      const r = pick(m.rows.filter((c) => !c.open && !c.closing && c.session && m.kept.has(c.session)) || []);
+      if (!r) return;
+      if (!liveMainTerm()) start();
+      const c = m.saved.chats.find((y) => y.id === r.id);
+      if (!c || [...m.terms.values()].some((k) => k.alive && k.session === c.session)) return;
+      startChat(c);
+    },
+    clearClosed() { m.saved = forgetChat(m.saved, "*", now); },
+    forgetOne() { const r = pick(m.rows.filter((c) => !c.open && !c.closing && !c.main)); if (r) m.saved = forgetChat(m.saved, r.id, now); },
+    makeMain() {
+      // bots.js makeMain: an open chat's session in bot.json.
+      const r = pick(m.rows.filter((c) => c.open && !c.main)); if (!r) return;
+      const c = m.saved.chats.find((y) => y.id === r.id); if (!c?.session || !c.open) return;
+      // A /clear in it not written down yet: bot.json follows it once it is (its terminal's session).
+      m.cfg = c.session; m.exp = m.terms.get(c.term)?.session ?? c.session; m.mainTerm = c.term;
+    },
+    clearMain() { const k = m.mainTerm && m.terms.get(m.mainTerm); if (!k?.alive || k.ending) return; const s = sess(); if (m.names.has(k.session)) m.names.set(s, m.names.get(k.session)); k.past = [...(k.past ?? []), k.session]; k.session = s; k.hook = null; m.exp = s; },
+    stop() { for (const t of m.tabs) end(t.term); m.tabs = []; m.space = false; },
+    restart() { for (const t of m.tabs) t.name = ""; m.saved = tidyChats(m.saved, m.cfg, now); },
+    stale() {
+      // Another writer (an older version): a stand-in for a tab, a closed copy, its main closed, its order shuffled.
+      const c = [...m.saved.chats];
+      const t = m.tabs.length && pick(m.tabs);
+      if (t && rnd() < 0.5) c.unshift({ id: `t-${t.term}-x`, session: null, term: t.term, title: "", name: "", open: true, at: now });
+      const d = c.length && pick(c);
+      if (d?.session && rnd() < 0.5) c.push({ ...d, id: `${d.id}-copy`, open: false, title: "", name: "", at: now });
+      m.saved = { chats: c.sort(() => rnd() - 0.5), workers: {} };
+      m.staleNow = true;
+    },
+  };
+  // One tick of bots.js: chatsOf (syncChats), chatsSync (settleChats, bot.json, tabs named again).
+  const sync = (saved) => {
+    const live = m.tabs.map((t) => ({ term: t.term, title: "", name: t.name, own: m.terms.get(t.term).own }));
+    const closing = new Set([...m.terms].filter(([, k]) => k.ending).map(([t]) => t));
+    const r = syncChats(saved, live, hooked(), m.space, now, 5, running(), closing, m.cfg);
+    const out = { chats: settleChats(r.saved.chats, hooked(), m.kept, new Set(r.live.map((c) => c.id)), r.main), workers: {} };
+    return { r, out, cfg: r.main ?? m.cfg };
+  };
+  const view = (rows) => JSON.stringify(rows.map((c) => [c.session, c.open, Boolean(c.closing), Boolean(c.main), c.name]));
+  const check = (r) => {
+    const why = [];
+    const s = m.saved.chats.filter((c) => c.session).map((c) => c.session);
+    if (new Set(s).size !== s.length) why.push("a conversation has two chats");
+    const mains = r.rows.filter((c) => c.main);
+    if (mains.length > 1 || (mains.length && !r.rows[0].main)) why.push("the main isn't the first row");
+    if (mains.length && mains[0].session !== m.cfg) why.push("the main row isn't bot.json's session");
+    const pending = m.mainTerm && m.terms.get(m.mainTerm)?.alive && m.terms.get(m.mainTerm).hook !== m.terms.get(m.mainTerm).session;
+    if (!pending && m.cfg !== m.exp) why.push(`bot.json's session moved (${m.cfg} for ${m.exp})`);
+    for (const c of m.saved.chats) if (c.session && m.names.has(c.session) && c.name !== m.names.get(c.session)) why.push(`a name was lost (${c.name || "none"} for ${m.names.get(c.session)})`);
+    for (const t of m.tabs) { const k = m.terms.get(t.term); if (k.hook && m.names.has(k.hook) && m.saved.chats.some((c) => c.session === k.hook) && t.name !== m.names.get(k.hook)) why.push("a tab isn't named again"); }
+    const firstClosed = r.rows.findIndex((c) => !c.open && !c.main);
+    if (firstClosed >= 0 && r.rows.slice(firstClosed).some((c) => c.open)) why.push("a closed row above an open one");
+    return why;
+  };
+  for (let step = 0, len = 20 + Math.floor(rnd() * 21); step < len; step++) {
+    const op = pick(Object.keys(ops));
+    m.staleNow = false;
+    const before = m.saved;
+    ops[op]();
+    m.log.push(op);
+    if (process.env.BOT_MODEL_TRACE == seed) console.log(op, JSON.stringify({ tabs: m.tabs.map((t) => `${t.term}${t.name ? `[${t.name}]` : ""}`), terms: [...m.terms].filter(([, k]) => k.alive).map(([t, k]) => `${t}:${k.session.slice(6, 8)}:${k.hook ? "h" : "-"}${k.own ? ":own" : ""}`), cfg: m.cfg.slice(6, 8), exp: m.exp.slice(6, 8), mainTerm: m.mainTerm, saved: m.saved.chats.map((c) => `${c.id.slice(0, 10)}:${c.term}:${(c.session ?? "-").slice(6, 8)}:${c.open ? "o" : "c"}:${c.name}`) }));
+    now += 100;
+    // What a tick makes of it; after another writer, the same as without it.
+    const { r, out, cfg } = sync(m.saved);
+    if (m.staleNow) {
+      const clean = sync(before);
+      if (view(clean.r.rows) !== view(r.rows) || clean.cfg !== cfg) return { seed, log: m.log, why: [`another writer's chats.json shows differently: ${view(r.rows)} for ${view(clean.r.rows)}`] };
+    }
+    m.saved = out; m.cfg = cfg; m.rows = r.rows;
+    for (const x of r.renames) { const t = m.tabs.find((y) => y.term === x.term); if (t) t.name = x.name; }
+    for (const [term, k] of m.terms) if (k.ending) end(term);
+    if (m.mainTerm && !m.terms.get(m.mainTerm).alive) m.mainTerm = null;
+    const why = check(r);
+    if (why.length) return { seed, log: m.log, why };
   }
+  return null;
+}
+ok("chats: any order of what is done to a bot keeps one chat a conversation, its main first and bot.json's, names, closed ones last", () => {
+  const bad = [];
+  // More with BOT_MODEL_SEEDS=20000 (BOT_MODEL_TRACE=<seed> prints one sequence step by step).
+  const seeds = Number(process.env.BOT_MODEL_SEEDS) || 3000;
+  // The sequences that found a fault while this was written, kept: a name lost when another writer's copy
+  // folded (3291, 3780, 4790), a main /clear in another space (16, 697), Make main over an unwritten /clear (2938)…
+  const found = [7, 11, 16, 65, 196, 678, 684, 697, 2157, 2171, 2938, 3291, 3780, 4790];
+  for (const seed of [...found, ...Array.from({ length: seeds }, (_, i) => i + 1)]) { if (bad.length >= 3) break; const f = botModel(seed); if (f) bad.push(f); }
+  assert.deepEqual(bad.map((f) => `seed ${f.seed}: ${f.why.join("; ")}\n  ${f.log.join(" ")}`), []);
 });
 ok("chats: one closed before its session was read is kept a minute, unlisted, for chatsSync to look it up", () => {
   let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }], workers: {} }, [{ term: "t1", title: "" }, { term: "t3", title: "" }], new Map([["t1", S1]]), true, 100);
@@ -849,29 +1036,26 @@ ok("chats: its space closed (the bot stopped), they stay open to come back in th
   assert.deepEqual(r.closed, []);
   assert.deepEqual(chatsBack(r.saved.chats, new Set([S1, S2]), new Set(), S1).map((c) => c.id), ["b"]);
 });
-ok("chats: rows follow the tabs; a closed one stays after the row it followed", () => {
+ok("chats: rows: the main first, the open ones in their tabs' order, then the closed ones, the last closed first", () => {
   const sessions = new Map([["t1", S1], ["t2", S2], ["t3", S3]]);
-  let r = syncChats(parseChats(null), [{ term: "t1" }, { term: "t2" }, { term: "t3" }], sessions, true, 10);
+  let r = syncChats(parseChats(null), [{ term: "t1", own: true }, { term: "t2" }, { term: "t3" }], sessions, true, 10, 5, new Set(["t1", "t2", "t3"]), new Set(), S1);
   assert.deepEqual(r.rows.map((c) => c.session), [S1, S2, S3]);
-  // The middle tab closed: still in its place, dimmed.
-  r = syncChats(r.saved, [{ term: "t1" }, { term: "t3" }], sessions, true, 20);
-  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S2, false], [S3, true]]);
-  // The last tab dragged first: it is the main now, the closed one still follows the first.
-  r = syncChats(r.saved, [{ term: "t3" }, { term: "t1" }], sessions, true, 30);
-  assert.deepEqual(r.rows.map((c) => c.session), [S3, S1, S2]);
-  assert.equal(r.live[0].session, S3);
-  // The first closed: the next is the main.
-  r = syncChats(r.saved, [{ term: "t1" }], sessions, true, 40);
-  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S3, false], [S1, true], [S2, false]]);
-  assert.equal(r.live[0].session, S1);
+  // The middle tab closed: after the open ones, dimmed.
+  r = syncChats(r.saved, [{ term: "t1", own: true }, { term: "t3" }], sessions, true, 20, 5, new Set(["t1", "t3"]), new Set(), S1);
+  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S3, true], [S2, false]]);
+  // The last tab dragged first: the open ones in their tabs' order, the main still first.
+  r = syncChats(r.saved, [{ term: "t3" }, { term: "t1", own: true }], sessions, true, 30, 5, new Set(["t1", "t3"]), new Set(), S1);
+  assert.deepEqual(r.rows.map((c) => c.session), [S1, S3, S2]);
+  // Another closed later: the last closed first.
+  r = syncChats(r.saved, [{ term: "t1", own: true }], sessions, true, 40, 5, new Set(["t1"]), new Set(), S1);
+  assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S3, false], [S2, false]]);
 });
 ok("chats: one closed before the bot had its space (an earlier chat) goes after the open tabs, not above the main", () => {
-  // As 0.1.5 left it: the earlier chat alone (the main had no record), then as the first sync wrote it.
   const old = { chats: [{ id: "old", session: S2, term: "t5", title: "Old", open: false, at: 100 }], workers: {} };
-  let r = syncChats(old, [{ term: "t1" }, { term: "t3" }], new Map([["t1", S1], ["t3", S3]]), true, 500);
+  let r = syncChats(old, [{ term: "t1", own: true }, { term: "t3" }], new Map([["t1", S1], ["t3", S3]]), true, 500, 5, new Set(["t1", "t3"]), new Set(), S1);
   assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S3, true], [S2, false]]);
   const written = { chats: [old.chats[0], { id: S1, session: S1, term: "t1", title: "", open: true, at: 500 }], workers: {} };
-  r = syncChats(written, [{ term: "t1" }], new Map([["t1", S1]]), true, 600);
+  r = syncChats(written, [{ term: "t1", own: true }], new Map([["t1", S1]]), true, 600, 5, new Set(["t1"]), new Set(), S1);
   assert.deepEqual(r.rows.map((c) => [c.session, c.open]), [[S1, true], [S2, false]]);
   assert.deepEqual(r.saved.chats.map((c) => c.id), [S1, "old"]);
 });
@@ -883,7 +1067,7 @@ ok("chats: closed ones listed: the last few, only those with a session, not take
     { id: "mid", session: S3, title: "Mid", open: false, at: 20 },
   ];
   // Closed under a minute ago without a session: kept (for its session to be looked up), not listed.
-  assert.deepEqual(syncChats({ chats, workers: {} }, [], new Map(), true, 99, 2).saved.chats.map((c) => c.id), ["new", "none", "mid"]);
+  assert.deepEqual(syncChats({ chats, workers: {} }, [], new Map(), true, 99, 2).saved.chats.map((c) => c.id), ["new", "mid", "none"]);
   const r = syncChats({ chats, workers: { w: "old" } }, [], new Map(), true, 60099, 2);
   assert.deepEqual(r.closed.map((c) => c.id), ["new", "mid"]);
   assert.deepEqual(r.saved.chats.map((c) => c.id), ["new", "mid"]);
@@ -892,7 +1076,7 @@ ok("chats: closed ones listed: the last few, only those with a session, not take
   const off = forgetChat(r.saved, "new", 100);
   let s = syncChats(off, [], new Map(), true, 120, 2);
   assert.deepEqual(s.closed.map((c) => c.id), ["mid"]);
-  assert.deepEqual(s.saved.chats.map((c) => c.id), ["new", "mid"]);
+  assert.deepEqual(s.saved.chats.map((c) => c.id), ["mid", "new"]);
   const back = syncChats(forgetChat(s.saved, "new", 130, true), [], new Map(), true, 140, 2);
   assert.deepEqual(back.closed.map((c) => c.id), ["new", "mid"]);
   s = syncChats(s.saved, [], new Map(), true, 100 + 61000, 2);
@@ -1353,3 +1537,4 @@ if (sh) ok("to check: the work command takes accepted out when the bot opens it 
   } finally { w.done(); }
 });
 console.log(`\n${n} passed`);
+if (failed.length) { console.log(`${failed.length} failed:\n- ${failed.join("\n- ")}`); process.exitCode = 1; }

@@ -76,6 +76,10 @@ const mono = () => settings().font_family ?? "JetBrains Mono";
 const menuBox = (t, id) => v_flex().id(id).w_full().p(5).gap(1).rounded(10).bg(t.popover).text_size(13).text_color(t.foreground);
 const menuRow = (t, id, name, label, act, color) => h_flex().id(id).h(30).px(9).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
   .text_color(color ?? t.foreground).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(icon(name, 14, color ?? t.muted)).child(label);
+/** A row that can't be chosen here: the same, in `dim`, nothing under the pointer. */
+const menuRowOff = (t, id, name, label) => h_flex().id(id).h(30).px(9).gap(10).items_center().rounded(6).text_color(t.dim).child(icon(name, 14, t.dim)).child(label);
+/** A line between a menu's rows. */
+const menuLine = (t) => div().flex_none().h(1).mx(4).my(4).bg(t.border);
 
 // A project's badge as the threads sidebar draws it (same two letters, same color), without importing it.
 const MARK = { ansi6: "#4fc6c0", ansi3: "#f0a35a", ansi4: "#6ea0f5", ansi5: "#b391f2", ansi2: "#5fd08a", ansi1: "#ef7aa6" };
@@ -295,6 +299,9 @@ export default class Bots extends View {
     // A closed chat taken off its list, or put back (its Undo).
     const f = B.takeForget();
     if (f) cx.spawn(async () => { await B.forget(f.id, f.chat, f.back === true); });
+    // An open chat made the bot's main (its row's menu).
+    const m = B.takeMain();
+    if (m) cx.spawn(async () => { await B.makeMain(m.id, m.chat); });
     // TRANSITION(0.2): bots still in the shared Bots space move to their own; 0.2 起移除
     if (B.ready() && !this.migrating && B.oldSpaceLeft()) { this.migrating = true; cx.spawn(async (cx) => { try { await B.migrate(cx); } finally { this.migrating = false; } }); }
   }
@@ -1029,6 +1036,19 @@ export default class Bots extends View {
       .child(row("bm-remove", "trash", "Remove…", t.ansi1, () => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 440, props: { part: "remove", id } })));
   }
 
+  /** An open chat's row's menu (the sidebar's right click): Make main (not on the main's own row),
+   *  Rename… and Close, which do what the tab's own do (Herdr's rename asks the name; its close). */
+  chatMenu(t) {
+    const { id, chat, tab, main } = props(), close = () => closeOverlay(props().overlay);
+    const row = (key, name, label, act, color) => menuRow(t, key, name, label, () => { act(); close(); }, color);
+    return menuBox(t, "chat-menu").track_focus(this.handle)
+      .on_key_down((e) => { if (e.key === "escape") close(); })
+      .child(main ? menuRowOff(t, "cm-main", "pin", "Make main") : row("cm-main", "pin", "Make main", () => setShared("herdr-claude-bot.main", { id, chat, at: Date.now() })))
+      .child(row("cm-rename", "pencil", "Rename…", () => run("tab.rename", { id: tab })))
+      .child(menuLine(t))
+      .child(row("cm-close", "x", "Close", () => run("tab.close", { id: tab })));
+  }
+
   save(cx) {
     const id = props().id, name = this.newName.value().trim();
     if (!name || this.busy || !this.draft) { if (!name) { this.error = "Give it a name."; cx.notify(); } return; }
@@ -1151,6 +1171,7 @@ export default class Bots extends View {
     const t = theme();
     if (this.part === "new") return this.dialog(t);
     if (this.part === "menu") return this.menu(t);
+    if (this.part === "chatmenu") return this.chatMenu(t);
     if (this.part === "remove") return this.removeDialog(t);
     if (this.part === "edit") return this.editDialog(t);
     if (this.part === "more") return this.moreMenu(t);

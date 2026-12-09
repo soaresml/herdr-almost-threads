@@ -7,13 +7,13 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, oneEach, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
 // TRANSITION(0.2): the Bots space every bot shared before each had its own (migrate moves them out); 0.2 起移除
 export const SPACE = "herdr-claude-bots";
-// Each bot is a Herdr space, its folder the bot's; each of its chats a tab there, the first its main.
+// Each bot is a Herdr space, its folder the bot's; each of its chats a tab there, one its main (bot.json's session).
 const spaceLocal = (folder) => `herdr-claude-bot-${folder}`;
 /** A bot's space as Herdr names it (on another machine "<machine>/<id>"). */
 export const spaceOf = (id) => { const { on, name } = splitKey(id); return keyOf(on, spaceLocal(name)); };
@@ -101,7 +101,7 @@ async function loadOn(on, began = Date.now()) {
     const wrote = chatsWrote.get(keyOf(on, folder));
     // Written by this copy while the read went: that, not what was read before it; one cut short (read as it was written): as it was.
     const whole = (() => { try { JSON.parse(chatsText ?? "null"); return true; } catch { return false; } })();
-    const saved = wrote && wrote.at >= began ? wrote.saved : !whole ? (get(keyOf(on, folder))?.saved ?? parseChats(null)) : parseChats(chatsText), sessions = parseSessions(sessionsText), made = parseMade(madeText);
+    const saved = wrote && wrote.at >= began ? wrote.saved : !whole ? (get(keyOf(on, folder))?.saved ?? parseChats(null)) : tidyChats(parseChats(chatsText), cfg.session ?? null, Date.now()), sessions = parseSessions(sessionsText), made = parseMade(madeText);
     // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
     if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
       // The list for people, and whose each item is beside it (the hook marks another chat's).
@@ -158,12 +158,20 @@ function take(ons, got) {
 /** Reads now, for this copy alone. */
 export async function reload() { await load(); loadedAt = Date.now(); }
 
-/** A bot's live terminal, its main's (its space's first chat), and whether its agent runs in it.
- *  Else its terminal by name: one that came back as a shell after a loss, or one still in the shared
- *  Bots space until migrate moves it. */
+/** A bot's live terminal, its main's (its own conversation's, wherever its tab is: core.js mainTermOf),
+ *  and whether its agent runs in it. Without its space, its terminal by name: one that came back as a
+ *  shell after a loss, or one still in the shared Bots space until migrate moves it. */
 export function terminalOf(id) {
-  const first = spaceNow(id)?.tabs[0]?.k;
-  if (first) return { ...first, agentRuns: Boolean(first.program?.agent) };
+  const now = spaceNow(id), b = get(id);
+  if (now) {
+    // Its tabs' terminals, and those of its open chats whose tab went to another space (still its own).
+    const here = new Set(now.tabs.map(({ k }) => bareAddress(k.address))), on = machineOfBot(id);
+    const away = (b?.saved?.chats ?? []).filter((c) => c.open && !here.has(c.term)).map((c) => terminals().find((k) => k.state === "live" && machineOf(k.address) === on && bareAddress(k.address) === c.term)).filter(Boolean);
+    const ks = [...now.tabs.map(({ k }) => k), ...away];
+    const term = mainTermOf(ks.map((k) => ({ term: bareAddress(k.address), own: k.name === termName(id) })), b?.sessions ?? new Map(), b?.cfg?.session ?? null, b?.saved?.chats ?? []);
+    const k = term && ks.find((x) => bareAddress(x.address) === term);
+    return k ? { ...k, agentRuns: Boolean(k.program?.agent) } : null;
+  }
   const on = machineOfBot(id), name = termName(id);
   const k = terminals().find((x) => x.name === name && x.state === "live" && machineOf(x.address) === on);
   return k ? { ...k, agentRuns: Boolean(k.program?.agent) } : null;
@@ -173,7 +181,7 @@ export function terminalOf(id) {
 const titleOf = (address) => panes().find((p) => p.terminal === address)?.title ?? "";
 /** A terminal's title, when Claude gave it one (until then it is the terminal's address or name; a
  *  main's, started with --name, is the bot's name: no chat's own either). */
-const ownTitle = (k, b) => { const t = titleOf(k.address).trim(); return [bareAddress(k.address), k.address, k.name, b.name].includes(t) ? "" : t; };
+const ownTitle = (k, b) => { const t = chatTitle(titleOf(k.address)); return [bareAddress(k.address), k.address, k.name, b.name].includes(t) ? "" : t; };
 // When each chat terminal last had a tab ("<machine>/<terminal>" -> ms), and how long one that lost it is closing.
 const tabSeen = new Map(), CLOSING = 5000;
 const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "online"], idle: ["Idle", "online"] };
@@ -187,15 +195,20 @@ export function chatsOf(b) {
   // One whose tab went a moment ago while it still runs is closing (Claude takes a moment to end).
   for (const term of byTerm.keys()) tabSeen.set(`${b.on ?? ""}/${term}`, at);
   const closing = new Set([...running].filter((term) => !byTerm.has(term) && at - (tabSeen.get(`${b.on ?? ""}/${term}`) ?? 0) < CLOSING));
-  const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: tab.named ? tab.name : ownTitle(k, b), at: k.created_ms })),
+  const own = termName(b.id);
+  const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: ownTitle(k, b), name: tab.named ? tab.name : "", own: k.name === own, at: k.created_ms })),
     b.sessions ?? new Map(), Boolean(now), at, 5, running, closing, b.cfg?.session ?? null);
-  const name = (c, n) => (c.title && c.title !== b.name ? c.title : n ? `${b.name} ${n + 1}` : b.name);
+  // Its name: the person's, else Claude's for it, else the bot's (its main) or "<bot> 2" by its place.
+  const mainId = r.rows.find((c) => c.main)?.id ?? null;
+  const name = (c, n) => c.name || (c.title && c.title !== b.name ? c.title : c.id === mainId ? b.name : `${b.name} ${n + 1}`);
   const live = r.live.map((c, n) => {
     const { tab, k } = byTerm.get(c.term), [word, color] = CHAT_WORD[k.status] ?? CHAT_WORD.idle;
-    return { id: c.id, title: name(c, n), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session };
+    return { id: c.id, title: name(c, n), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session, ...(c.id === mainId ? { main: true } : {}) };
   });
   const byId = new Map(live.map((c) => [c.id, c]));
-  return { live, rows: r.rows.map((c) => byId.get(c.id) ?? { id: c.id, title: c.title || `${b.name} chat`, open: false, at: c.at, session: c.session, ...(c.closing ? { closing: true } : {}) }), saved: r.saved, there: Boolean(now) };
+  const dim = (c) => ({ id: c.id, title: c.name || c.title || (c.main ? b.name : `${b.name} chat`), open: false, at: c.at, session: c.session, ...(c.closing ? { closing: true } : {}), ...(c.main ? { main: true } : {}) });
+  return { live, rows: r.rows.map((c) => byId.get(c.id) ?? dim(c)), saved: r.saved, there: Boolean(now), main: r.main,
+    renames: r.renames.map((x) => ({ ...x, tab: byTerm.get(x.term)?.tab.id })).filter((x) => x.tab) };
 }
 /** The conversation a work item belongs to: the one that made it (the work command and its write
  *  hook keep it), else the one its sub-agents were started from. "main", a chat id or null. */
@@ -222,8 +235,8 @@ export function view(id) {
   // Only its machine's: a work item names a sub-agent as that machine does (its name, or "t7").
   const ts = terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on), term = terminalOf(id);
   const chats = chatsOf(b), chatOf = new Map(chats.saved.chats.map((c) => [c.id, c]));
-  // Its main is its first chat; the others are the rest (in a bot still in the shared Bots space, all of them).
-  const mainChat = term && chats.live[0]?.address === term.address ? chats.live[0].id : null, others = chats.live.filter((c) => c.id !== mainChat);
+  // Its main is its own conversation's chat, wherever its tab is; the others are the rest.
+  const mainChat = term ? chats.live.find((c) => c.address === term.address)?.id ?? null : null, others = chats.live.filter((c) => c.id !== mainChat);
   const titled = new Map(chats.live.map((c) => [c.id, c.title]));
   const live = new Map(), since = new Map(), address = new Map(), times = new Map(agentsNow().map((a) => [a.address, a.since]));
   for (const k of ts) {
@@ -275,14 +288,14 @@ function publish() {
     const stalled = v.items.filter((i) => i.state === "stalled").length, check = v.items.filter((i) => i.state === "tocheck").length;
     // Needs you, then what waits for the person to check, then what runs.
     const note = botNote({ starting: isStarting(b.id), needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", stalled });
-    const tab = v.chats[0]?.tab ?? tabOf(b.id), sp = spaces().find((s) => s.id === spaceOf(b.id));
-    // Its space (every tab of it is the bot's, chat or not), and its rows under it: its chats, the
-    // first its main (a click shows one's tab), and the closed ones, dimmed where they were.
+    const tab = v.chats.find((c) => c.main)?.tab ?? v.chats[0]?.tab ?? tabOf(b.id), sp = spaces().find((s) => s.id === spaceOf(b.id));
+    // Its space (every tab of it is the bot's, chat or not), and its rows under it: its main first,
+    // its chats (a click shows one's tab), and the closed ones, dimmed.
     const working = v.working || (v.chatWorking ? 1 : 0);
     return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working, check, note, starting: isStarting(b.id), tab, machine: b.on,
       dot: faceDot({ starting: isStarting(b.id), needs: v.needs, working, status: v.status }),
       space: sp?.id ?? null, tabs: sp ? sp.tabs.map((t) => t.id) : [tab].filter(Boolean),
-      rows: v.rows.map((c) => (c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at, ...(c.closing ? { closing: true } : {}) })) };
+      rows: v.rows.map((c) => ({ ...(c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at, ...(c.closing ? { closing: true } : {}) }), ...(c.main ? { main: true } : {}) })) };
   });
   if (JSON.stringify(sum) !== JSON.stringify(shared("herdr-claude-bot.bots") ?? [])) setShared("herdr-claude-bot.bots", sum);
 }
@@ -330,6 +343,8 @@ function asked() {
  *  session its own conversation holds (bot.json, which a start resumes) up to date with what runs:
  *  written only when they change. */
 const syncing = inFlight(90000);
+// Tabs named again (tab|name), once each: Herdr takes a moment to say the tab is named.
+const renamed = new Set();
 // What this copy last wrote to each bot's chats.json (key -> { at, saved }): a read that began before keeps it.
 const chatsWrote = new Map();
 /** Writes a bot's chats.json; the bot as read now takes it at once. */
@@ -359,21 +374,25 @@ function chatsSync() {
     const next = { chats: chats.saved.chats, workers: ownWorkers(chats.saved.workers, subs, chatOf, named) };
     const workersMoved = JSON.stringify(next.workers) !== JSON.stringify(b.saved.workers);
     const want = JSON.stringify(next, null, 2) + "\n", had = JSON.stringify(b.saved, null, 2) + "\n";
-    // Its own conversation's session now (a /clear starts another), for the next start to resume.
-    const now = term?.agentRuns ? b.sessions?.get(main) : null, cfgNext = now && (now !== b.cfg.session || !b.cfg.tracked) ? { ...b.cfg, session: now, tracked: true } : null;
+    // Its own conversation's session now, for the next start to resume: syncChats moves it only with a
+    // /clear its main's terminal was seen to make, wherever that tab is. Tracked once the hook wrote it down.
+    const now = chats.main, seen = [...(b.sessions?.values() ?? [])].includes(now);
+    const cfgNext = now && (now !== b.cfg.session || (!b.cfg.tracked && seen)) ? { ...b.cfg, session: now, tracked: true } : null;
+    // A tab whose chat has a name the person gave it, unnamed (resumed, or started again): named again.
+    for (const x of chats.renames) if (!renamed.has(`${x.tab}|${x.name}`)) { renamed.add(`${x.tab}|${x.name}`); run("tab.rename", { id: x.tab, name: x.name }); }
     if (want === had && !cfgNext) continue;
     const mark = syncing.begin(b.id), base = b.saved;
     (async () => {
       if (want !== had) {
-        let out = next;
-        // One closed before a read brought its session (the session hook writes it as Claude starts): looked up now.
+        // One closed before a read brought its session (the session hook writes it as Claude starts):
+        // looked up now; a closed one Claude kept nothing of (closed before anything was said) can't come back (core.js settleChats).
+        let sessions = b.sessions ?? new Map(), kept = null;
         if (next.chats.some((c) => !c.open && !c.session)) {
-          const sessions = parseSessions(await read(`${b.dir}/.claude/sessions.txt`, b.on).catch(() => null));
-          if (sessions.size) b.sessions = sessions;
-          out = { ...out, chats: oneEach(out.chats.map((c) => (!c.open && !c.session && sessions.has(c.term) ? { ...c, session: sessions.get(c.term) } : c)), chats.live[0]?.session ?? b.cfg?.session ?? null, new Set(chats.live.map((c) => c.id))) };
+          const read2 = parseSessions(await read(`${b.dir}/.claude/sessions.txt`, b.on).catch(() => null));
+          if (read2.size) b.sessions = sessions = read2;
         }
-        // A closed chat Claude kept nothing of (closed before anything was said) can't come back: not listed.
-        if (out.chats.some((c) => !c.open)) { const kept = await conversations(b.dir, b.on).catch(() => null); if (kept) out = { ...out, chats: out.chats.filter((c) => c.open || kept.has(c.session)) }; }
+        if (next.chats.some((c) => !c.open)) kept = await conversations(b.dir, b.on).catch(() => null);
+        const out = { ...next, chats: settleChats(next.chats, sessions, kept, new Set(chats.live.map((c) => c.id)), chats.main) };
         // Changed meanwhile (a chat started, a row taken off, a read): the next tick syncs from that.
         if ((get(b.id) ?? b).saved !== base) return;
         await saveChats(b, out);
@@ -736,8 +755,12 @@ export async function open(id, cx) {
     const running = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === on).map((k) => bareAddress(k.address)));
     const back = chatsBack(chatsOf(b).saved.chats, kept, running, b.session);
     const address = await startIn(b, argv, termName(id), tabId(b));
+    // Written down at once, as every chat started here is: its terminal holds its session from the start.
+    const saved = (get(id) ?? b).saved ?? parseChats(null);
+    await saveChats(b, startedChat(saved, saved.chats.find((c) => c.session === b.session) ?? null, b.session, bareAddress(address), Date.now())).catch(() => {});
     changed();
-    reveal(address, 40, cx);
+    // Its tab first (only where it shows: the main is its own conversation wherever its tab is).
+    reveal(address, 40, cx, true, 1);
     for (const c of back) await startChat(b, c, cx, false).catch(() => {});
   } catch (e) {
     notify({ title: "Couldn't start the bot", body: String(e?.message ?? e), level: "error" });
@@ -778,9 +801,7 @@ async function startChat(b, chat, cx, show = true, index = null) {
   const argv = ["claude", "--system-prompt-snapshot", "off", ...(chat ? ["--resume", session] : ["--session-id", session])];
   const address = await startIn(b, argv, chatName(b), tabId(b));
   // Written down at once (its session hook comes a moment later): the open chat it is, in its place.
-  const saved = (get(b.id) ?? b).saved ?? parseChats(null), now = { id: chat?.id ?? session, session, term: bareAddress(address), title: chat?.title || "", open: true, at: Date.now() };
-  const chats = saved.chats.some((c) => c.id === now.id) ? saved.chats.map((c) => (c.id === now.id ? now : c)) : [...saved.chats, now];
-  await saveChats(b, { chats, workers: saved.workers }).catch(() => {});
+  await saveChats(b, startedChat((get(b.id) ?? b).saved ?? parseChats(null), chat, session, bareAddress(address), Date.now())).catch(() => {});
   changed();
   reveal(address, 40, cx, show, index);
   return address;
@@ -799,11 +820,8 @@ export async function chat(id, chatId, cx) {
     if (chatId) {
       c = (b.saved ?? parseChats(null)).chats.find((x) => x.id === chatId) ?? null;
       if (!c?.session || !(await conversations(b.dir, b.on)).has(c.session)) throw new Error("Claude no longer has that conversation.");
-      const { live, rows } = chatsOf(b), running = live.find((x) => x.id === chatId);
+      const { live } = chatsOf(b), running = live.find((x) => x.id === chatId);
       if (running) { reveal(running.address, 10, cx); return; }
-      // Its tab where its row is: after the open ones above it.
-      const at = rows.findIndex((x) => x.id === chatId);
-      if (at >= 0) index = rows.slice(0, at).filter((x) => x.open).length + 1;
     }
     await startChat(b, c, cx, true, index);
   } catch (e) { notify({ title: chatId ? "Couldn't resume the chat" : "Couldn't start a chat", body: String(e?.message ?? e), level: "error" }); }
@@ -820,6 +838,28 @@ export async function forget(id, chat, back = false) {
   await saving.catch(() => {});
   changed();
 }
+/** Makes one of a bot's open chats its main: the conversation bot.json names (the next start
+ *  resumes it), and so the first row; the main it was is one of its chats from then on. Its tabs
+ *  stay where they are. */
+export async function makeMain(id, chatId) {
+  if (!get(id)) await load();
+  const b = get(id), c = b?.saved?.chats.find((x) => x.id === chatId);
+  if (!b || !c?.session || !c.open || c.session === b.cfg.session) return;
+  const cfg = { ...b.cfg, session: c.session, tracked: true };
+  if (!(await put(`${b.dir}/bot.json`, JSON.stringify(cfg, null, 2) + "\n", b.on))) { notify({ title: "Couldn't make it the main", body: "bot.json changed meanwhile. Try again.", level: "error" }); return; }
+  b.cfg = cfg; b.session = c.session;
+  publish();
+  changed();
+}
+/** A chat another mod asked to make its bot's main, once: { id, chat }. */
+let seenMain = 0;
+export function takeMain() {
+  const want = shared("herdr-claude-bot.main");
+  if (!want?.id || !want.chat || want.at <= seenMain || Date.now() - want.at > 5000) return null;
+  seenMain = want.at;
+  return want;
+}
+
 /** What another mod asked to take off a list or put back, once: { id, chat, back }. */
 let seenForget = 0;
 export function takeForget() {

@@ -312,7 +312,9 @@ export default class Sidebar extends View {
   chats(t, b, here) {
     const rows = b.rows ?? [], u = this.undo?.bot === b.id ? this.undo : null;
     const line = (el) => el.relative().pl(44).child(div().absolute().left(21).top(0).bottom(0).w(1).bg(t.border));
-    const first = rows.find((c) => c.open)?.id;
+    // The bot's main conversation: its own row, first, wherever its tab is.
+    const mainTag = () => div().flex_none().h(16).px(5).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim)
+      .tooltip("The bot's main conversation: right-click another chat to make it the main").child("main");
     const out = rows.filter((c) => !(u && c.id === u.chat)).map((c) => {
       if (c.open) return line(h_flex().id(`chat-${c.id}`).h(28).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
         .when(Boolean(c.tab) && c.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(c.title)
@@ -320,10 +322,11 @@ export default class Sidebar extends View {
           const sp = c.tab ? spaces().find((s) => s.tabs.some((x) => x.id === c.tab)) : null;
           if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); showPanel("bot-work"); }
         })
+        // Make main, Rename…, Close (herdr-claude-bot's menu, as the bot's): only an open chat's row has one.
+        .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: 112, props: { part: "chatmenu", id: b.id, chat: c.id, tab: c.tab, main: Boolean(c.main) } }))
         .child(div().size(7).flex_none().rounded(4).bg(toneColor(t, c.tone) ?? t.dim))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(c.tab === here ? t.foreground : t.muted).child(c.title))
-        .when(c.id === first, (el) => el.child(div().flex_none().h(16).px(5).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim)
-          .tooltip("The first tab is the bot's main conversation: drag another tab first to change it").child("main")))
+        .when(Boolean(c.main), (el) => el.child(mainTag()))
         .child(div().flex_none().text_size(11).text_color(c.tone === "blocked" ? t.blocked : t.dim).child(c.note)));
       // Being resumed (its Resume clicked): a spinner and "Resuming…" until it is open (20 s at most).
       const r = this.resuming;
@@ -340,6 +343,7 @@ export default class Sidebar extends View {
         .on_hover((h, cx) => { if (h) this.hovered = key; else if (this.hovered === key) this.hovered = null; cx.notify(); })
         .child(div().size(7).flex_none().rounded(4).border_1().border_color(t.dim))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.dim).child(c.title))
+        .when(Boolean(c.main) && !hover, (el) => el.child(mainTag()))
         .when(hover, (el) => el
           .child(this.dimButton(t, `${key}-back`, "history", "Resume it here", (cx) => {
             const at = Date.now();
@@ -348,7 +352,7 @@ export default class Sidebar extends View {
             cx.timer.after(20000, (cx) => { if (this.resuming?.at === at) { this.resuming = null; cx.notify(); } });
             cx.notify();
           }))
-          .child(this.dimButton(t, `${key}-x`, "x", "Remove from the list (Claude keeps the conversation)", (cx) => {
+          .when(!c.main, (el) => el.child(this.dimButton(t, `${key}-x`, "x", "Remove from the list (Claude keeps the conversation)", (cx) => {
             const at = Date.now();
             setShared("herdr-claude-bot.forget", { id: b.id, chat: c.id, at });
             this.undo = { bot: b.id, chat: c.id, title: c.title, at, index: rows.indexOf(c) };
@@ -358,7 +362,7 @@ export default class Sidebar extends View {
               this.undo = null; cx.notify();
             });
             cx.notify();
-          }))));
+          })))));
     });
     // Just removed: an Undo where it was, for a few seconds.
     if (u) out.splice(Math.min(u.index, out.length), 0, line(h_flex().id(`undo-${b.id}`).h(28).pr(4).gap(8).items_center().rounded(6).text_size(12).text_color(t.dim)
