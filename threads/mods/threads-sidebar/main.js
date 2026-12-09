@@ -294,6 +294,9 @@ export default class Sidebar extends View {
     b = this.withoutForgotten(b);
     const r = this.resuming;
     if (r?.bot === b.id && (b.rows ?? []).some((c) => c.id === r.chat && c.open)) this.resuming = null;
+    // Running: the click's Starting… is over, so closing it soon after says Not running at once.
+    // Not on the engine's own `starting`: its list may say off again before the bot runs.
+    if (this.startingAt?.[b.id] && b.status !== "off") { const { [b.id]: _, ...rest } = this.startingAt; this.startingAt = rest; }
     const s = this.startingAt?.[b.id] ?? 0;
     return !b.starting && b.status === "off" && Date.now() - s < 20000 ? { ...b, starting: true, note: "Starting…" } : b;
   }
