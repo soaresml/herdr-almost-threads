@@ -239,7 +239,13 @@ export default class Sidebar extends View {
    *  machine, then herdr-claude-bot shows it there (or starts it: no space yet) and the panel's Bots
    *  tab. Not left to herdr-claude-bot alone: its reply can come late, and the panel puts its Bots
    *  tab away while another tab is shown. */
-  showBot(b) {
+  showBot(b, cx) {
+    // One not running says Starting… at once, not when the engine gets to it (20 s at most).
+    if (cx && b.status === "off" && !b.starting) {
+      this.startingAt = { ...this.startingAt, [b.id]: Date.now() };
+      cx.timer.after(20000, (cx) => cx.notify());
+      cx.notify();
+    }
     const sp = b.space ? spaces().find((s) => s.id === b.space) : b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
     if (sp) { if (!sp.active) run("space.select", { id: sp.id }); if (!b.space) run("tab.select", { id: b.tab }); }
     setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() });
@@ -257,17 +263,18 @@ export default class Sidebar extends View {
       .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
           .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
-      .children(list.map((x) => this.withoutForgotten(x)).flatMap((b) => {
+      .children(list.map((x) => this.asShown(x)).flatMap((b) => {
         // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
-        const color = b.starting ? t.dim : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
+        const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
         return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
           .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
-          .on_click(() => this.showBot(b))
+          .on_click((_e, cx) => this.showBot(b, cx))
           .on_mouse_down("right", () => this.botMenu(b))
           .child(botFaceDot(b, 28, t, listsChats(b, this.undo)))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
             .child(h_flex().min_w(0).gap(4).items_center()
+              .when(Boolean(b.starting), (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
               .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
               .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
       }))
@@ -280,6 +287,16 @@ export default class Sidebar extends View {
 
   /** A bot as its rows show: without a closed chat taken off its list for 10 s after its Undo went
    *  (another copy of herdr-claude-bot may still publish it until that copy reads its list again). */
+  /** A bot as the list shows it: without the chats just taken off it (withoutForgotten), Starting…
+   *  from the click on one not running until the engine says so or it runs (20 s at most), and a
+   *  chat being resumed forgotten once it is open. */
+  asShown(b) {
+    b = this.withoutForgotten(b);
+    const r = this.resuming;
+    if (r?.bot === b.id && (b.rows ?? []).some((c) => c.id === r.chat && c.open)) this.resuming = null;
+    const s = this.startingAt?.[b.id] ?? 0;
+    return !b.starting && b.status === "off" && Date.now() - s < 20000 ? { ...b, starting: true, note: "Starting…" } : b;
+  }
   withoutForgotten(b) {
     const now = Date.now(), gone = (this.forgot ?? []).filter((f) => f.bot === b.id && f.until > now);
     return gone.length ? { ...b, rows: (b.rows ?? []).filter((c) => c.open || !gone.some((f) => f.chat === c.id)) } : b;
@@ -305,6 +322,12 @@ export default class Sidebar extends View {
         .when(c.id === first, (el) => el.child(div().flex_none().h(16).px(5).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim)
           .tooltip("The first tab is the bot's main conversation: drag another tab first to change it").child("main")))
         .child(div().flex_none().text_size(11).text_color(c.tone === "blocked" ? t.blocked : t.dim).child(c.note)));
+      // Being resumed (its Resume clicked): a spinner and "Resuming…" until it is open (20 s at most).
+      const r = this.resuming;
+      if (r?.bot === b.id && r.chat === c.id && Date.now() - r.at < 20000) return line(h_flex().id(`resuming-${b.id}-${c.id}`).h(28).pr(8).gap(8).items_center().rounded(6).tooltip(`Resuming ${c.title}`)
+        .child(svg(ICON("spinner")).size(10).flex_none().text_color(t.working).spin(900))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.dim).child(c.title))
+        .child(div().flex_none().text_size(11).text_color(t.working).child("Resuming…")));
       // Its tab closed a moment ago, Claude still ending: a dim row, nothing to do with it yet.
       if (c.closing) return line(h_flex().id(`closing-${b.id}-${c.id}`).h(28).pr(4).gap(8).items_center().rounded(6).tooltip(`Closing: ${c.title}`)
         .child(div().size(7).flex_none().rounded(4).border_1().border_color(t.dim))
@@ -315,7 +338,13 @@ export default class Sidebar extends View {
         .child(div().size(7).flex_none().rounded(4).border_1().border_color(t.dim))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.dim).child(c.title))
         .when(hover, (el) => el
-          .child(this.dimButton(t, `${key}-back`, "history", "Resume it here", () => setShared("herdr-claude-bot.chat", { id: b.id, chat: c.id, at: Date.now() })))
+          .child(this.dimButton(t, `${key}-back`, "history", "Resume it here", (cx) => {
+            const at = Date.now();
+            setShared("herdr-claude-bot.chat", { id: b.id, chat: c.id, at });
+            this.resuming = { bot: b.id, chat: c.id, at };
+            cx.timer.after(20000, (cx) => { if (this.resuming?.at === at) { this.resuming = null; cx.notify(); } });
+            cx.notify();
+          }))
           .child(this.dimButton(t, `${key}-x`, "x", "Remove from the list (Claude keeps the conversation)", (cx) => {
             const at = Date.now();
             setShared("herdr-claude-bot.forget", { id: b.id, chat: c.id, at });
@@ -600,7 +629,7 @@ export default class Sidebar extends View {
     return [...list.map((b) => {
       return div().id(`rail-bot-${b.id}`).relative().size(34).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
         .when(Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
-        .on_click(() => this.showBot(b))
+        .on_click((_e, cx) => this.showBot(b, cx))
         .on_mouse_down("right", () => this.botMenu(b))
         .child(botFaceDot(b, 22, t));
     }), div().flex_none().w(20).h(1).my(2).bg(t.border)];

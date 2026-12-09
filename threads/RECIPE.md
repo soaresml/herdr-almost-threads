@@ -53,8 +53,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   bottom right a 9 px dot with a 2 px `chrome` edge, core.js `faceDot`: `blocked` while it needs
   you, `working` while it or a sub-agent works, `ansi2` while it runs free for more (not while its chats are listed: their dots say so),
   none while it starts or isn't running: its words say so), its name, and what matters most
-  (Needs you in `blocked`, Working in `working`, else `dim`). A click shows the bot, starting it when
-  it isn't running, and the panel's Bot tab: a running bot's space is shown by the click itself
+  (Needs you in `blocked`, Working in `working`, else `dim`; "Starting…" in `working` after an 11 px
+  spinner, from the click on one not running until it runs, 20 s at most, not waiting for the
+  engine to say so). A click shows the bot, starting it when it isn't running, and the panel's Bot tab: a running bot's space is shown by the click itself
   (`space.select`, at the tab it shows, on whichever machine), then herdr-claude-bot does the rest
   (or starts it). A bot is a Herdr space of its own (named after it, its folder the bot's), which
   isn't listed among the spaces; each of its chats is a tab there, the first its main. Under it, as
@@ -71,7 +72,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   ends, up to 5 s after its tab went, the same row without buttons, tooltip "Closing: <name>":
   core.js `syncChats` `closing`, so the rows don't fold and come back); under the
   pointer `hover` behind it and two 22 px buttons (`muted`, `raised` under the pointer): `history`
-  resumes it in its place (`herdr-claude-bot.chat`; its tab moved there), `x` takes it off the list
+  resumes it in its place (`herdr-claude-bot.chat`; its tab moved there; meanwhile the row has a
+  10 px `working` spinner for its ring and "Resuming…" in `working` on the right, no buttons, until
+  it is open, 20 s at most), `x` takes it off the list
   (`herdr-claude-bot.forget`; Claude keeps the conversation), with no question: for 5 s an "Undo"
   row stands where it was ("Removed "<name>"", 12 px `dim`, Undo in `foreground`), and for 10 s
   after it the row stays away whatever the list says (a copy may still publish it). Right-click (and
