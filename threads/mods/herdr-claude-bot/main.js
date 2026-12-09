@@ -285,10 +285,13 @@ export default class Bots extends View {
   takeOpen(cx) {
     if (this.part !== "engine" && engineShown()) return;
     const want = B.takeOpen();
-    if (want && !B.revealNow(want, cx)) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.open(want, cx); });
+    // A bot already read acts at once, then reads again (seconds, and its program call slows the
+    // start's own calls when they run together); one not read yet is read first.
+    const act = (id, fn) => cx.spawn(async (cx) => { const known = Boolean(B.get(id)); if (!known) await B.tick(this, cx, true); await fn(cx); if (known) await B.tick(this, cx, true); });
+    if (want && !B.revealNow(want, cx)) act(want, (cx) => B.open(want, cx));
     // A chat asked for (New chat, or a closed one back from the sidebar).
     const c = B.takeChat();
-    if (c) cx.spawn(async (cx) => { await B.tick(this, cx, true); await B.chat(c.id, c.chat, cx); });
+    if (c) act(c.id, (cx) => B.chat(c.id, c.chat, cx));
     // A closed chat taken off its list, or put back (its Undo).
     const f = B.takeForget();
     if (f) cx.spawn(async () => { await B.forget(f.id, f.chat, f.back === true); });

@@ -582,8 +582,11 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - A request to show a bot (`herdr-claude-bot.open`, `{ id, at }`, good for 5 s) is taken by the
   engine part when the layout shows one (the panel's copy is put away while the bot's tab isn't
   shown, and a copy put away drops its pending work), else by any copy; asked as a copy draws and
-  every 2 s. A running bot's tab is shown at once, with no read first; one that isn't running is
-  read and started. Showing a bot writes the list other mods read at once, so a panel finds its tab.
+  every 2 s (a shared value redraws every mod: taken at once). A running bot's tab is shown at once,
+  with no read first; one that isn't running is started from its own bot.json and CLAUDE.md read
+  then, and the read of every bot comes after (run together, its program call slowed the start's
+  own calls: 3.9 s from the click to its tab before, 1.4 s after). A chat asked for
+  (`herdr-claude-bot.chat`, a new one or a closed one back) goes the same way (3.7 s to 1.0 s). Showing a bot writes the list other mods read at once, so a panel finds its tab.
 - The bot writes work items with its work command (`work.js`, sh and awk, put in each bot's
   `.claude/work`): `new "<title>" --project <folder> [--worker <name>] [--task <text>]` takes the
   next number under a lock (`.claude/work.lock`, so two conversations never take one), `set <id>

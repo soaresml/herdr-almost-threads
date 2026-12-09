@@ -695,9 +695,15 @@ export async function open(id, cx) {
   // The lists say "Starting…" under it meanwhile (on another machine a start takes many slow calls).
   publish();
   try {
-    await load();
+    // Its own bot.json and CLAUDE.md as they are now (a /clear moved its session, an edit its
+    // projects), not a read of every bot (seconds: tick reads the rest meanwhile).
     const b = get(id);
     if (!b) throw new Error("This bot's folder is gone.");
+    const [cfgText, claude] = await Promise.all([read(`${b.dir}/bot.json`, b.on), read(`${b.dir}/CLAUDE.md`, b.on)]);
+    let cfg = null;
+    try { cfg = JSON.parse(cfgText ?? "null"); } catch {}
+    if (!cfg?.name) throw new Error("This bot's folder is gone.");
+    Object.assign(b, { cfg, session: cfg.session, name: cfg.name, look: lookOf(cfg, b.folder), claude });
     const dir = b.dir, on = b.on;
     if (!b.session) {
       b.session = crypto.randomUUID();
