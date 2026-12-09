@@ -661,6 +661,11 @@ export function inFlight(ms) {
     done(key, mark) { if (marks.get(key) === mark) marks.delete(key); },
   };
 }
+/** Whether a read of one machine's bots, begun at `began`, goes over the list: not when the list
+ *  holds a read of it begun later (`took`). Not only the latest read: one begun later by a copy that
+ *  closed never ends, and would hold the list (and a dialog waiting for it) empty for good. */
+export const takesRead = (took, began) => began >= (took ?? 0);
+
 /** `remote`: another machine is connected; a watch sees only this computer's folder, so its bots are
  *  read every 30 s whatever watches here. */
 export function tickPlan({ now, force = false, dirty = false, stale = 0, loadedAt = 0, readingSince = 0, reader = Infinity, bots = 0, watcher = null, remote = false }) {

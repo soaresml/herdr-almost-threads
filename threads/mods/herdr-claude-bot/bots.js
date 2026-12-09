@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, overlayMarks, takesRead } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -117,18 +117,21 @@ async function loadOn(on, began = Date.now()) {
   return { out, removed: found.trash.filter((n) => removedOf(n)).length };
 }
 
-let loads = 0, localAt = 0;
+let localAt = 0;
+const took = new Map(); // machine ("" for this computer) -> when the read whose bots the list holds began
 /** `remoteOnly`: the other machines alone (nothing can be watched there, so they are read every 30 s;
  *  this computer's folder is watched, and read on a change or every 5 minutes). */
 async function load(remoteOnly = false) {
   // Every machine at once, each shown as soon as it is read: one slow, unreachable or never
   // answering (its call made by a copy that closed) holds back neither the others nor the panel,
-  // and keeps its bots as last read. Only the latest read lays what it found over the list.
-  const ons = machinesNow(), got = new Map(), mine = ++loads, began = Date.now();
+  // and keeps its bots as last read. A machine's bots are laid over the list unless a read begun
+  // later brought them already (core.js takesRead: one begun later by a copy that closed never ends).
+  const ons = machinesNow(), began = Date.now();
   await Promise.all(ons.filter((on) => on || !remoteOnly).map((on) => loadOn(on, began).catch(() => null).then((r) => {
-    got.set(on, r);
     if (!on && r) localAt = began;
-    if (mine === loads) take(ons, got);
+    if (!r || !takesRead(took.get(on ?? ""), began)) return;
+    took.set(on ?? "", began);
+    take(ons, new Map([[on, r]]));
   })));
 }
 function take(ons, got) {
@@ -985,8 +988,9 @@ export async function purge(key) {
 }
 
 export async function remove(id) {
-  const b = get(id);
-  if (!b || !/^[a-z0-9-]+$/.test(b.folder)) throw new Error("No such bot.");
+  // One this copy hasn't read yet (a dialog opened as the list is read again): its folder by its key.
+  const { on, name } = splitKey(id), b = get(id) ?? { on, folder: name, dir: dirOf(id) };
+  if (!b.dir || !/^[a-z0-9-]+$/.test(b.folder ?? "")) throw new Error("No such bot.");
   const mark = starting.begin(id);
   if (!mark) throw new Error("It is starting. Try again in a moment.");
   try {

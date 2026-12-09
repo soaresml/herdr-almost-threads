@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -259,6 +259,18 @@ ok("the bots' list follows what runs whatever a read does", () => {
   assert.equal(tickPlan({ ...read, readingSince: now - 15000, reader: Infinity, stale: now - 100 }).load, false);
   // Nothing read yet: nothing to publish.
   assert.deepEqual(tickPlan({ now, bots: 0 }), { publish: false, load: true, watch: false });
+});
+ok("a read goes over the list unless one begun later did, not only the latest read", () => {
+  assert.equal(takesRead(undefined, 100), true);
+  assert.equal(takesRead(100, 200), true);
+  assert.equal(takesRead(200, 100), false);
+  // Read 1 begins, then read 2 (by a menu that closed: it never ends): read 1 still goes over the
+  // list, so a dialog waiting for its bot gets it.
+  const took = new Map(), take = (began) => { if (!takesRead(took.get(""), began)) return false; took.set("", began); return true; };
+  assert.equal(take(100), true);
+  // Read 2 ending after it (it did end): its bots are newer, taken; read 1 coming last is not.
+  assert.equal(take(200), true);
+  assert.equal(take(100), false);
 });
 ok("the folder watch moves to a copy that ticks when its own stops", () => {
   const now = 1_000_000, read = { now, loadedAt: now - 5000, bots: 2 };

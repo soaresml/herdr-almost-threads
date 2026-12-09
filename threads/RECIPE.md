@@ -80,7 +80,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   after it the row stays away whatever the list says (a copy may still publish it). Right-click (and
   the rail's): Show, New chat, Edit…, Clear closed chats (while it lists any),
   Remove… (a dialog names the sub-agents that stop with it; the bot ends, its space closes and its
-  folder moves to `~/.herdr-claude-bot/trash`); a 220 px popup, 137 px tall (168 with the fifth
+  folder moves to `~/.herdr-claude-bot/trash`; its name comes from the shared list at once and the
+  removal needs only its key, so it never waits on the dialog's own read of the bots); a 220 px popup, 137 px tall (168 with the fifth
   row). Herdr's own tab and terminal menus, keys, + and renaming do what they always do. Not among search results.
   While the listed machine keeps any removed bots (`herdr-claude-bot.removedBy`, per machine), a last
   30 px row in `dim` (trash icon, "Recently removed", that machine's count) opens the Recently

@@ -1120,7 +1120,10 @@ export default class Bots extends View {
   }
 
   removeDialog(t) {
-    const id = props().id, b = B.get(id), close = () => closeOverlay(props().overlay);
+    // Its name from the list the engine shares, at once: this copy's own read can be held up (a read
+    // begun by a copy that closed, another machine that doesn't answer); remove needs only its key.
+    const id = props().id, listed = (shared("herdr-claude-bot.bots") ?? []).find((x) => x.id === id);
+    const b = B.get(id) ?? (listed ? { name: listed.name } : null), close = () => closeOverlay(props().overlay);
     const running = b ? B.stoppingWith(id) : [];
     const go = (_e, cx) => {
       if (this.busy || !b) return;
