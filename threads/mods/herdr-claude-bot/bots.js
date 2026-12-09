@@ -171,23 +171,28 @@ const titleOf = (address) => panes().find((p) => p.terminal === address)?.title 
 /** A terminal's title, when Claude gave it one (until then it is the terminal's address or name; a
  *  main's, started with --name, is the bot's name: no chat's own either). */
 const ownTitle = (k, b) => { const t = titleOf(k.address).trim(); return [bareAddress(k.address), k.address, k.name, b.name].includes(t) ? "" : t; };
+// When each chat terminal last had a tab ("<machine>/<terminal>" -> ms), and how long one that lost it is closing.
+const tabSeen = new Map(), CLOSING = 5000;
 const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "online"], idle: ["Idle", "online"] };
 /** A bot's chats now: { live: [{ id, title, address, tab, status, word, color, session }] in tab
  *  order (the first is its main), rows: the live ones and the closed ones listed, in their order
  *  ({ id, title, open, at }), saved: chats.json as it should be, there: its space is open }. */
 export function chatsOf(b) {
-  const now = spaceNow(b.id), tabs = now?.tabs ?? [], byTerm = new Map(tabs.map((x) => [bareAddress(x.k.address), x]));
+  const now = spaceNow(b.id), tabs = now?.tabs ?? [], byTerm = new Map(tabs.map((x) => [bareAddress(x.k.address), x])), at = Date.now();
   // A chat whose terminal still runs isn't closed, wherever its tab went.
   const running = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on).map((k) => bareAddress(k.address)));
+  // One whose tab went a moment ago while it still runs is closing (Claude takes a moment to end).
+  for (const term of byTerm.keys()) tabSeen.set(`${b.on ?? ""}/${term}`, at);
+  const closing = new Set([...running].filter((term) => !byTerm.has(term) && at - (tabSeen.get(`${b.on ?? ""}/${term}`) ?? 0) < CLOSING));
   const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: tab.named ? tab.name : ownTitle(k, b), at: k.created_ms })),
-    b.sessions ?? new Map(), Boolean(now), Date.now(), 5, running);
+    b.sessions ?? new Map(), Boolean(now), at, 5, running, closing);
   const name = (c, n) => (c.title && c.title !== b.name ? c.title : n ? `${b.name} ${n + 1}` : b.name);
   const live = r.live.map((c, n) => {
     const { tab, k } = byTerm.get(c.term), [word, color] = CHAT_WORD[k.status] ?? CHAT_WORD.idle;
     return { id: c.id, title: name(c, n), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session };
   });
   const byId = new Map(live.map((c) => [c.id, c]));
-  return { live, rows: r.rows.map((c) => byId.get(c.id) ?? { id: c.id, title: c.title || `${b.name} chat`, open: false, at: c.at, session: c.session }), saved: r.saved, there: Boolean(now) };
+  return { live, rows: r.rows.map((c) => byId.get(c.id) ?? { id: c.id, title: c.title || `${b.name} chat`, open: false, at: c.at, session: c.session, ...(c.closing ? { closing: true } : {}) }), saved: r.saved, there: Boolean(now) };
 }
 /** The conversation a work item belongs to: the one that made it (the work command and its write
  *  hook keep it), else the one its sub-agents were started from. "main", a chat id or null. */
@@ -274,7 +279,7 @@ function publish() {
     return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working, check, note, starting: isStarting(b.id), tab, machine: b.on,
       dot: faceDot({ starting: isStarting(b.id), needs: v.needs, working, status: v.status }),
       space: sp?.id ?? null, tabs: sp ? sp.tabs.map((t) => t.id) : [tab].filter(Boolean),
-      rows: v.rows.map((c) => (c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at })) };
+      rows: v.rows.map((c) => (c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at, ...(c.closing ? { closing: true } : {}) })) };
   });
   if (JSON.stringify(sum) !== JSON.stringify(shared("herdr-claude-bot.bots") ?? [])) setShared("herdr-claude-bot.bots", sum);
 }

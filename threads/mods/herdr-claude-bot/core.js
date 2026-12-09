@@ -493,9 +493,11 @@ export const chatTitle = (raw) => { const t = (raw ?? "").replace(/^[^\p{L}\p{N}
  *  its chats stay open, to come back with it in their order. Closed ones listed: the last `keep`
  *  closed, with a session to resume, not taken off the list (`gone`: when; kept a minute for its
  *  Undo); one closed before its session was known is kept a minute, unlisted, for chatsSync to
- *  look it up. `running`: the terminals still running (one is never closed, wherever its tab went). Returns { saved: the new chats.json, in the order the rows show, live: [chat] in `live`'s
+ *  look it up. `running`: the terminals still running (one is never closed, wherever its tab went).
+ *  `closing`: those whose tab went a moment ago, still running as Claude ends: an open chat there is
+ *  listed as closing (`closing: true`, a dim row), so its row doesn't go and come back. Returns { saved: the new chats.json, in the order the rows show, live: [chat] in `live`'s
  *  order, closed: [chat] listed, rows: [chat] the live and closed ones in their order }. */
-export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, running = new Set()) {
+export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, running = new Set(), closing = new Set()) {
   const chats = saved.chats.map((c) => ({ ...c })), seen = new Set();
   const shown = live.map((k) => {
     const session = sessions.get(k.term) ?? null;
@@ -538,8 +540,10 @@ export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, runn
   }
   for (const c of chats) if (keepIds.has(c.id) && !order.includes(c.id)) order.push(c.id);
   const byId = new Map(chats.map((c) => [c.id, c])), out = order.map((id) => byId.get(id));
-  const listed = new Set([...shown, ...closed]);
-  return { saved: { chats: out, workers: saved.workers }, live: shown, closed: out.filter((c) => closed.includes(c)), rows: out.filter((c) => listed.has(c)) };
+  const ending = new Set(chats.filter((c) => c.open && !seen.has(c.id) && spaceThere && running.has(c.term) && closing.has(c.term)));
+  const listed = new Set([...shown, ...closed, ...ending]);
+  return { saved: { chats: out, workers: saved.workers }, live: shown, closed: out.filter((c) => closed.includes(c)),
+    rows: out.filter((c) => listed.has(c)).map((c) => (ending.has(c) ? { ...c, open: false, closing: true } : c)) };
 }
 
 /** Takes a closed chat off the list (`gone`: now) or puts it back (null). `chat` "*": every closed one. */

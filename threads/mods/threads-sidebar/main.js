@@ -227,7 +227,7 @@ export default class Sidebar extends View {
   isBot(th) { return (shared("herdr-claude-bot.bots") ?? []).some((b) => (b.tabs ?? [b.tab]).includes(th.id)); }
   /** A bot's menu (herdr-claude-bot's), as tall as its rows: a fifth while it has closed chats listed. */
   botMenu(b) {
-    const closed = (b.rows ?? []).some((c) => !c.open);
+    const closed = (b.rows ?? []).some((c) => !c.open && !c.closing);
     openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: closed ? 168 : 137, props: { part: "menu", id: b.id } });
   }
 
@@ -305,6 +305,10 @@ export default class Sidebar extends View {
         .when(c.id === first, (el) => el.child(div().flex_none().h(16).px(5).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(10.5).text_color(t.dim)
           .tooltip("The first tab is the bot's main conversation: drag another tab first to change it").child("main")))
         .child(div().flex_none().text_size(11).text_color(c.tone === "blocked" ? t.blocked : t.dim).child(c.note)));
+      // Its tab closed a moment ago, Claude still ending: a dim row, nothing to do with it yet.
+      if (c.closing) return line(h_flex().id(`closing-${b.id}-${c.id}`).h(28).pr(4).gap(8).items_center().rounded(6).tooltip(`Closing: ${c.title}`)
+        .child(div().size(7).flex_none().rounded(4).border_1().border_color(t.dim))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.dim).child(c.title)));
       const key = `dim-${b.id}-${c.id}`, hover = this.hovered === key;
       return line(h_flex().id(key).h(28).pr(4).gap(8).items_center().rounded(6).hover((s) => s.bg(t.hover)).tooltip(`Closed ${ago(c.at)}: ${c.title}`)
         .on_hover((h, cx) => { if (h) this.hovered = key; else if (this.hovered === key) this.hovered = null; cx.notify(); })

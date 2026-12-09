@@ -67,7 +67,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   is shown, else "<bot> 2"), on the first a 16 px "main" tag (10.5 px `dim`, 1 px `border`, 4 px
   corners) and the bot's words for its state on the right (11 px: Working, Needs you, Replied,
   Idle); a click shows its tab and the panel's Bot tab. A chat whose tab was closed (its space
-  open) stays where its row was, dimmed: a 7 px ring in `dim` and its name in `dim`; under the
+  open) stays where its row was, dimmed: a 7 px ring in `dim` and its name in `dim` (while Claude
+  ends, up to 5 s after its tab went, the same row without buttons, tooltip "Closing: <name>":
+  core.js `syncChats` `closing`, so the rows don't fold and come back); under the
   pointer `hover` behind it and two 22 px buttons (`muted`, `raised` under the pointer): `history`
   resumes it in its place (`herdr-claude-bot.chat`; its tab moved there), `x` takes it off the list
   (`herdr-claude-bot.forget`; Claude keeps the conversation), with no question: for 5 s an "Undo"

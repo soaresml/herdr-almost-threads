@@ -1215,6 +1215,23 @@ ok("a bot's face: its dot says needs you, then working, then free for more; none
   assert.equal(faceDot({ status: "off", needs: 1 }), "blocked");
   assert.equal(faceDot({ starting: true, status: "off", needs: 1 }), null);
 });
+ok("a chat whose tab just closed stays listed as closing while Claude ends, then closed", () => {
+  const saved = { chats: [
+    { id: "m", session: "aaaaaaaa-1", term: "t1", title: "Main", open: true, at: 1 },
+    { id: "two", session: "bbbbbbbb-2", term: "t2", title: "Two", open: true, at: 2 } ], workers: {} };
+  const sess = new Map([["t1", "aaaaaaaa-1"], ["t2", "bbbbbbbb-2"]]), tabs = [{ term: "t1", title: "Main", at: 1 }];
+  const rows = (r) => r.rows.map((c) => `${c.id}:${c.closing ? "closing" : c.open ? "open" : "closed"}`);
+  // Its tab gone, its terminal still running (Claude ending): listed as closing, still open in chats.json.
+  let r = syncChats(saved, tabs, sess, true, 1000, 5, new Set(["t1", "t2"]), new Set(["t2"]));
+  assert.deepEqual(rows(r), ["m:open", "two:closing"]);
+  assert.equal(r.saved.chats.find((c) => c.id === "two").open, true);
+  // Not just closed (its tab went long ago: moved elsewhere, still running): not listed, as before.
+  r = syncChats(saved, tabs, sess, true, 1000, 5, new Set(["t1", "t2"]));
+  assert.deepEqual(rows(r), ["m:open"]);
+  // Ended: closed, with its Resume.
+  r = syncChats(saved, tabs, sess, true, 1500, 5, new Set(["t1"]), new Set());
+  assert.deepEqual(rows(r), ["m:open", "two:closed"]);
+});
 ok("to check: the rules say done waits for the person and more on it goes back to working, in as many lines", () => {
   const section = RULES("C:/Users/me/.herdr-claude-bot/bots/zz-w").split("## Work items\n")[1].split("\n## ")[0].trim().split("\n");
   assert.equal(section.length, 5);

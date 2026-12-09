@@ -872,7 +872,7 @@ export default class Bots extends View {
         const v = B.view(b.id);
         return h_flex().id(`l-${b.id}`).flex_none().h(34).px(8).gap(8).items_center().rounded(7).cursor_pointer().text_size(13).when(here === b.id, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => cx.spawn(async (cx) => B.open(b.id, cx)))
-          .on_mouse_down("right", () => botMenu(b.id, (shared("herdr-claude-bot.bots") ?? []).find((x) => x.id === b.id)?.rows?.some((c) => !c.open)))
+          .on_mouse_down("right", () => botMenu(b.id, (shared("herdr-claude-bot.bots") ?? []).find((x) => x.id === b.id)?.rows?.some((c) => !c.open && !c.closing)))
           .child(face(b.look, 22)).child(div().flex_1().min_w(0).truncate().child(b.name))
           .when(v.needs > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.blocked).child("Needs you")));
       }))
@@ -1014,7 +1014,7 @@ export default class Bots extends View {
 
   menu(t) {
     const id = props().id, close = () => closeOverlay(props().overlay);
-    const closed = ((shared("herdr-claude-bot.bots") ?? []).find((b) => b.id === id)?.rows ?? []).some((c) => !c.open);
+    const closed = ((shared("herdr-claude-bot.bots") ?? []).find((b) => b.id === id)?.rows ?? []).some((c) => !c.open && !c.closing);
     const row = (key, name, label, color, act) => menuRow(t, key, name, label, () => { act(); close(); }, color);
     return menuBox(t, "bot-menu").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
