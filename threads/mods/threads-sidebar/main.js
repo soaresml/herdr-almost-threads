@@ -257,7 +257,9 @@ export default class Sidebar extends View {
           .child(botFace(b, 28, t))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
-            .child(div().truncate().text_size(12).text_color(color).child(b.note))), ...this.chats(t, b, here)];
+            .child(h_flex().min_w(0).gap(4).items_center()
+              .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
+              .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...this.chats(t, b, here)];
       }))
       // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
       .when(this.removedHere() > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()

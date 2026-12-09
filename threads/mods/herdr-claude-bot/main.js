@@ -180,7 +180,7 @@ const STUCK = {
   unchecked: ["The bot marked it done without writing what was done or how it was checked.", "Ask the bot for the result", "this is marked done without a result; write what was done and how it was checked in its Result"],
 };
 // Herdr's "done" is a turn that ended while no one looked, not finished work: it waits like idle.
-const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "dim"], done: ["Replied", "dim"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
+const AGENT_WORD = { working: ["Working", "working"], idle: ["Idle", "ansi2"], done: ["Replied", "ansi2"], blocked: ["Needs you", "blocked"], error: ["Error", "blocked"] };
 
 /** Opens one of the bot's files: in threads' Files tab, else with the system's program (this
  *  computer's files only). `on`: the bot's machine. */
@@ -382,12 +382,13 @@ export default class Bots extends View {
       }), ...rest];
   }
 
-  /** A row's state, in a 16 px column left of its title: the spinner while working, else a dot in
-   *  the state's colour (a ring for what only waits). */
+  /** A row's state, in a 16 px column left of its title: the spinner while working, a circled check
+   *  for what is ready to check, else a dot in the state's colour (a ring for what only waits). */
   stateIcon(t, kind, color) {
     const c = t[color];
     return div().w(16).h(18).flex_none().flex().items_center().justify_center()
       .child(kind === "working" ? svg(ICON("spinner")).size(12).flex_none().text_color(c).spin(900)
+        : kind === "tocheck" ? svg(ICON("circle-check")).size(12).flex_none().text_color(c)
         : kind === "waiting" ? div().size(8).rounded(4).border_1().border_color(c) : div().size(8).rounded(4).bg(c));
   }
 
@@ -509,12 +510,12 @@ export default class Bots extends View {
   taskDetail(t, i, v, shown = "") {
     const chips = i.workers.map((w) => {
       const k = workerOf(w, this.on), live = k?.state === "live";
-      const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "dim"] : ["Ended", "dim"];
+      const [word, color] = live ? AGENT_WORD[k.status] ?? ["Idle", "ansi2"] : ["Ended", "dim"];
       const n = live ? agentsUnder(k.address) : 0;
       return h_flex().id(`wk-${i.file}-${w}`).h(24).px(9).gap(6).items_center().rounded(12).bg(t.hover).cursor_pointer()
-        .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.selected)).tooltip(live ? `Look at ${w}` : `${w} has ended`)
+        .text_size(12).text_color(live ? t.foreground : t.dim).hover((s) => s.bg(t.selected)).tooltip(live ? `Look at ${w}` : `${w} has ended`)
         .on_click((_e, cx) => { cx.stop_propagation(); lookAt(k?.address ?? w, w); })
-        .child(div().size(6).flex_none().rounded(3).bg(t[color])).child(`${w} · ${word}`)
+        .child(live ? div().size(6).flex_none().rounded(3).bg(t[color]) : div().size(6).flex_none().rounded(3).border_1().border_color(t.dim)).child(`${w} · ${word}`)
         .when(n > 0, (el) => el.child(div().text_color(t.muted).child(`+${n}`)));
     });
     const why = STUCK[i.state], waits = i.state === "waiting" ? i.waiting_for?.trim() : "";

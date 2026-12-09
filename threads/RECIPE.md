@@ -592,7 +592,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   files may be read later than what runs is known, every 30 s on another machine, so an item read
   before the bot's last write would look stalled). Canceled stays. A bot hands one sub-agent the next work in the same project, so a sub-agent counts only
   for the item changed last that names it (`owners`). Herdr's "done" (a turn that ended unseen) is
-  "Replied", like idle: it says nothing of the work. A sub-agent no item names is Untracked. An
+  "Replied", like idle (both `ansi2`, green: free for more): it says nothing of the work. A sub-agent no item names is Untracked. An
   answer is typed into the bot with `hc send`. Each work file's time comes with the read (here one
   program call for every bot, there in the same call as the files).
 - A bot's look is in its `bot.json`: `avatar` (a number, `01` to `16`: `avatars/<n>.png`, so new art can
@@ -671,7 +671,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     state's mark and word, then "Running, but in no work item"; a click shows it. Finished N folds
     the accepted done and canceled.
   - To check (between Needs you and In progress): what the bot set done, for the person to accept.
-    Rows like the others, "Ready to check" in `ansi2` (green); a click opens the Result and its
+    Rows like the others, "Ready to check" in `ansi2` (green) with a 12 px `circle-check` for its
+    mark instead of a dot; a click opens the Result and its
     sub-agents. A ✓ beside the @, drawn like it (`ansi2` under the pointer, tooltip "Looks good:
     to Finished"), writes `accepted: <local time>` in the item's header (bots.js `accept`, core.js
     `setAccepted`) and the row goes to Finished; a bar at the panel's bottom says "<title> →
@@ -681,7 +682,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     stands in for the file in any read begun before they ended (core.js `overlayMarks`); a read
     begun after that still differs means the file changed since, and the file wins. The bot isn't told. More on it later
     (the @, then the bot's `work set <id> working`) brings it back to In progress. The lists say
-    "2 to check" in `ansi2` under the bot when nothing needs the person (core.js `botNote`), and
+    "2 to check" in `ansi2` under the bot, after an 11 px `circle-check` in the sidebar, when
+    nothing needs the person (core.js `botNote`), and
     "Starting…" in `dim` while it is being started (another machine's start is many slow calls;
     the ones that don't wait on each other go at once). A
     done item from before To check counts as accepted: older than `.claude/accepted-before`, which
@@ -696,7 +698,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
     what the card shows above it, so the question isn't said twice), or with none of these a `muted` line on where it
     stands ("No result yet · changed 5m ago · no sub-agent on it"), then
     Sub-agents: 24 px pills, radius 12, `hover` behind, no border (a 6 px dot of its state, "name
-    · Working", "+2" for the agents under it; a click shows it: its pane, else threads' peek
+    · Working"; Idle and Replied `ansi2`; an ended one a 6 px ring and its words in `dim`, "+2" for the agents under it; a click shows it: its pane, else threads' peek
     through shared "threads.peek.soon", else Herdr's; ended: a note).
   - The bot not running: with nothing else to show, a power icon, "The bot isn’t running." and a
     solid "Start the bot" in the middle; with work, a banner over it (like the approval one, a

@@ -171,7 +171,7 @@ const titleOf = (address) => panes().find((p) => p.terminal === address)?.title 
 /** A terminal's title, when Claude gave it one (until then it is the terminal's address or name; a
  *  main's, started with --name, is the bot's name: no chat's own either). */
 const ownTitle = (k, b) => { const t = titleOf(k.address).trim(); return [bareAddress(k.address), k.address, k.name, b.name].includes(t) ? "" : t; };
-const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "dim"], idle: ["Idle", "dim"] };
+const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "ansi2"], idle: ["Idle", "ansi2"] };
 /** A bot's chats now: { live: [{ id, title, address, tab, status, word, color, session }] in tab
  *  order (the first is its main), rows: the live ones and the closed ones listed, in their order
  *  ({ id, title, open, at }), saved: chats.json as it should be, there: its space is open }. */
