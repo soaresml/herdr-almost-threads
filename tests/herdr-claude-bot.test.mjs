@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, resumeOf, runningSessions, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, freeTermName, chatLabel, freeNum, mainName, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, resumeOf, runningSessions, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -290,8 +290,8 @@ ok("state files cut short or edited by hand keep only what has the right kind", 
     { dirs: { "C:/m": { "a.md": { title: "A", at: 5, mtime: 4, sig: "z" }, "b.md": { title: "", at: 0, mtime: 0 } } },
       dots: { bot: { tasks: { "001.md": "done" }, mem: 1700 }, b2: { mem: { f: "s" } } } });
   // chats.json: a chat without an id goes; what is drawn is text.
-  const c = parseChats('{"chats":[null,1,{"id":{}},{"id":"c1","title":5,"session":7,"term":["t"],"open":"yes","at":"z"},{"id":"c2","title":"T","session":"s2","term":"t3","open":true,"at":4}],"workers":{"w":"main","x":5,"y":null}}');
-  assert.deepEqual(c.chats, [{ id: "c1", title: "5", session: "7", term: "", name: "", open: false, at: 0 }, { id: "c2", title: "T", session: "s2", term: "t3", name: "", open: true, at: 4 }]);
+  const c = parseChats('{"chats":[null,1,{"id":{}},{"id":"c1","title":5,"session":7,"term":["t"],"open":"yes","at":"z","num":"2"},{"id":"c2","title":"T","session":"s2","term":"t3","open":true,"at":4,"num":3}],"workers":{"w":"main","x":5,"y":null}}');
+  assert.deepEqual(c.chats, [{ id: "c1", title: "5", session: "7", term: "", name: "", num: 0, open: false, at: 0 }, { id: "c2", title: "T", session: "s2", term: "t3", name: "", num: 3, open: true, at: 4 }]);
   assert.deepEqual(c.workers, { w: "main" });
   for (const t of [null, "", "{", "[]", "42", '{"chats":"x","workers":[1]}']) assert.deepEqual(parseChats(t), { chats: [], workers: {} });
   // sessions.txt and work-made.txt: lines that don't read are skipped.
@@ -874,12 +874,66 @@ ok("chats: the person's name for a chat stays: Claude's title doesn't replace it
   // Where it goes: after the open ones, never before the main.
   assert.deepEqual(r.rows.map((c) => c.session), [S1, S2]);
 });
+ok("chats: a terminal's name is never one a live terminal has: the main's the bot's while free, else like a chat's", () => {
+  assert.equal(freeTermName("asd", new Set(), true), "asd");
+  assert.equal(freeTermName("asd", new Set(["asd.2"])), "asd.3");
+  // A chat made main kept its terminal: the old main, now a chat, still runs as "asd".
+  assert.equal(freeTermName("asd", new Set(["asd", "asd.2"]), true), "asd.3");
+});
+ok("chats: what a chat is called: the person's name, else Claude's title (its tab's), else its own number's, kept through Make main", () => {
+  const sessions = new Map([["t1", S1], ["t2", S2]]), run = new Set(["t1", "t2"]), called = (r) => r.rows.map((c) => chatLabel(c, "asd"));
+  // Just started, Claude has no title for either: the bot's name and "asd 2", each its number from then on.
+  let r = syncChats(parseChats(null), [{ term: "t1", own: true }, { term: "t2" }], sessions, true, 10, 5, run, new Set(), S1);
+  assert.deepEqual(called(r), ["asd", "asd 2"]);
+  // Never a tab named for it: its tab shows Claude's title, as the lists do.
+  assert.deepEqual(r.renames, []);
+  // asd 2 made main: first, still "asd 2".
+  r = syncChats(r.saved, [{ term: "t1", own: true }, { term: "t2" }], sessions, true, 20, 5, run, new Set(), S2);
+  assert.deepEqual(r.rows.map((c) => [chatLabel(c, "asd"), Boolean(c.main)]), [["asd 2", true], ["asd", false]]);
+  // Claude names it by what is done in it: that, here and in its tab; again as it changes.
+  r = syncChats(r.saved, [{ term: "t1", own: true }, { term: "t2", title: "✳ Fix the flash" }], sessions, true, 30, 5, run, new Set(), S2);
+  assert.deepEqual(called(r), ["Fix the flash", "asd"]);
+  // Its tab closed (Claude's title kept), a new chat: the first number no other has.
+  r = syncChats(r.saved, [{ term: "t1", own: true }, { term: "t3" }], new Map([["t1", S1], ["t3", S3]]), true, 40, 5, new Set(["t1", "t3"]), new Set(), S2);
+  assert.deepEqual(r.rows.map((c) => [chatLabel(c, "asd"), c.open]), [["Fix the flash", false], ["asd", true], ["asd 3", true]]);
+  // The person's name wins over Claude's and stays.
+  r = syncChats(r.saved, [{ term: "t1", own: true, name: "Notes", title: "✳ Something" }, { term: "t3" }], new Map([["t1", S1], ["t3", S3]]), true, 50, 5, new Set(["t1", "t3"]), new Set(), S2);
+  assert.deepEqual(called(r), ["Fix the flash", "Notes", "asd 3"]);
+  assert.equal(freeTermName("asd", new Set(["asd", "asd.2"]), true), "asd.3");
+});
+ok("chats: --name for the bot's own conversation only while Claude has no title for it", () => {
+  // A new bot: its name. A chat made main with no title: what it is called. One Claude named: never over it.
+  assert.deepEqual(mainName(null, "asd"), ["--name", "asd"]);
+  assert.deepEqual(mainName({ num: 2, title: "", name: "" }, "asd"), ["--name", "asd 2"]);
+  assert.deepEqual(mainName({ num: 2, title: "Fix the flash", name: "" }, "asd"), []);
+  assert.deepEqual(freeNum([{ num: 1 }, { num: 3 }, { num: 0 }]), 2);
+});
+ok("chats: with a chat made main and its tab closed, the bot's own terminal (the old main) isn't taken for the main", () => {
+  const chats = [{ id: "a", session: S1, term: "t1", open: true }, { id: "b", session: S2, term: "t2", open: false }];
+  // S2 is the main, its tab gone; t1 (named for the bot) holds S1, its session not read yet.
+  assert.equal(mainTermOf([{ term: "t1", own: true }], new Map(), S2, chats), null);
+  // A bot from before its main was written down: its own terminal still is.
+  assert.equal(mainTermOf([{ term: "t1", own: true }], new Map(), S2, []), "t1");
+});
 // ---- A bot's chats under any order of what people and programs do -----------------------------
 // A small model of Herdr around one bot (its space's tabs, their terminals, the session hook that
 // writes a terminal's session a moment after it starts, Claude ending a moment after its tab went,
 // another writer leaving chats.json in an older shape), driven by random sequences of operations
 // through the same core.js functions bots.js calls (syncChats, settleChats, startedChat, chatsBack,
 // mainTermOf, tidyChats, forgetChat). After every step, what must always hold is checked.
+// How bots.js names terminals (core.js freeTermName) and what it calls a chat (core.js chatLabel;
+// bots.js ownTitle: a terminal's title as Claude's for it, the name --name gave its main too).
+// Before, its main's terminal was always named by its handle (taken by the old main after a Make
+// main: the main couldn't start again), and an unnamed chat was called by its row (it moved with
+// Make main); both are what this model found first.
+const HANDLE = "bot", BOT = "Bot";
+const NAMING = {
+  mainTerm: (taken) => freeTermName(HANDLE, taken, true),
+  chatTerm: (taken) => freeTermName(HANDLE, taken),
+  shown: (rows) => rows.map((c) => chatLabel(c, BOT)),
+  title: (t) => t,
+  held: true,
+};
 function botModel(seed) {
   let x = seed >>> 0 || 1;
   const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
@@ -889,18 +943,29 @@ function botModel(seed) {
   const S0 = sess();
   const m = {
     saved: { chats: [], workers: {} }, cfg: S0, space: false, tabs: [], // tabs: [{ id, term, name }]
-    terms: new Map(), // term -> { session (what it holds), own, alive, ending, hook (session written down) }
+    terms: new Map(), // term -> { session (what it holds), name, own, alive, ending, hook (session written down), title }
     kept: new Set(), names: new Map(), // session -> the name the person gave it
-    exp: S0, mainTerm: null, log: [], rows: [], away: [],
+    exp: S0, mainTerm: null, log: [], rows: [], away: [], given: new Map(), failed: null, held: new Set(),
+    titles: new Map(), named: new Set(), // Claude's title for each session; those started with --name (Claude names them no more)
   };
   const hooked = () => new Map([...m.terms].filter(([, k]) => k.hook).map(([t, k]) => [t, k.hook]));
   const running = () => new Set([...m.terms].filter(([, k]) => k.alive).map(([t]) => t));
   // bots.js terminalOf: its tabs' terminals and its open chats' still running in another space.
   const liveMainTerm = () => mainTermOf([...m.tabs, ...m.away.filter((t) => m.terms.get(t.term).alive && m.saved.chats.some((c) => c.open && c.term === t.term))].map((t) => ({ term: t.term, own: m.terms.get(t.term).own })), hooked(), m.cfg, m.saved.chats);
   let tn = 0;
-  const startTerm = (session, own) => { const term = `t${++tn}`; m.terms.set(term, { session, own, alive: true, ending: false, hook: null }); return term; };
+  // Herdr: a live terminal's name is taken (terminal.run fails).
+  const liveNames = () => new Set([...m.terms.values()].filter((k) => k.alive).map((k) => k.name));
+  // What bots.js sees as it picks a name: not the terminals it started a moment ago (terminals() has
+  // them only later), but the names it holds as it takes them (bots.js termNameNow).
+  const pickName = (main) => { const seen = new Set([...m.terms.values()].filter((k) => k.alive && !k.fresh).map((k) => k.name)); const name = (main ? NAMING.mainTerm : NAMING.chatTerm)(new Set([...seen, ...(NAMING.held ? m.held : [])])); m.held.add(name); return name; };
+  const startTerm = (session, name, title = "") => {
+    if (liveNames().has(name)) { m.failed ??= `a live terminal is already named "${name}"`; return null; }
+    const term = `t${++tn}`; m.terms.set(term, { session, name, own: name === HANDLE, alive: true, ending: false, hook: null, title, fresh: true }); return term;
+  };
   const startChat = (chat) => {
-    const session = chat?.session ?? sess(), term = startTerm(session, false);
+    // Resumed: Claude shows the conversation's title again.
+    const session = chat?.session ?? sess(), term = startTerm(session, pickName(false), m.titles.get(session) ?? "");
+    if (!term) return null;
     m.tabs.push({ id: `tab-${term}`, term, name: "" });
     m.saved = startedChat(m.saved, chat, session, term, now);
     m.space = true;
@@ -909,9 +974,16 @@ function botModel(seed) {
   // bots.js open(): its own terminal by bot.json's session, its tab first, then the chats open when it stopped.
   const start = () => {
     const back = chatsBack(m.saved.chats, m.kept, running(), m.cfg);
-    const term = startTerm(m.cfg, true);
+    // --name while Claude has no title for it (core.js mainName): its title from then on.
+    const rec = m.saved.chats.find((c) => c.session === m.cfg) ?? { id: m.cfg, num: freeNum(m.saved.chats) };
+    const argv = mainName(rec, BOT);
+    // Never over Claude's own title: Claude would name it no more.
+    if (argv.length && m.titles.has(m.cfg) && !m.named.has(m.cfg)) m.failed ??= `--name over Claude's title "${m.titles.get(m.cfg)}"`;
+    if (argv.length) { m.titles.set(m.cfg, argv[1]); m.named.add(m.cfg); }
+    const term = startTerm(m.cfg, pickName(true), m.titles.get(m.cfg) ?? "");
+    if (!term) return;
     m.tabs.unshift({ id: `tab-${term}`, term, name: "" });
-    m.saved = startedChat(m.saved, m.saved.chats.find((c) => c.session === m.cfg) ?? null, m.cfg, term, now);
+    m.saved = startedChat(m.saved, m.saved.chats.find((c) => c.session === m.cfg) ?? rec, m.cfg, term, now);
     m.space = true; m.mainTerm = term;
     for (const c of back) startChat(c);
   };
@@ -925,7 +997,9 @@ function botModel(seed) {
     closeTab() { const i = Math.floor(rnd() * m.tabs.length); if (!m.tabs.length) return; const [t] = m.tabs.splice(i, 1); m.terms.get(t.term).ending = true; if (!m.tabs.length) m.space = false; },
     moveTab() { if (m.tabs.length < 2) return; const [t] = m.tabs.splice(Math.floor(rnd() * m.tabs.length), 1); m.tabs.splice(Math.floor(rnd() * (m.tabs.length + 1)), 0, t); },
     moveAway() { if (!m.tabs.length) return; const [t] = m.tabs.splice(Math.floor(rnd() * m.tabs.length), 1); m.away.push(t); if (!m.tabs.length) m.space = false; },
-    rename() { const t = m.tabs.length && pick(m.tabs); if (!t) return; t.name = pick(["A", "B", "Mine", "Notes"]) + n; const k = m.terms.get(t.term); for (const s of [k.session, ...(k.past ?? [])]) m.names.set(s, t.name); },
+    // Claude names a conversation by what is done in it (not one started with --name), and may again.
+    title() { const t = m.tabs.length && pick(m.tabs); if (!t) return; const k = m.terms.get(t.term); if (!k.alive || m.named.has(k.session)) return; k.title = `T${++n}`; for (const s of [k.session, ...(k.past ?? [])]) { m.titles.set(s, k.title); if (!m.names.has(s)) m.given.set(s, k.title); } },
+    rename() { const t = m.tabs.length && pick(m.tabs); if (!t) return; t.name = pick(["A", "B", "Mine", "Notes"]) + n; const k = m.terms.get(t.term); for (const s of [k.session, ...(k.past ?? [])]) { m.names.set(s, t.name); m.given.set(s, t.name); } },
     resume() {
       // bots.js chat(): the main's own row starts the bot; one running is shown; else a tab resuming it (core.js resumeOf).
       const r = pick(m.rows.filter((c) => !c.open && !c.closing && c.session && m.kept.has(c.session)) || []);
@@ -946,7 +1020,7 @@ function botModel(seed) {
       // A /clear in it not written down yet: bot.json follows it once it is (its terminal's session).
       m.cfg = c.session; m.exp = m.terms.get(c.term)?.session ?? c.session; m.mainTerm = c.term;
     },
-    clearMain() { const k = m.mainTerm && m.terms.get(m.mainTerm); if (!k?.alive || k.ending) return; const s = sess(); if (m.names.has(k.session)) m.names.set(s, m.names.get(k.session)); k.past = [...(k.past ?? []), k.session]; k.session = s; k.hook = null; m.exp = s; },
+    clearMain() { const k = m.mainTerm && m.terms.get(m.mainTerm); if (!k?.alive || k.ending) return; const s = sess(); if (m.names.has(k.session)) m.names.set(s, m.names.get(k.session)); if (m.given.has(k.session)) m.given.set(s, m.given.get(k.session)); if (m.titles.has(k.session)) m.titles.set(s, m.titles.get(k.session)); if (m.named.has(k.session)) m.named.add(s); k.past = [...(k.past ?? []), k.session]; k.session = s; k.hook = null; m.exp = s; },
     stop() { for (const t of m.tabs) end(t.term); m.tabs = []; m.space = false; },
     restart() { for (const t of m.tabs) t.name = ""; m.saved = tidyChats(m.saved, m.cfg, now); },
     stale() {
@@ -962,7 +1036,7 @@ function botModel(seed) {
   };
   // One tick of bots.js: chatsOf (syncChats), chatsSync (settleChats, bot.json, tabs named again).
   const sync = (saved) => {
-    const live = m.tabs.map((t) => ({ term: t.term, title: "", name: t.name, own: m.terms.get(t.term).own }));
+    const live = m.tabs.map((t) => ({ term: t.term, title: NAMING.title(m.terms.get(t.term).title), name: t.name, own: m.terms.get(t.term).own }));
     const closing = new Set([...m.terms].filter(([, k]) => k.ending).map(([t]) => t));
     const r = syncChats(saved, live, hooked(), m.space, now, 5, running(), closing, m.cfg);
     const out = { chats: settleChats(r.saved.chats, hooked(), m.kept, new Set(r.live.map((c) => c.id)), r.main), workers: {} };
@@ -982,13 +1056,28 @@ function botModel(seed) {
     if (!pending && m.cfg !== m.exp) why.push(`bot.json's session moved (${m.cfg} for ${m.exp})`);
     for (const c of m.saved.chats) if (c.session && m.names.has(c.session) && c.name !== m.names.get(c.session)) why.push(`a name was lost (${c.name || "none"} for ${m.names.get(c.session)})`);
     for (const t of m.tabs) { const k = m.terms.get(t.term); if (k.hook && m.names.has(k.hook) && m.saved.chats.some((c) => c.session === k.hook) && t.name !== m.names.get(k.hook)) why.push("a tab isn't named again"); }
+    // The main can always be started (Start the bot, Resume on its row).
+    if (m.failed) why.push(`a start went wrong: ${m.failed}`);
+    else if (!liveMainTerm() && liveNames().has(NAMING.mainTerm(liveNames()))) why.push(`the main can't start: a live terminal is named "${NAMING.mainTerm(liveNames())}"`);
+    // A conversation's name goes with it (Make main, a drag, Close, Resume), and its tab shows the same.
+    const shown = NAMING.shown(r.rows);
+    r.rows.forEach((c, i) => {
+      if (!c.session) return;
+      if (m.given.has(c.session) && m.given.get(c.session) !== shown[i]) why.push(`a conversation's name changed (${shown[i]} for ${m.given.get(c.session)})`);
+      m.given.set(c.session, shown[i]);
+      const t = c.open && m.tabs.find((y) => y.term === c.term);
+      if (t && (t.name || m.terms.get(t.term).title) && (t.name || m.terms.get(t.term).title) !== shown[i]) why.push(`a tab shows "${t.name || m.terms.get(t.term).title}" where the list shows "${shown[i]}"`);
+    });
+    // A tab is named only by the person's name for it: Claude's naming is never taken over.
+    for (const x of r.renames) { const k = m.terms.get(x.term); if (![k.session, ...(k.past ?? [])].some((s) => m.names.get(s) === x.name)) why.push(`a tab named "${x.name}", not the person's name for it`); }
     const firstClosed = r.rows.findIndex((c) => !c.open && !c.main);
     if (firstClosed >= 0 && r.rows.slice(firstClosed).some((c) => c.open)) why.push("a closed row above an open one");
     return why;
   };
   for (let step = 0, len = 20 + Math.floor(rnd() * 21); step < len; step++) {
     const op = pick(Object.keys(ops));
-    m.staleNow = false;
+    m.staleNow = false; m.held.clear();
+    for (const k of m.terms.values()) k.fresh = false;
     const before = m.saved;
     ops[op]();
     m.log.push(op);

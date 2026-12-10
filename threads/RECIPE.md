@@ -65,9 +65,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   then its face's dot says how it is, and the bot's row is `selected` while the main's tab is
   shown), a row per chat on a guide line (1 px `border`
   21 px in), 44 px in: a 28 px row each with a 7 px dot of its state's colour (Idle and Replied
-  `ansi2`), its name (the person's: the tab's name when someone named it, kept in chats.json `name`
-  and given to its tab again when it is resumed or started again; else Claude's title for it; 12.5 px
-  `muted`, `foreground` when its tab is shown; else the bot's for the main, "<bot> 2" for another),
+  `ansi2`), its name (core.js `chatLabel`, the same as its tab shows: the person's when someone
+  named its tab, kept in chats.json `name` and given to its tab again when it is resumed or started
+  again; else Claude's title for it, which Claude gives the conversation by what is done in it and
+  its tab shows, never taken over by a tab name; else, while Claude has none, its number's: the bot's
+  name, "<bot> 2", "<bot> 3"…, `num`, the first no other chat has when it is first seen, kept with it,
+  so a Make main swaps the rows, not the names; 12.5 px `muted`, `foreground` when its tab is shown),
   the main's row first, with a 16 px "main" tag (10.5 px `dim`, 1 px `border`, 4 px corners; tooltip
   "The bot's main conversation: right-click another chat to make it the main") and the bot's words for its state on the right (11 px: Working, Needs you, Replied,
   Idle); a click shows its tab and the panel's Bot tab. A chat whose tab was closed (its space
@@ -498,9 +501,14 @@ it comes back as it was and a notification says why. It closes when the last one
 
 `herdr-claude-bot` also works alone, in any layout (parts `work`, `list`, `engine`, `new`); threads
 only draws its list and gives the bot a panel tab (Bot, with Tasks and Memory inside). A bot is a real Claude Code terminal (`hc run
---keep`, named after its handle (`bot-<code>` for a bot made before handles), going on with its
+--keep`, named after its handle (`bot-<code>` for a bot made before handles) while no live terminal
+has that name, else `<handle>.2`… like a chat's (a chat made main keeps its terminal, and the old main
+may still run by that name: a name never says which is the main; a name just taken is held 15 s,
+bots.js `termNameNow`, as Herdr lists a terminal a moment after it starts and starts none by a live
+one's name), going on with its
 own conversation by its session (`--resume <bot.json session>`, kept up to date as a /clear
-changes it or Make main names another; one Claude doesn't have, by that `--session-id`, never
+changes it or Make main names another; `--name` with what it is called only while Claude has no title
+for it, core.js `mainName`, never over the one Claude gave a chat made main; one Claude doesn't have, by that `--session-id`, never
 the folder's latest, which may be a chat's; a bot whose session was never written down goes on
 with the folder's latest, `--continue`; the first one, and a cleared one while it isn't running,
 by a new `--session-id`),
@@ -512,7 +520,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   `claude` terminal) is one of its conversations, and its main is its own conversation, the one
   `bot.json` names, wherever its tab is (core.js `mainTermOf`: the terminal holding that session,
   else the one its record is in, else its own terminal, named for it, while its session isn't
-  written down; one moved to another space still counts). Herdr's own ways do the rest: + (or New
+  written down and no other chat's record is in it; one moved to another space still counts). Herdr's own ways do the rest: + (or New
   chat in its menus: `<handle>.2`, `.3`…, a new tab at the end) starts one, dragging tabs only
   changes their order, a closed main stays first, dimmed, and closing the space stops the bot. Make
   main (an open chat's menu) writes that chat's session in `bot.json`, which the next start resumes,
@@ -533,10 +541,15 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   each conversation (core.js `oneEach`, again after chatsSync looks up a session, `settleChats`): the
   one in a tab, else the open one, else the one closed last, the names going with it; the main's
   record is never dropped. The order: the main, the open ones in their tabs' order, then the closed
-  ones, the last closed first. A chat's `name` is the person's, never replaced by Claude's `title`.
+  ones, the last closed first. A chat's `name` is the person's, never replaced by Claude's `title`;
+  `num` is its number from when it was first seen; one read in another shape (an older writer's, a
+  number not written yet) is written back as it is kept.
   `tests/herdr-claude-bot.test.mjs` drives all of it with thousands of random sequences of what is
   done to a bot (a model of its tabs, terminals, session hook, another writer) and checks the rules
-  after every step. Closed or
+  after every step: among them that the main can always be started (Herdr starts no second
+  terminal by a live one's name), that what a chat is called stays with it (Make main, Close, Resume,
+  a restart) and is what its tab shows, Claude's title as it changes, and that no tab is named but
+  by the person. Closed or
   stopped is told by what is there when it looks, not by watching it go (it may go while no
   window looks, or from another computer's): a chat whose tab is gone while its space is there,
   and whose terminal ended, was closed: a dim row (the last 5 Claude still keeps; one

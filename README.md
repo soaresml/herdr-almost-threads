@@ -116,7 +116,9 @@ Tell it what you want; it hands the work to sub-agents in your projects, checks 
   tab there: start one with + (or New chat in its menu) to keep unrelated things apart. Its tabs
   are listed under the bot, its work is marked with the chat's name, and its main conversation is
   listed first wherever its tab is: right-click another chat for Make main, Rename… or Close. A
-  name you give a chat stays with it, also when it is resumed. A closed tab stays as a dim row after
+  chat is called what its tab shows: the name you give it, else the title Claude gives it by what is
+  done in it, else, until Claude gives one, "<bot>", "<bot> 2"…; it stays with the chat through Make
+  main, Close and Resume. A closed tab stays as a dim row after
   the open ones, to resume or take off the list (with an Undo; Claude keeps the conversation); a
   closed main stays first, dimmed, to start again. Closing the space stops the bot; when it starts
   again, its chats come back in their order.
