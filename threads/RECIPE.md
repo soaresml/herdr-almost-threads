@@ -76,7 +76,9 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   ends, up to 5 s after its tab went, the same row without buttons, tooltip "Closing: <name>":
   core.js `syncChats` `closing`, so the rows don't fold and come back); under the
   pointer `hover` behind it and two 22 px buttons (`muted`, `raised` under the pointer): `history`
-  resumes it (`herdr-claude-bot.chat`; its tab after the open ones, never before the main's; meanwhile the row has a
+  resumes it (`herdr-claude-bot.chat`; its tab after the open ones, never before the main's; never a second
+  terminal for one conversation: the main's row starts the bot, one already running is shown, told by
+  what was written down as each started, not by the tabs, core.js `resumeOf`; meanwhile the row has a
   10 px `working` spinner for its ring and "Resuming…" in `working` on the right, no buttons, until
   it is open, 20 s at most), `x` takes it off the list
   (`herdr-claude-bot.forget`; Claude keeps the conversation), with no question: for 5 s an "Undo"

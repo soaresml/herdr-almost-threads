@@ -235,7 +235,7 @@ export default class Bots extends View {
       this.name.focus();
       return;
     }
-    if (["menu", "remove", "edit", "more", "removed"].includes(this.part)) {
+    if (["menu", "chatmenu", "remove", "edit", "more", "removed"].includes(this.part)) {
       this.handle = cx.focus_handle();
       if (this.part === "removed") { this.gone = null; this.armed = null; this.busy = null; cx.spawn(async (cx) => { this.gone = await B.removedList(removedOn()); cx.notify(); }); }
       if (this.part === "edit") {
@@ -248,7 +248,7 @@ export default class Bots extends View {
         const s = (shared("herdr-claude-bot.bots") ?? []).find((x) => x.id === props()?.id);
         if (s?.avatar) { this.known = s; this.newName.set_value(s.name); this.draft = { avatar: s.avatar, color: s.color }; this.ready = true; }
       } else this.handle.focus();
-      if (this.part !== "menu" && !this.known && !checking()) cx.spawn(async (cx) => {
+      if (this.part !== "menu" && this.part !== "chatmenu" && !this.known && !checking()) cx.spawn(async (cx) => {
         await B.reload(); this.ready = true;
         const b = B.get(props().id);
         if (this.part === "edit" && b) { this.newName.set_value(b.name); this.draft = { ...b.look }; }

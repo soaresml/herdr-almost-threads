@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -198,12 +198,12 @@ export function chatsOf(b) {
   const own = termName(b.id);
   const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: ownTitle(k, b), name: tab.named ? tab.name : "", own: k.name === own, at: k.created_ms })),
     b.sessions ?? new Map(), Boolean(now), at, 5, running, closing, b.cfg?.session ?? null);
-  // Its name: the person's, else Claude's for it, else the bot's (its main) or "<bot> 2" by its place.
-  const mainId = r.rows.find((c) => c.main)?.id ?? null;
+  // Its name: the person's, else Claude's for it, else the bot's (its main) or "<bot> 2" by its row (the main's first).
+  const mainId = r.rows.find((c) => c.main)?.id ?? null, place = new Map(r.rows.map((c, i) => [c.id, i]));
   const name = (c, n) => c.name || (c.title && c.title !== b.name ? c.title : c.id === mainId ? b.name : `${b.name} ${n + 1}`);
   const live = r.live.map((c, n) => {
     const { tab, k } = byTerm.get(c.term), [word, color] = CHAT_WORD[k.status] ?? CHAT_WORD.idle;
-    return { id: c.id, title: name(c, n), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session, ...(c.id === mainId ? { main: true } : {}) };
+    return { id: c.id, title: name(c, place.get(c.id) ?? n), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session, ...(c.id === mainId ? { main: true } : {}) };
   });
   const byId = new Map(live.map((c) => [c.id, c]));
   const dim = (c) => ({ id: c.id, title: c.name || c.title || (c.main ? b.name : `${b.name} chat`), open: false, at: c.at, session: c.session, ...(c.closing ? { closing: true } : {}), ...(c.main ? { main: true } : {}) });
@@ -813,17 +813,28 @@ export async function chat(id, chatId, cx) {
   if (!get(id)) await load();
   if (!get(id)) return;
   try {
-    if (!terminalOf(id)?.agentRuns) await open(id, cx);
-    const b = get(id);
-    if (!b) return;
-    let c = null, index = null;
+    let b = get(id), c = null;
     if (chatId) {
       c = (b.saved ?? parseChats(null)).chats.find((x) => x.id === chatId) ?? null;
       if (!c?.session || !(await conversations(b.dir, b.on)).has(c.session)) throw new Error("Claude no longer has that conversation.");
-      const { live } = chatsOf(b), running = live.find((x) => x.id === chatId);
-      if (running) { reveal(running.address, 10, cx); return; }
+      // Its main's own: the bot starting brings it back (core.js resumeOf: one terminal a conversation).
+      if (resumeOf(c, b.cfg?.session ?? null, new Set()) === "main") { const term = terminalOf(id); if (term?.agentRuns) reveal(term.address, 10, cx); else await open(id, cx); return; }
     }
-    await startChat(b, c, cx, true, index);
+    if (!terminalOf(id)?.agentRuns) await open(id, cx);
+    b = get(id);
+    if (!b) return;
+    if (c) {
+      // Running already (it came back with the bot just now, its tab not there yet, or its tab elsewhere):
+      // shown, never started twice. Told by what was written down as each started, not by the tabs.
+      const terms = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on).map((k) => bareAddress(k.address)));
+      if (resumeOf(c, b.cfg?.session ?? null, runningSessions(b.saved?.chats ?? [], terms)) === "show") {
+        const at = (b.saved?.chats ?? []).find((x) => x.open && x.session === c.session && terms.has(x.term))?.term;
+        const k = at && terminals().find((x) => x.state === "live" && machineOf(x.address) === b.on && bareAddress(x.address) === at);
+        if (k) reveal(k.address, 40, cx);
+        return;
+      }
+    }
+    await startChat(b, c, cx, true, null);
   } catch (e) { notify({ title: chatId ? "Couldn't resume the chat" : "Couldn't start a chat", body: String(e?.message ?? e), level: "error" }); }
 }
 

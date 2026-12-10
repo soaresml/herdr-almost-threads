@@ -597,6 +597,15 @@ export function startedChat(saved, chat, session, term, now) {
   return { chats, workers: saved.workers };
 }
 
+/** What Resume on a chat's row does: "main" when it is the bot's own conversation (`main`: the bot
+ *  starts, and its main comes back with it), "show" when its conversation runs already (`running`:
+ *  the sessions running now: its tab is shown), else "start" (a tab resuming it). Never a second
+ *  terminal for one conversation. */
+/** The conversations running now, by what was written down as each terminal started (not by tabs: a
+ *  terminal just started has none yet): the open chats whose terminal runs (`terms`). */
+export const runningSessions = (chats, terms) => new Set(chats.filter((c) => c.open && c.session && terms.has(c.term)).map((c) => c.session));
+export const resumeOf = (chat, main, running) => (chat.session && chat.session === main ? "main" : running.has(chat.session) ? "show" : "start");
+
 /** Which of a bot's tabs' terminals is its main (`tabs`: [{ term, own }]): the one holding its
  *  session, else the one its main's chat is in (a /clear there, not written down yet), else its own
  *  terminal while its session isn't known; null: its main isn't running in its space. */

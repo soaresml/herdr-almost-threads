@@ -1,6 +1,6 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
-import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
+import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, resumeOf, runningSessions, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
 import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
@@ -927,12 +927,15 @@ function botModel(seed) {
     moveAway() { if (!m.tabs.length) return; const [t] = m.tabs.splice(Math.floor(rnd() * m.tabs.length), 1); m.away.push(t); if (!m.tabs.length) m.space = false; },
     rename() { const t = m.tabs.length && pick(m.tabs); if (!t) return; t.name = pick(["A", "B", "Mine", "Notes"]) + n; const k = m.terms.get(t.term); for (const s of [k.session, ...(k.past ?? [])]) m.names.set(s, t.name); },
     resume() {
+      // bots.js chat(): the main's own row starts the bot; one running is shown; else a tab resuming it (core.js resumeOf).
       const r = pick(m.rows.filter((c) => !c.open && !c.closing && c.session && m.kept.has(c.session)) || []);
-      if (!r) return;
+      const c = r && m.saved.chats.find((y) => y.id === r.id);
+      if (!c) return;
+      if (resumeOf(c, m.cfg, new Set()) === "main") { if (!liveMainTerm()) start(); return; }
       if (!liveMainTerm()) start();
-      const c = m.saved.chats.find((y) => y.id === r.id);
-      if (!c || [...m.terms.values()].some((k) => k.alive && k.session === c.session)) return;
-      startChat(c);
+      const runs = runningSessions(m.saved.chats, running());
+      if (resumeOf(c, m.cfg, runs) === "show") return;
+      startChat(m.saved.chats.find((y) => y.id === r.id) ?? c);
     },
     clearClosed() { m.saved = forgetChat(m.saved, "*", now); },
     forgetOne() { const r = pick(m.rows.filter((c) => !c.open && !c.closing && !c.main)); if (r) m.saved = forgetChat(m.saved, r.id, now); },
@@ -970,6 +973,8 @@ function botModel(seed) {
     const why = [];
     const s = m.saved.chats.filter((c) => c.session).map((c) => c.session);
     if (new Set(s).size !== s.length) why.push("a conversation has two chats");
+    const held = [...m.terms.values()].filter((k) => k.alive && !k.ending).map((k) => k.session);
+    if (new Set(held).size !== held.length) why.push("a conversation runs in two terminals");
     const mains = r.rows.filter((c) => c.main);
     if (mains.length > 1 || (mains.length && !r.rows[0].main)) why.push("the main isn't the first row");
     if (mains.length && mains[0].session !== m.cfg) why.push("the main row isn't bot.json's session");
@@ -1013,6 +1018,19 @@ ok("chats: any order of what is done to a bot keeps one chat a conversation, its
   const found = [7, 11, 16, 65, 196, 678, 684, 697, 2157, 2171, 2938, 3291, 3780, 4790];
   for (const seed of [...found, ...Array.from({ length: seeds }, (_, i) => i + 1)]) { if (bad.length >= 3) break; const f = botModel(seed); if (f) bad.push(f); }
   assert.deepEqual(bad.map((f) => `seed ${f.seed}: ${f.why.join("; ")}\n  ${f.log.join(" ")}`), []);
+});
+ok("chats: Resume never starts a conversation twice: the main's row starts the bot, one running (its tab not there yet) is shown", () => {
+  // Just started: the main (S1) and a chat back (S2) written down in t1 and t2; their tabs not shown yet; S3 closed.
+  let saved = startedChat(parseChats(null), null, S1, "t1", 10);
+  saved = startedChat(saved, { id: "c2", session: S2 }, S2, "t2", 10);
+  saved = { ...saved, chats: [...saved.chats, { id: "c3", session: S3, term: "t3", title: "", name: "", open: false, at: 5 }] };
+  const runs = runningSessions(saved.chats, new Set(["t1", "t2"]));
+  assert.deepEqual([...runs].sort(), [S1, S2].sort());
+  assert.equal(resumeOf(saved.chats.find((c) => c.session === S1), S1, runs), "main");
+  assert.equal(resumeOf(saved.chats.find((c) => c.id === "c2"), S1, runs), "show");
+  assert.equal(resumeOf(saved.chats.find((c) => c.id === "c3"), S1, runs), "start");
+  // The main's row is "main" even with nothing running (the bot starts; its main comes back with it).
+  assert.equal(resumeOf(saved.chats.find((c) => c.session === S1), S1, new Set()), "main");
 });
 ok("chats: one closed before its session was read is kept a minute, unlisted, for chatsSync to look it up", () => {
   let r = syncChats({ chats: [{ id: S1, session: S1, term: "t1", title: "", open: true, at: 10 }], workers: {} }, [{ term: "t1", title: "" }, { term: "t3", title: "" }], new Map([["t1", S1]]), true, 100);
