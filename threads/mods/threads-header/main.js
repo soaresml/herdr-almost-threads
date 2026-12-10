@@ -8,7 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay } from "herdr";
 import { threads, currentThread, icon, programIcon, badge, elapsed, find, ICON, machineOf } from "./model.js";
-import { togglePanel, toggleFiles, guardFiles, flushPeek } from "./actions.js";
+import { togglePanel, toggleFiles, guardFiles, flushPeek, guardChat, toggleChat, showChat, showTerminal, chatOf } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
 // Tab dragging: the gap between tabs, how far the pointer moves before a press becomes a drag,
@@ -33,11 +33,12 @@ export default class Header extends View {
     // or hide the panel when it already shows. Here, not in the panel's strip: the strip isn't
     // loaded while the panel is hidden, so its commands don't exist then.
     // The Files tab expanded over the thread goes back when the thread, panel or tab changes.
-    cx.timer.every(300, () => { guardFiles(); flushPeek(); });
+    cx.timer.every(300, () => { guardFiles(); flushPeek(); guardChat(); });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
         if (c === "expand") { toggleFiles(); continue; }
+        if (c === "chat") { toggleChat(); cx.notify(); continue; }
         if (c !== "mentions" && c !== "files") continue;
         togglePanel(c);
         cx.notify();
@@ -165,6 +166,28 @@ export default class Header extends View {
         .child(icon("x", 12))));
   }
 
+  /** 聊天｜終端: a tab with a Claude agent shows as a chat or as its terminals (threads-chat).
+   *  With more than one Claude agent in the tab, a chevron picks which one the chat shows. */
+  chatSwitch(t, th) {
+    const claude = th.agents.filter((a) => a.app === "claude-code" || a.program?.key === "claude");
+    if (!claude.length) return null;
+    const on = chatOf(th.id);
+    const seg = (id, label, active, action) => div().id(id).px(10).py(2).rounded(6).text_size(12)
+      .text_color(active ? t.foreground : t.dim).when(active, (el) => el.bg(t.raised))
+      .when(!active, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)))
+      .on_mouse_down("left", stop).on_click(action).child(label);
+    const focused = claude.find((a) => a.focused) ?? claude[0];
+    return h_flex().flex_none().gap(2).items_center()
+      .child(h_flex().gap(2).p(2).rounded(8).bg(t.surface).border_1().border_color(t.input).tooltip("聊天或終端 (Ctrl+Shift+K)")
+        .child(seg("chat-on", "聊天", Boolean(on), () => showChat(focused.address, th.id)))
+        .child(seg("chat-off", "終端", !on, () => showTerminal(th.id))))
+      .when(claude.length > 1 && Boolean(on), (el) => el.child(div().id("chat-pick").size(22).flex_none().flex().items_center().justify_center().rounded(6)
+        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("換成這個 tab 的其他 agent")
+        .on_mouse_down("left", stop)
+        .on_click(() => openOverlay({ mod: "threads-chat", kind: "popup", width: 240, height: 8 + 32 * claude.length, props: { part: "pick", tab: th.id } }))
+        .child(icon("chevron-down", 14))));
+  }
+
   winButton(t, id, name, action, danger) {
     return div().id(id).w(40).h(30).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted)
       .hover((s) => (danger ? s.bg("#e81123").text_color("#ffffff") : s.bg(t.hover).text_color(t.foreground)))
@@ -225,6 +248,7 @@ export default class Header extends View {
           .child(icon("circle-check", 13)).child("Done"))))
       .when(!th, (el) => el.child(div().text_size(14).text_color(t.dim).child("No tab")))
       .when(!th, (el) => el.child(div().flex_1()))
+      .when(Boolean(th), (el) => { const sw = this.chatSwitch(t, th); return sw ? el.child(sw) : el; })
       .child(h_flex().flex_none().gap(2).items_center()
         // The layout's two toggles, as in T3 Code (square-menu, panel-right); a split is Herdr's own
         // (Ctrl+Shift+E, a pane's menu).

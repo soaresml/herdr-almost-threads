@@ -1,0 +1,13 @@
+  Reading the project notes · 4s
+  ⎿  $ npm test -- src/middleware
+     (ctrl+b to run in background)
+
+✽ Undulating… (4m 32s · ↓ 21.4k tokens)
+  ⎿  Tip: Run /install-slack-app to use Claude in Slack
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    demo │   main │   Opus 5.5 │   medium
+    context ▮▮▯▯▯▯ 26% (261K/1000K) │ 5h ▮▮▮▮▮▮ 95% │ 7d ▮▮▯▯▯▯ 27% │   05:40
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt

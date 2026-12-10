@@ -37,6 +37,13 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   Recycle Bin).
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state and the panel toggles.
+- **Chat mode** (`Ctrl+Shift+K`). A Claude Code tab can show as a conversation instead of its
+  terminal: your messages and Claude's replies, each turn's tool calls folded into one line you can
+  open, code blocks with Copy, other agents' messages folded. Type and send from a box; messages
+  sent while Claude works wait in a queue you can edit; a permission question becomes buttons in
+  place of the box. Claude keeps running in its terminal the whole time, so switching back and
+  forth costs nothing, and each tab remembers which it shows. It reads Claude Code's session log
+  (with `node`, Python or PowerShell) only while the chat shows.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
   time, with Open in VS Code and × at the top right.
 - **Sub-agents side panel.** The tab's agents as a tree: each sub-agent a two-line card on a
@@ -188,6 +195,7 @@ layout these two mods are already included.
 | `Ctrl+Shift+Up` / `Down` | Previous / next tab in the list |
 | `Ctrl+Shift+D` | Tab details card |
 | `Ctrl+Shift+J` | Side panel |
+| `Ctrl+Shift+K` | Chat or terminal for a Claude Code tab |
 | `Ctrl+Shift+[` / `]` | Side panel tabs |
 | `Ctrl+Enter` in the dialog | Start (`Shift` too: stay where you are) |
 

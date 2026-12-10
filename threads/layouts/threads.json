@@ -37,24 +37,32 @@
           "divider": { "width": 1, "color": "border", "hover": "accent" },
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "padding": [6, 8],
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "gap": 8,
-                  "radius": 8,
-                  "background": "background",
-                  "border": { "width": 1, "color": "border" },
-                  "focus": { "width": 1, "color": "input" },
-                  "header": { "content": { "mod": "threads-pane" }, "height": 30, "position": "top", "reveal": "always" },
-                  "veil": 0.3,
-                  "lone": false
-                }
-              },
-              "floating": [
-                { "id": "details", "content": { "mod": "threads-details" }, "edge": "right", "align": "start" }
+              "id": "view",
+              "type": "stack",
+              "active": "main",
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "padding": [6, 8],
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "gap": 8,
+                      "radius": 8,
+                      "background": "background",
+                      "border": { "width": 1, "color": "border" },
+                      "focus": { "width": 1, "color": "input" },
+                      "header": { "content": { "mod": "threads-pane" }, "height": 30, "position": "top", "reveal": "always" },
+                      "veil": 0.3,
+                      "lone": false
+                    }
+                  },
+                  "floating": [
+                    { "id": "details", "content": { "mod": "threads-details" }, "edge": "right", "align": "start" }
+                  ]
+                },
+                { "id": "chat", "type": "block", "padding": [6, 8], "content": { "mod": "threads-chat" } }
               ]
             },
             {

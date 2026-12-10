@@ -2,7 +2,7 @@
 // file in the Files tab, put text in an agent's prompt. Only "herdr" imports (and strays.js, which
 // has none), so a link handler (link.js, which runs without a view) can use it too. Synced into
 // each mod by install.ps1.
-import { spaces, panes, terminals, layout, run, shared, setShared, exec, window, notify, openOverlay } from "herdr";
+import { spaces, panes, terminals, agents, layout, run, shared, setShared, exec, window, notify, openOverlay } from "herdr";
 import { STRAYS } from "./strays.js";
 
 export function find(node, id) {
@@ -127,6 +127,7 @@ export function jumpTo(address) {
   if (pane) {
     showTab(pane.tab);
     run("pane.focus", { pane: pane.pane });
+    followChat(pane.tab, address);
     return "pane";
   }
   const term = new Map(terminals().map((k) => [k.address, k]));
@@ -190,7 +191,8 @@ export const filesExpanded = () => Boolean(shared("threads.files.expanded"));
 /** Changes a copy of the layout and shows it: `edit(main, panel, body)`. */
 function relayout(edit) {
   const next = JSON.parse(JSON.stringify(layout()));
-  const main = find(next, "main"), panel = find(next, "panel"), body = find(next, "panel-body");
+  // The tab's area: the "view" stack (terminals or chat), or "main" in a layout from before it.
+  const main = find(next, "view") ?? find(next, "main"), panel = find(next, "panel"), body = find(next, "panel-body");
   if (!main || !panel) return;
   edit(main, panel, body);
   run("layout.set", { layout: next });
@@ -240,7 +242,7 @@ export function flushPeek() {
 /** From threads-header, every 300 ms: undo an expansion that no longer fits what shows. */
 export function guardFiles() {
   const st = shared("threads.files.expanded"), l = layout();
-  const main = find(l, "main"), panel = find(l, "panel"), body = find(l, "panel-body");
+  const main = find(l, "view") ?? find(l, "main"), panel = find(l, "panel"), body = find(l, "panel-body");
   if (!main || !panel) return;
   if (st) {
     // The layout catches up with expandFiles' commands a moment later.
@@ -293,4 +295,79 @@ export function mentionText(path, cwd, line = null, endLine = null) {
   const suffix = line ? (endLine && endLine !== line ? `:${line}-${endLine}` : `:${line}`) : "";
   const text = shown + suffix;
   return /\s/.test(text) ? `"${text}"` : text;
+}
+
+// Chat mode (threads-chat): the layout's "view" stack shows "chat" in place of "main" (the tab's
+// terminals) for a tab whose entry in shared "threads.chat" ({ [tab]: address }) names one of its
+// Claude agents. Herdr keeps shared state across restarts, so each tab keeps its choice.
+const CHAT = "threads.chat";
+let viewAsked = { child: null, at: 0 };
+
+/** The agent a tab shows as a chat, or null (its terminals show). */
+export const chatOf = (tab) => (tab ? (shared(CHAT) ?? {})[tab] ?? null : null);
+const isClaudeAgent = (a) => a?.app === "claude-code" || a?.program?.key === "claude";
+
+function selectView(child) {
+  const v = find(layout(), "view");
+  if (!v || v.active === child) return;
+  // The layout shows a select a moment later: don't ask twice meanwhile.
+  if (viewAsked.child === child && Date.now() - viewAsked.at < 1000) return;
+  viewAsked = { child, at: Date.now() };
+  run("layout.select", { stack: "view", child });
+}
+
+/** Show a tab (the shown one by default) as a chat with one of its Claude agents. */
+export function showChat(address, tab = activeTab()) {
+  if (!tab || !address) return;
+  if (filesExpanded()) collapseFiles();
+  setShared(CHAT, { ...(shared(CHAT) ?? {}), [tab]: address });
+  selectView("chat");
+}
+
+/** Back to the tab's terminals, the chat's agent focused. */
+export function showTerminal(tab = activeTab()) {
+  const map = { ...(shared(CHAT) ?? {}) };
+  const was = map[tab];
+  delete map[tab];
+  setShared(CHAT, map);
+  selectView("main");
+  const pane = was && panes().find((p) => p.terminal === was);
+  if (pane) run("pane.focus", { pane: pane.pane });
+}
+
+/** The 聊天｜終端 switch and its key: chat with the focused Claude agent, or back. */
+export function toggleChat() {
+  const tab = activeTab();
+  if (chatOf(tab)) { showTerminal(tab); return; }
+  const list = agents().filter((a) => a.tab === tab && isClaudeAgent(a));
+  const a = list.find((x) => x.focused) ?? list[0];
+  if (a) showChat(a.address, tab);
+}
+
+/** A click that looks at an agent in a tab shown as a chat: the chat follows it if it runs
+ *  Claude, else the tab shows its terminals. */
+export function followChat(tab, address) {
+  const was = chatOf(tab);
+  if (!was || was === address) return;
+  if (isClaudeAgent(agents().find((a) => a.address === address))) showChat(address, tab);
+  else showTerminal(tab);
+}
+
+/** From threads-header, every 300 ms: the stack shows what the shown tab chose; a chat whose
+ *  agent ended goes back to the terminals. */
+export function guardChat() {
+  if (!find(layout(), "view")) return;
+  const tab = activeTab();
+  let want = chatOf(tab);
+  if (want) {
+    const ts = terminals();
+    const k = ts.find((x) => x.address === want);
+    if (ts.length && k?.state !== "live") {
+      const map = { ...(shared(CHAT) ?? {}) };
+      delete map[tab];
+      setShared(CHAT, map);
+      want = null;
+    }
+  }
+  selectView(want ? "chat" : "main");
 }

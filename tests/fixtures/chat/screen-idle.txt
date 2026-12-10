@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.341
+▝▜██████▀  Haiku 5.5 · Claude Pro
+ ▝▝   ▝▝   ~\work\demo
+
+
+❯ <hc from="t9 lead">Run the shell command: echo hi</hc>
+
+  Ran 1 shell command
+
+● I ran echo hi and it printed hi.
+
+✻ Churned for 2s · done 上午2:54
+
+❯ <hc from="t9 lead">Use the Bash tool to run: mkdir newdir</hc>
+
+  Ran 1 shell command
+
+● I ran mkdir newdir and it finished without output, so the newdir directory should now exist in the current working
+  directory. I didn't check that it's there.
+
+✻ Brewed for 2s · done 上午2:55
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    chat-test │   Haiku 5.5 │   medium
+    context ▯▯▯▯▯▯ 5% (46.6K/1000K) │ 5h ▮▮▮▮▮▮ 95% │ 7d ▮▮▯▯▯▯ 27% │   05:40
+  ⏸ manual mode on

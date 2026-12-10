@@ -205,7 +205,8 @@ Right of that:
   view. The sidebar still lists every space's tabs with their details; the strip is the quick
   way between the tabs at hand, and the only one with the sidebar hidden. On the right, the
   shown tab's state spelled out (Working 2m / Needs approval / Done; sub-agents are the
-  details card's and the sidebar's to show), then two 30 px toggles, as in T3 Code: details card
+  details card's and the sidebar's to show), then, for a tab with a Claude Code agent, the 聊天｜終端
+  switch (see "Chat mode"), then two 30 px toggles, as in T3 Code: details card
   (`square-menu`) and side panel (`panel-right`), lit while open (a split stays Herdr's own,
   Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons (close
   turns #e81123). The rest of the bar drags the window; a double-click maximizes it.
@@ -458,6 +459,86 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
   (Files' search list: `node_modules`, `dist`, `build`, ...; in `.git`, its objects and logs) runs
   no git in either. Files reads modified times for a shown folder when its files changed, at most
   every 10 s.
+
+### Chat mode
+
+A tab whose agent runs Claude Code can show as a conversation in place of its terminals. Claude
+keeps running in its terminal; the chat reads its session log and types into it, so switching back
+and forth never restarts or interrupts it. Peek and the side panel stay terminals.
+
+- **The switch**, in the header before the two toggles: a pill (`surface`, 1 px `input`, radius 8,
+  2 px padding and gap) of two 12 px segments, 聊天 and 終端, the shown one on `raised` in
+  `foreground`, the other `dim`. Only for a tab with a Claude agent. With more than one Claude agent
+  in the tab and the chat shown, a 22 px `chevron-down` after it lists them (a 240 px popup,
+  `threads-chat` `{part: "pick"}`); the chat first shows the focused one. Ctrl+Shift+K
+  (`threads-header.chat`) switches too. Each tab keeps its choice (shared `threads.chat`, `{tab:
+  address}`), across restarts; a chat whose agent ended goes back to the terminals. A click that
+  looks at an agent in such a tab (`jumpTo`) moves the chat to it if it runs Claude, else shows the
+  terminals.
+- **How**: the layout's `view` stack holds `main` (the tab's panes) and `chat` (`threads-chat`,
+  padding [6, 8]); threads-header's 300 ms timer (`actions.js` `guardChat`) selects the one the
+  shown tab chose. Files expanded (F11) hides the stack whichever shows.
+- **The chat**: `surface`, radius 8. A column 600 px wide at most (40 px less than the pane),
+  centred; the list under it spans the pane, its scrollbar at the pane's edge. 18 px from the top:
+  - Your messages: right, a bubble at most 80% wide, `popover`, 1 px `border`, radius 12, 12×8 px
+    padding, 13.5 px on 22 px lines; a pasted image is a chip (`image` 圖片 ×n) in it. A message
+    sent from here shows at once at 60% until the log has it (2 minutes at most).
+  - Another agent's message (`hc send`): left, at most 85% wide, 1 px `working` at 40%, radius 12,
+    12×6 px, 12.5 px `muted`: 來自 <its name> in `working`, its first line, ›; a click opens it.
+  - Claude's reply: Markdown, 13.5 px on 22 px lines. A code block: a 26 px `popover` band (the
+    language, 11 px `dim`; on the right `copy` 複製, 已複製 for 1.5 s after a click) over the code
+    (12 px mono on 18 px lines, 10×8 px in), 1 px `border`, radius 8.
+  - A turn's work: the tool calls before its reply (and the text between them) fold into one
+    12.5 px `dim` line, `chevron-right` 用了 n 個工具 · the first three names · how long. The
+    running turn's is open (with a 12 px `working` spinner) unless closed; finished ones open on a
+    click. Open, each call is a 12 px mono line on a 1 px `input` guide line (5 px in, 12 px to the
+    text): ✓ in #5fc27e, ✗ in `blocked`, or a spinner; the tool's name in `foreground`, what it
+    acted on, +/- lines for an edit. A click shows its input and first 12 output lines in a
+    `popover` box (11.5 px mono, …共 n 行).
+  - Quiet 12 px `dim` lines: 已中斷, 對話已壓縮, a command's output.
+  - Over the top, 載入更早的對話 while the log has more; scrolling near the top loads it too. The
+    list stays at the newest unless scrolled up; then a 28 px round `chevron-down` at the bottom
+    right goes back.
+- **Under the list**, 20 px from the sides, 14 px from the bottom:
+  - Sub-agents the agent started: 派出 n 個 sub-agent · k 個進行中 › (12.5 px `muted`, a spinner
+    while any works); a click looks at the one (`jumpTo`), or lists them when there are several.
+  - While it works, the last lines above its prompt (`hc read`): 11.5 px mono `dim`, a 2 px
+    `working` line on the left, 10 px in.
+  - Messages sent while it works or asks are queued here, not sent: one row each (`popover`, 1 px
+    `border`, radius 9, 10×5 px, 12 px `muted`): 排隊中：<first line>, then 編輯 (back into the box),
+    立即送出 (stops the turn, waits for it to stop, then sends) and ✕. The first goes once Claude
+    is free. Leaving the chat with a queue hands it to Claude Code's own queue.
+  - While Claude asks (a permission, a choice), the question takes the box's place: 1 px `blocked`,
+    radius 12, 14×12 px, on `canvas`: `shield-alert` and a 13 px title (Claude 想執行 <tool> for a
+    command), what it says, the command in a `popover` box (12 px mono), the question, then one
+    button per option (12 px, radius 7, 10×3 px; the first on `foreground` with dark text, the
+    others `raised`; Yes 允許一次, No 拒絕, others as Claude says them) and 在終端回答 (back to the
+    terminals) on the right. Its words are read off the screen; a press works 400 ms after it
+    shows, and only if the screen still asks the same question. A digit typed into the empty box
+    presses that option. A question it can't read shows the title and 在終端回答 only.
+  - The box: 1 px `input`, `canvas`, radius 12, 11 px in (9 top, 7 bottom). Images waiting to go
+    as 22 px chips with ✕; the text (13 px, 1 to 8 rows, 回覆 Claude…); a row of `at-sign` (pick
+    files to mention, as @path), the model chip (11.5 px `dim`, 1 px `input`, radius 6: what the
+    status line shows, else the log's model; display only) and a 26 px round `foreground` send
+    button with a dark `arrow-up`. While it works and the box is empty, a 26 px `blocked` stop
+    button (radius 7, a white square) stops the turn. Enter sends, Shift+Enter is a new line;
+    pasting an image (Windows) or dropping one attaches it, sent as its path on a line of its own;
+    another dropped file goes in as @path. While Claude asks, the box folds to one line at 55%,
+    with 等你回答上面的問題.
+  - A send it refused says why above the box (12 px `muted`, `circle-alert`, ✕), and the text
+    goes back into the box.
+- **Sending** (`chat.js` `sendText`): only while Claude is free; a half-typed line in the terminal
+  is set aside with Ctrl+S first (Claude Code puts it back after the send), but not a second
+  one. Claude Code's grey suggestion in an empty prompt is typed over.
+- **Cost**: nothing until the chat shows: no reads, timers or watches, only the switch. While it
+  shows (and the window does): the log is read when its folder's watch says it changed (and every
+  4 s while Claude works), only what was added, by a small helper (node, Python, else
+  PowerShell) that returns whole lines with pasted images emptied; the newest 1 MiB first, 1 MiB
+  more each time you scroll to the top. The screen is read every 2 s while Claude works, 1.5 s
+  while it asks, 20 s otherwise. Hidden or the window asleep, it stops. The list is virtual, each
+  item measured once at the column's width.
+- **Empty**: the agent's icon, name and folder in the middle (正在讀取對話… while reading; 找不到這個
+  Claude 的對話紀錄 when Claude Code saves none, as one started from another).
 
 ### Strays
 
@@ -804,22 +885,26 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   - `sidebar` column 292 px: `sidebar-brand` (`threads-sidebar` `{part: "brand"}`, 52 px,
     `window_drag`) and `threads` (`threads-sidebar`).
   - `work` column: `header` (`threads-header`, 52 px, `window_drag`) and `work-body` row with
-    `main` (`tab: "active"`, padding [6, 8], pane frame radius 8, gap 8, `veil: 0.3`, header
-    `threads-pane` 30 px, `lone: false`; floating `details` = `threads-details` on the right
-    edge, align start) and `panel` (hidden column: `panel-tabs` = `threads-panel` 44 px, stack
+    the `view` stack of `main` (`tab: "active"`, padding [6, 8], pane frame radius 8, gap 8,
+    `veil: 0.3`, header `threads-pane` 30 px, `lone: false`; floating `details` =
+    `threads-details` on the right edge, align start) and `chat` (`threads-chat`, padding [6, 8]),
+    and `panel` (hidden column: `panel-tabs` = `threads-panel` 44 px, stack
     `panel-body` of `agents` = `threads-agents`, `mentions` = `threads-mentions`,
     `files` = `threads-files`, `changes` = `threads-changes`, and the run-time `watch` column).
     Root `link_handlers: ["threads-files"]`.
 - `themes/threads.json`: the dark theme and its panel colors.
 - `keys.json` (`layout:threads`): Ctrl+Shift+T New tab, Ctrl+Shift+G Go to, Ctrl+Shift+M
   Mentions (`threads-header.mentions`), Ctrl+Shift+D details card, Ctrl+Shift+J side panel, Ctrl+Shift+Up/Down tabs,
-  Ctrl+Shift+[ / ] panel tabs, F11 expand Files (`threads-header.expand`).
+  Ctrl+Shift+[ / ] panel tabs, F11 expand Files (`threads-header.expand`), Ctrl+Shift+K chat or
+  terminals (`threads-header.chat`).
 - Mods: `threads-sidebar` (list, rail, brand; owns the icons in `icons/`, lucide, ISC),
   `threads-header`, `threads-details`, `threads-panel` (strip and watch bar),
   `threads-agents`, `threads-new`, `threads-menu`, `threads-pane` (clone of `pane`),
   `threads-changes` (clone of `changes`), `threads-mentions`, `threads-files` (tree, preview,
   menu and dialogs, `link.js`; `lib/` from huntaway-files), `threads-goto`. `threads-new` has
-  `folders.js` (folder search, from huntaway-newspace). `shared/model.js` is the thread model, `shared/actions.js` what
+  `folders.js` (folder search, from huntaway-newspace). `threads-chat` (chat mode; `reader.js`
+  reads the session log). `shared/chat.js` is chat mode's rules (the log into rows, the screen,
+  sending; `node tests/chat.test.mjs`). `shared/model.js` is the thread model, `shared/actions.js` what
   the mods do to the window (watch, jump, open a file, put text in a prompt), `shared/refs.js`
   finds references in text; `install.ps1` copies them into every mod (mods can't import across
   folders).
