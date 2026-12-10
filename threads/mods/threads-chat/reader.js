@@ -91,14 +91,16 @@ async function readRange(path, mode, a, b) {
   return null;
 }
 
-/** Where a running Claude Code keeps its session: ~/.claude/sessions/<pid>.json names it. */
-export async function findSession(pid) {
+/** Where a running Claude Code keeps its session: ~/.claude/sessions/<pid>.json names it.
+ *  `known`: the session found last time; while the file still names it, nothing else is read. */
+export async function findSession(pid, known = null) {
   if (!pid) return null;
   const root = `${home()}/.claude`;
   const text = await readTextFile(`${root}/sessions/${pid}.json`).catch(() => null);
   let s = null;
   try { s = text ? JSON.parse(text) : null; } catch { s = null; }
   if (!s?.sessionId) return null;
+  if (known?.path && known.id === s.sessionId) return known;
   const dir = `${root}/projects/${projectSlug(s.cwd)}`;
   let path = `${dir}/${s.sessionId}.jsonl`;
   let names = await readdir(dir).catch(() => null);

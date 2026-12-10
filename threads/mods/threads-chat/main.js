@@ -123,7 +123,7 @@ export default class Chat extends View {
     // Which session: again every few seconds (/clear and /resume start another).
     if (!this.sess || now - this.sessAt > 5000) {
       this.sessAt = now;
-      const s = await findSession(k?.foreground?.pid ?? k?.pid);
+      const s = await findSession(k?.foreground?.pid ?? k?.pid, this.sess);
       if (s && (s.id !== this.sess?.id || s.path !== this.sess?.path)) {
         this.sess = s; this.log = s.path ? new Log(s.path) : null; this.dirty = true;
         this.rows = []; this.heights.clear(); this.pinned = true; this.watching = null; this.watch(cx);
