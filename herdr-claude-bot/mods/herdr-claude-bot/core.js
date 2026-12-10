@@ -28,6 +28,15 @@ export function handleError(h, taken = [], terms = []) {
 /** A bot's terminal name: its handle, or `bot-<code>` for a bot made before handles (its bot.json
  *  has no `handle`). */
 export const termNameOf = (id, cfg) => (cfg?.handle && cfg.handle === id ? id : `bot-${id}`);
+/** A name for a new terminal of a bot no live one has (`taken`, a live name can't be taken twice):
+ *  its main's the bot's terminal name while free, a chat's (and its main's when that is taken: a
+ *  chat made main keeps its terminal) "<name>.2", ".3"… A name says nothing of which is the main. */
+export function freeTermName(name, taken, main = false) {
+  if (main && !taken.has(name)) return name;
+  let n = 2;
+  while (taken.has(`${name}.${n}`)) n++;
+  return `${name}.${n}`;
+}
 
 /** A folder and terminal name from what a person typed: a-z 0-9 -, at most 24. */
 export const slug = (s) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "");
@@ -466,7 +475,7 @@ export function parseSessions(text) {
   return out;
 }
 
-/** A bot's .claude/chats.json: { chats: [{ id, session, term, title, name, open, at }], workers: { sub-agent: chat id or "main" } }. */
+/** A bot's .claude/chats.json: { chats: [{ id, session, term, title, name, num, open, at }], workers: { sub-agent: chat id or "main" } }. */
 export function parseChats(text) {
   let j = null;
   try { j = JSON.parse(text ?? "null"); } catch {}
@@ -474,7 +483,7 @@ export function parseChats(text) {
   // kind is kept (a chat's name is drawn; a wrong kind there would break the panel).
   const str = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
   const chats = (Array.isArray(j?.chats) ? j.chats : []).filter((c) => c && typeof c === "object" && str(c.id))
-    .map(({ gone, ...c }) => ({ ...c, id: str(c.id), session: str(c.session) || null, term: str(c.term), title: str(c.title), name: str(c.name), open: c.open === true, at: Number.isFinite(c.at) ? c.at : 0, ...(Number.isFinite(gone) ? { gone } : {}) }));
+    .map(({ gone, ...c }) => ({ ...c, id: str(c.id), session: str(c.session) || null, term: str(c.term), title: str(c.title), name: str(c.name), num: Number.isInteger(c.num) && c.num > 0 ? c.num : 0, open: c.open === true, at: Number.isFinite(c.at) ? c.at : 0, ...(Number.isFinite(gone) ? { gone } : {}) }));
   const workers = {};
   if (j?.workers && typeof j.workers === "object" && !Array.isArray(j.workers)) for (const [w, c] of Object.entries(j.workers)) if (typeof c === "string" && c) workers[w] = c;
   return { chats, workers };
@@ -483,6 +492,13 @@ export function parseChats(text) {
 /** A conversation's name from its terminal's title (Claude sets it to the conversation's, /rename's
  *  or its own): without the spinner before it; "" while Claude has none. */
 export const chatTitle = (raw) => { const t = (raw ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim(); return !t || /^claude( code)?$/i.test(t) ? "" : t; };
+/** What a chat is called, in the lists as in its tab: the person's name for it (its tab named), else
+ *  Claude's title (its own for the conversation, which its tab shows; never replaced), else, while
+ *  Claude has none, its number's: the bot's name, "<bot> 2", "<bot> 3"… (`num`, its own from when it
+ *  was first seen: it goes with it). */
+export const chatLabel = (c, bot) => c.name || c.title || (c.num > 1 ? `${bot} ${c.num}` : bot);
+/** The first number no chat has. */
+export const freeNum = (chats) => { const used = new Set(chats.map((c) => c.num)); let n = 1; while (used.has(n)) n++; return n; };
 
 /** At most one chat for each conversation (session), whatever wrote them and in whatever order: the
  *  one in a tab now (`live`, ids), else an open one, else the closed one closed last; the names go
@@ -498,7 +514,7 @@ export function oneEach(chats, live = new Set()) {
   }
   const named = (s, key) => chats.filter((c) => c.session === s && c[key]).sort((x, y) => y.at - x.at)[0]?.[key] ?? "";
   // In place: the callers pass their own copies, and syncChats goes on with the same records.
-  for (const c of best.values()) { c.name ||= named(c.session, "name"); c.title ||= named(c.session, "title"); }
+  for (const c of best.values()) { c.name ||= named(c.session, "name"); c.title ||= named(c.session, "title"); c.num ||= chats.find((x) => x.session === c.session && x.num)?.num ?? 0; }
   return chats.filter((c) => !c.session || best.get(c.session) === c);
 }
 
@@ -520,7 +536,7 @@ export function oneEach(chats, live = new Set()) {
  *  the last closed first (`keep` of them, with a session to resume, not taken off the list: `gone`,
  *  kept a minute for its Undo); one closed before its session was known is kept a minute, unlisted,
  *  for its session to be looked up (settleChats). A chat's `name` is the person's (its tab named),
- *  never Claude's `title`. Rows: the main while its space is there (dim once it ended), the live
+ *  never Claude's `title`; `num` its number from when it was first seen (core.js chatLabel). Rows: the main while its space is there (dim once it ended), the live
  *  ones, the closing ones, the closed ones. Returns { saved: the new chats.json, live: [chat] in
  *  `live`'s order, closed: [chat] listed, rows: [chat] (the main's `main: true`), main: its
  *  session now, renames: [{ term, name }] tabs to name again (a chat resumed, or its tab's name
@@ -546,7 +562,6 @@ export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, runn
     const title = chatTitle(k.title);
     if (title) c.title = title;
     if (k.name) c.name = k.name;
-    else if (c.name) renames.push({ term: k.term, name: c.name });
     return c;
   });
   // One whose tab went to another space still runs: the session its terminal holds now is its (a /clear there).
@@ -569,6 +584,12 @@ export function syncChats(saved, live, sessions, spaceThere, now, keep = 5, runn
   const unread = chats.filter((c) => !c.open && !c.session && !c.gone && now - c.at < 60000);
   const away = chats.filter((c) => others(c) && c.open && !seen.has(c.id));
   const out = [...new Set([...(own ? [own] : []), ...shown, ...away, ...closed, ...undoing, ...unread])];
+  // Each its number from when it is first seen (the first free), kept with it whatever happens (Make
+  // main, a drag, Close, Resume): what it is called while Claude has no title for it (chatLabel).
+  for (const c of out) if (!c.num) c.num = freeNum(out);
+  // A tab the person named whose name was lost (resumed, started again): named again. Never one
+  // they didn't name: its tab shows Claude's title, as the lists do.
+  live.forEach((k, i) => { if (!k.name && shown[i].name) renames.push({ term: k.term, name: shown[i].name }); });
   const ending = new Set(chats.filter((c) => c.open && !seen.has(c.id) && spaceThere && running.has(c.term) && closing.has(c.term)));
   const listed = new Set([...shown, ...closed, ...ending, ...(own && spaceThere && (seen.has(own.id) || !own.open || ending.has(own)) ? [own] : [])]);
   const order = [...(own ? [own] : []), ...shown, ...ending, ...closed].filter((c, i, l) => l.indexOf(c) === i && listed.has(c));
@@ -590,9 +611,9 @@ export function settleChats(chats, sessions, kept, live = new Set(), main = null
 }
 
 /** chats.json with a chat just started in `term` (its session given, so it is known at once): a new
- *  one, or `chat` resumed (its id and the person's name for it kept). */
+ *  one, or `chat` resumed (its id, the person's name for it, Claude's title and its number kept). */
 export function startedChat(saved, chat, session, term, now) {
-  const c = { id: chat?.id ?? session, session, term, title: chat?.title || "", name: chat?.name || "", open: true, at: now };
+  const c = { id: chat?.id ?? session, session, term, title: chat?.title || "", name: chat?.name || "", num: chat?.num || 0, open: true, at: now };
   const chats = saved.chats.some((x) => x.id === c.id) ? saved.chats.map((x) => (x.id === c.id ? c : x)) : [...saved.chats, c];
   return { chats, workers: saved.workers };
 }
@@ -615,7 +636,9 @@ export function mainTermOf(tabs, sessions, main, chats) {
   if (holds) return holds.term;
   const rec = chats.find((c) => c.session === main && c.open);
   if (rec && tabs.some((t) => t.term === rec.term)) return rec.term;
-  return tabs.find((t) => t.own && !sessions.has(t.term))?.term ?? null;
+  // Its own terminal by name only when nothing says it is another's (a chat made main leaves the bot's
+  // terminal to the conversation that was the main).
+  return tabs.find((t) => t.own && !sessions.has(t.term) && !chats.some((c) => c.open && c.term === t.term && c.session !== main))?.term ?? null;
 }
 
 /** Takes a closed chat off the list (`gone`: now) or puts it back (null). `chat` "*": every closed one. */
@@ -630,6 +653,9 @@ export function forgetChat(saved, chat, now, back = false) {
  *  latest: that may be one of its chats); a bot from before that goes on with its folder's latest;
  *  with nothing kept, a new one by that id. `kept`: the session ids
  *  Claude keeps for the folder. */
+/** --name for the bot's own conversation as it starts: what it is called (chatLabel; the bot's name
+ *  for a new bot) while Claude has no title of its own for it, never over one (a chat made main keeps its own). */
+export const mainName = (chat, bot) => (chat?.title ? [] : ["--name", chatLabel(chat ?? {}, bot)]);
 export function mainStart({ session, tracked, kept }) {
   if (!kept.size) return ["--session-id", session];
   if (tracked) return kept.has(session) ? ["--resume", session] : ["--session-id", session];

@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
+import { removedOf, purgeTargets, deletable, handleError, termNameOf, freeTermName, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, chatLabel, freeNum, mainName, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -102,6 +102,8 @@ async function loadOn(on, began = Date.now()) {
     // Written by this copy while the read went: that, not what was read before it; one cut short (read as it was written): as it was.
     const whole = (() => { try { JSON.parse(chatsText ?? "null"); return true; } catch { return false; } })();
     const saved = wrote && wrote.at >= began ? wrote.saved : !whole ? (get(keyOf(on, folder))?.saved ?? parseChats(null)) : tidyChats(parseChats(chatsText), cfg.session ?? null, Date.now()), sessions = parseSessions(sessionsText), made = parseMade(madeText);
+    // Read in another shape than it is kept (an older writer's, a chat's number not written yet): written as it is kept.
+    const untidy = whole && chatsText != null && !(wrote && wrote.at >= began) && JSON.stringify(saved, null, 2) + "\n" !== (chatsText ?? "").replace(/\r\n/g, "\n");
     // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
     if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
       // The list for people, and whose each item is beside it (the hook marks another chat's).
@@ -112,7 +114,7 @@ async function loadOn(on, began = Date.now()) {
       }
     }
     // Its memory is read only while the Memory tab shows it (memory.js).
-    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, saved, sessions, made, memDir: memoryDir(w.home, dir), claude: await text("CLAUDE.md") });
+    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, saved, untidy, sessions, made, memDir: memoryDir(w.home, dir), claude: await text("CLAUDE.md") });
   }
   return { out, removed: found.trash.filter((n) => removedOf(n)).length };
 }
@@ -159,8 +161,9 @@ function take(ons, got) {
 export async function reload() { await load(); loadedAt = Date.now(); }
 
 /** A bot's live terminal, its main's (its own conversation's, wherever its tab is: core.js mainTermOf),
- *  and whether its agent runs in it. Without its space, its terminal by name: one that came back as a
- *  shell after a loss, or one still in the shared Bots space until migrate moves it. */
+ *  and whether its agent runs in it. Without its space, the one its main's chat was written down in,
+ *  else its terminal by name when no other chat's (one that came back as a shell after a loss, or one
+ *  still in the shared Bots space until migrate moves it). */
 export function terminalOf(id) {
   const now = spaceNow(id), b = get(id);
   if (now) {
@@ -172,16 +175,18 @@ export function terminalOf(id) {
     const k = term && ks.find((x) => bareAddress(x.address) === term);
     return k ? { ...k, agentRuns: Boolean(k.program?.agent) } : null;
   }
-  const on = machineOfBot(id), name = termName(id);
-  const k = terminals().find((x) => x.name === name && x.state === "live" && machineOf(x.address) === on);
+  const on = machineOfBot(id), name = termName(id), main = b?.cfg?.session ?? null, chats = b?.saved?.chats ?? [];
+  const at = chats.find((c) => c.open && c.session === main)?.term;
+  const mine = (x) => (at ? bareAddress(x.address) === at : x.name === name && !chats.some((c) => c.open && c.term === bareAddress(x.address) && c.session !== main));
+  const k = terminals().find((x) => x.state === "live" && machineOf(x.address) === on && mine(x));
   return k ? { ...k, agentRuns: Boolean(k.program?.agent) } : null;
 }
 
 // ---- Chats: the tabs of a bot's space (core.js syncChats) -------------------------------------
 const titleOf = (address) => panes().find((p) => p.terminal === address)?.title ?? "";
-/** A terminal's title, when Claude gave it one (until then it is the terminal's address or name; a
- *  main's, started with --name, is the bot's name: no chat's own either). */
-const ownTitle = (k, b) => { const t = chatTitle(titleOf(k.address)); return [bareAddress(k.address), k.address, k.name, b.name].includes(t) ? "" : t; };
+/** A terminal's title, when Claude gave it one (until then it is the terminal's address or name). A
+ *  main's started with --name is that name: Claude's title for it from then on, its tab's too. */
+const ownTitle = (k) => { const t = chatTitle(titleOf(k.address)); return [bareAddress(k.address), k.address, k.name].includes(t) ? "" : t; };
 // When each chat terminal last had a tab ("<machine>/<terminal>" -> ms), and how long one that lost it is closing.
 const tabSeen = new Map(), CLOSING = 5000;
 const CHAT_WORD = { working: ["Working", "working"], blocked: ["Needs you", "blocked"], error: ["Needs you", "blocked"], done: ["Replied", "online"], idle: ["Idle", "online"] };
@@ -196,17 +201,16 @@ export function chatsOf(b) {
   for (const term of byTerm.keys()) tabSeen.set(`${b.on ?? ""}/${term}`, at);
   const closing = new Set([...running].filter((term) => !byTerm.has(term) && at - (tabSeen.get(`${b.on ?? ""}/${term}`) ?? 0) < CLOSING));
   const own = termName(b.id);
-  const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: ownTitle(k, b), name: tab.named ? tab.name : "", own: k.name === own, at: k.created_ms })),
+  const r = syncChats(b.saved ?? parseChats(null), tabs.map(({ tab, k }) => ({ term: bareAddress(k.address), title: ownTitle(k), name: tab.named ? tab.name : "", own: k.name === own, at: k.created_ms })),
     b.sessions ?? new Map(), Boolean(now), at, 5, running, closing, b.cfg?.session ?? null);
-  // Its name: the person's, else Claude's for it, else the bot's (its main) or "<bot> 2" by its row (the main's first).
-  const mainId = r.rows.find((c) => c.main)?.id ?? null, place = new Map(r.rows.map((c, i) => [c.id, i]));
-  const name = (c, n) => c.name || (c.title && c.title !== b.name ? c.title : c.id === mainId ? b.name : `${b.name} ${n + 1}`);
-  const live = r.live.map((c, n) => {
+  // Its name: the person's, else Claude's title (its tab's), else its number's (core.js chatLabel).
+  const mainId = r.rows.find((c) => c.main)?.id ?? null;
+  const live = r.live.map((c) => {
     const { tab, k } = byTerm.get(c.term), [word, color] = CHAT_WORD[k.status] ?? CHAT_WORD.idle;
-    return { id: c.id, title: name(c, place.get(c.id) ?? n), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session, ...(c.id === mainId ? { main: true } : {}) };
+    return { id: c.id, title: chatLabel(c, b.name), open: true, address: k.address, tab: tab.id, status: k.status ?? "idle", word, color, session: c.session, ...(c.id === mainId ? { main: true } : {}) };
   });
   const byId = new Map(live.map((c) => [c.id, c]));
-  const dim = (c) => ({ id: c.id, title: c.name || c.title || (c.main ? b.name : `${b.name} chat`), open: false, at: c.at, session: c.session, ...(c.closing ? { closing: true } : {}), ...(c.main ? { main: true } : {}) });
+  const dim = (c) => ({ id: c.id, title: chatLabel(c, b.name), open: false, at: c.at, session: c.session, ...(c.closing ? { closing: true } : {}), ...(c.main ? { main: true } : {}) });
   return { live, rows: r.rows.map((c) => byId.get(c.id) ?? dim(c)), saved: r.saved, there: Boolean(now), main: r.main,
     renames: r.renames.map((x) => ({ ...x, tab: byTerm.get(x.term)?.tab.id })).filter((x) => x.tab) };
 }
@@ -380,10 +384,10 @@ function chatsSync() {
     const cfgNext = now && (now !== b.cfg.session || (!b.cfg.tracked && seen)) ? { ...b.cfg, session: now, tracked: true } : null;
     // A tab whose chat has a name the person gave it, unnamed (resumed, or started again): named again.
     for (const x of chats.renames) if (!renamed.has(`${x.tab}|${x.name}`)) { renamed.add(`${x.tab}|${x.name}`); run("tab.rename", { id: x.tab, name: x.name }); }
-    if (want === had && !cfgNext) continue;
-    const mark = syncing.begin(b.id), base = b.saved;
+    if (want === had && !cfgNext && !b.untidy) continue;
+    const mark = syncing.begin(b.id), base = b.saved, mainWas = b.cfg.session;
     (async () => {
-      if (want !== had) {
+      if (want !== had || b.untidy) {
         // One closed before a read brought its session (the session hook writes it as Claude starts):
         // looked up now; a closed one Claude kept nothing of (closed before anything was said) can't come back (core.js settleChats).
         let sessions = b.sessions ?? new Map(), kept = null;
@@ -396,9 +400,11 @@ function chatsSync() {
         // Changed meanwhile (a chat started, a row taken off, a read): the next tick syncs from that.
         if ((get(b.id) ?? b).saved !== base) return;
         await saveChats(b, out);
+        b.untidy = false;
         if (workersMoved) dirty = true;
       }
-      if (cfgNext && (await put(`${b.dir}/bot.json`, JSON.stringify(cfgNext, null, 2) + "\n", b.on))) { b.cfg = cfgNext; b.session = now; }
+      // Not over a Make main meanwhile (bot.json is written whole: the last write would win).
+      if (cfgNext && (get(b.id) ?? b).cfg?.session === mainWas && (await put(`${b.dir}/bot.json`, JSON.stringify(cfgNext, null, 2) + "\n", b.on))) { b.cfg = cfgNext; b.session = now; }
     })().catch(() => {}).finally(() => syncing.done(b.id, mark));
   }
 }
@@ -747,17 +753,22 @@ export async function open(id, cx) {
     // Asked while its files are written (another machine's calls are slow).
     const [kept] = await Promise.all([conversations(dir, on), writeRules(b)]);
     const which = mainStart({ session: b.session, tracked: b.cfg.tracked, kept });
+    // Its chat (a new bot's: its number now, the first free), and so what --name calls it.
+    const had = ((get(id) ?? b).saved ?? parseChats(null)).chats, rec = had.find((c) => c.session === b.session) ?? { id: b.session, num: freeNum(had) };
     // Snapshot off: a resumed conversation would otherwise keep the CLAUDE.md and rules it was made with.
-    // --name: its name in Claude's /resume and on the phone (Remote Control).
-    const argv = ["claude", "--name", b.name, "--system-prompt-snapshot", "off", ...which];
+    // --name: its name in Claude's /resume and on the phone (Remote Control), while Claude has none of
+    // its own for it (core.js mainName: never over the title Claude gave a chat made main).
+    const argv = ["claude", ...mainName(rec, b.name), "--system-prompt-snapshot", "off", ...which];
     if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
     // The chats open when its space closed come back with it, after it and in their order (those Claude kept).
     const running = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === on).map((k) => bareAddress(k.address)));
     const back = chatsBack(chatsOf(b).saved.chats, kept, running, b.session);
-    const address = await startIn(b, argv, termName(id), tabId(b));
+    // Named for the bot while that name is free: a chat made main keeps its terminal, and the old
+    // main, a chat now, may still run under the bot's name (Herdr starts no second terminal by a live name).
+    const address = await startIn(b, argv, termNameNow(b, true), tabId(b));
     // Written down at once, as every chat started here is: its terminal holds its session from the start.
     const saved = (get(id) ?? b).saved ?? parseChats(null);
-    await saveChats(b, startedChat(saved, saved.chats.find((c) => c.session === b.session) ?? null, b.session, bareAddress(address), Date.now())).catch(() => {});
+    await saveChats(b, startedChat(saved, saved.chats.find((c) => c.session === b.session) ?? rec, b.session, bareAddress(address), Date.now())).catch(() => {});
     changed();
     // Its tab first (only where it shows: the main is its own conversation wherever its tab is).
     reveal(address, 40, cx, true, 1);
@@ -785,12 +796,18 @@ async function startIn(b, argv, name, tab) {
   return on && machineOf(r.address) !== on ? `${on}/${bareAddress(r.address)}` : r.address;
 }
 
-/** A name for a chat's terminal no live one has: the bot's, then ".2", ".3"… (a handle has no dot). */
-function chatName(b) {
-  const main = termName(b.id), taken = new Set(terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on).map((k) => k.name));
-  let n = 2;
-  while (taken.has(`${main}.${n}`)) n++;
-  return `${main}.${n}`;
+/** A name for a new terminal of a bot (core.js freeTermName: a chat's "<handle>.2", ".3"…), held
+ *  for a while as it is taken: one just started isn't among terminals() yet (its chats coming back
+ *  one after another, or New chat twice), and Herdr starts none by a live one's name. */
+const namesHeld = new Map();
+function termNameNow(b, main = false) {
+  const now = Date.now();
+  for (const [k, at] of namesHeld) if (now - at > 15000) namesHeld.delete(k);
+  const taken = new Set([...terminals().filter((k) => k.state === "live" && machineOf(k.address) === b.on).map((k) => k.name),
+    ...[...namesHeld.keys()].filter((k) => k.startsWith(`${b.on ?? ""}|`)).map((k) => k.slice(k.indexOf("|") + 1))]);
+  const name = freeTermName(termName(b.id), taken, main);
+  namesHeld.set(`${b.on ?? ""}|${name}`, now);
+  return name;
 }
 
 /** Starts one of a bot's chats, a tab in its space: a new one (`chat` null, the last tab), or one it
@@ -799,7 +816,7 @@ async function startChat(b, chat, cx, show = true, index = null) {
   await writeRules(b);
   const session = chat?.session ?? crypto.randomUUID();
   const argv = ["claude", "--system-prompt-snapshot", "off", ...(chat ? ["--resume", session] : ["--session-id", session])];
-  const address = await startIn(b, argv, chatName(b), tabId(b));
+  const address = await startIn(b, argv, termNameNow(b), tabId(b));
   // Written down at once (its session hook comes a moment later): the open chat it is, in its place.
   await saveChats(b, startedChat((get(b.id) ?? b).saved ?? parseChats(null), chat, session, bareAddress(address), Date.now())).catch(() => {});
   changed();
