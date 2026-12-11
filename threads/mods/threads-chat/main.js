@@ -16,8 +16,9 @@ import { parseDialog, spinner, statusLine, dialogKind, promptBody } from "./live
 import * as S from "./send.js";
 import { parseCatalog, fallbackCatalog, withFound, frontmatter, menuItems, menuOf, fileItems, opensInTerminal } from "./catalog.js";
 import { Log, findSession } from "./reader.js";
-import { COL, items as listItems, draw, gapOf, padOf, idOf } from "./timeline.js";
+import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors } from "./timeline.js";
 import { syncRelay, relayResult, limitsOn, usageDir } from "./relay.js";
+import { Diagrams } from "./mermaid.js";
 import { readSaved } from "./usage.js";
 import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
@@ -29,6 +30,13 @@ const squash = (s) => String(s ?? "").replace(/\s+/g, "");
 const zoom = () => settings().zoom ?? 1;
 const dataDir = () => `${appHome().replace(/\\/g, "/")}/data/threads-chat`;
 const modDir = () => `${appHome().replace(/\\/g, "/")}/mods/threads-chat`;
+// Mermaid diagrams, made once each for every chat (mermaid.js).
+let diagrams = null;
+const diagramsOf = () => diagrams ??= new Diagrams({
+  dir: `${dataDir()}/mermaid`, script: `${modDir()}/mermaid/render.cjs`, exec,
+  readText: (p) => readFile(p, "utf8"), writeText: (p, s) => writeFile(p, s),
+  mkdir: (p) => mkdir(p, { recursive: true }), unlink: (p) => unlink(p),
+});
 /** What send.js's steps need: hc, and a pause (there is no setTimeout; the task's cx sleeps). */
 const ioOf = (cx) => ({ hc: (args) => hc(args), pause: (ms) => cx.sleep(ms) });
 const asMessage = (m) => (typeof m === "string" ? { text: m, images: [] } : { text: m?.text ?? "", images: m?.images ?? [] });
@@ -89,7 +97,7 @@ export default class Chat extends View {
     this.rows = []; this.tl = null; this.dirty = true; this.readAt = 0;
     this.screenAt = 0; this.dialog = null; this.dialogAt = 0; this.dialogKind = null; this.line = {}; this.spin = null;
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
-    this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0;
+    this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0; this.diagrams = diagramsOf();
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
     this.preview = null; this.withdrawn = new Set(); this.takingBack = false;
     this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
@@ -217,6 +225,8 @@ export default class Chat extends View {
     }
     // A running turn's clock: a frame a second while it shows. A picture copied for its thumbnail.
     if (status === "working" || status === "blocked" || this.redraw) { changed = true; this.redraw = false; }
+    // Diagrams scrolled into view and not made yet (mermaid.js): made now, the chat redrawn after.
+    if (this.diagrams.waiting) cx.spawn(async (cx) => { if (await this.diagrams.run()) cx.notify(); });
     if (changed) cx.notify();
   }
 
@@ -837,15 +847,23 @@ export default class Chat extends View {
       const [rk, i] = [id.slice(0, id.lastIndexOf(":")), Number(id.slice(id.lastIndexOf(":") + 1))];
       const part = this.rows.find((x) => x.key === rk)?.parts?.[i];
       if (part) this.copy(id, part.code, cx);
+    } else if (kind === "mmdh") flip(this.open, `mmd:${id}`);
+    else if (kind === "mmd") {
+      // A drawn diagram shows large; one shown as text is copied (one being drawn: nothing yet).
+      const [rk, i] = [id.slice(0, id.lastIndexOf(":")), Number(id.slice(id.lastIndexOf(":") + 1))];
+      const part = this.rows.find((x) => x.key === rk)?.parts?.[i];
+      const e = part ? this.diagrams.peek(part.code, diagramColors()) : null;
+      if (e?.state === "ok") this.openPreview([e.path], 0, cx, "Mermaid diagram");
+      else if (e?.state === "text") this.copy(id, part.code, cx);
     } else if (kind === "more") this.loadOlder(cx);
     cx.notify();
   }
 
   /** Pictures shown large over the chat (Esc, a click outside or × closes; ‹ › between them). */
-  openPreview(paths, at, cx) {
+  openPreview(paths, at, cx, label = null) {
     const list = (paths ?? []).filter(Boolean);
     if (!list.length) return;
-    this.preview = { paths: list, at: Math.min(at, list.length - 1) };
+    this.preview = { paths: list, at: Math.min(at, list.length - 1), label };
     cx.notify();
   }
 
@@ -860,10 +878,10 @@ export default class Chat extends View {
     const W = Math.max(120, this.W - 120), H = Math.max(120, this.H - 140);
     return v_flex().id("preview").absolute().top(0).left(0).size_full().bg("#000000d9").items_center().justify_center().gap(12)
       .on_click((_e, cx) => { this.preview = null; cx.notify(); })
-      .child(rel ? image(rel).w(W).h(H) : div().w(W).h(H).flex().items_center().justify_center().text_size(13).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture"))
-      .child(h_flex().gap(10).items_center().text_size(12).text_color(t.muted)
+      .child(rel ? image(rel).w(W).h(H) : div().w(W).h(H).flex().items_center().justify_center().text_size(fs(13)).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture"))
+      .child(h_flex().gap(10).items_center().text_size(fs(12)).text_color(t.muted)
         .when(many, (h) => h.child(btn("pv-prev", "chevron-left", go(-1), "Previous")))
-        .child(div().max_w(420).truncate().child(`${many ? `${pv.at + 1} / ${pv.paths.length} · ` : ""}${String(path).split(/[\\/]/).pop()}`))
+        .child(div().max_w(420).truncate().child(`${many ? `${pv.at + 1} / ${pv.paths.length} · ` : ""}${pv.label ?? String(path).split(/[\\/]/).pop()}`))
         .when(many, (h) => h.child(btn("pv-next", "chevron-right", go(1), "Next")))
         .when(window()?.platform === "windows", (h) => h.child(btn("pv-open", "external-link", (_e, cx) => { cx.stop_propagation(); exec("explorer.exe", [String(path).replace(/\//g, "\\")]).catch(() => null); }, "Open in the picture viewer")))
         .child(btn("pv-x", "x", (_e, cx) => { cx.stop_propagation(); this.preview = null; cx.notify(); }, "Close (Esc)")));
@@ -919,13 +937,15 @@ export default class Chat extends View {
     const msg = this.readError ? `Can't read the conversation: ${this.readError}` : this.loading ? "Reading the conversation…" : this.sess?.missing ? "This Claude's conversation log wasn't found" : null;
     return v_flex().flex_1().items_center().justify_center().gap(8)
       .when(Boolean(pic), (v) => v.child(pic))
-      .child(div().text_size(26).font_weight(600).text_color(t.foreground).child(a ? agentTitle(a) : "Claude"))
-      .child(div().text_size(14).text_color(t.dim).child(msg ?? `Ask Claude anything in ${folderLabel(this.sess?.cwd ?? k?.cwd ?? "")}`));
+      .child(div().text_size(fs(26)).font_weight(600).text_color(t.foreground).child(a ? agentTitle(a) : "Claude"))
+      .child(div().text_size(fs(14)).text_color(t.dim).child(msg ?? `Ask Claude anything in ${folderLabel(this.sess?.cwd ?? k?.cwd ?? "")}`));
   }
 
   // ------------------------------------------------------------------ the view
 
   render(cx) {
+    // Herdr's text settings changed: every drawn height is measured again.
+    if (setFont(settings())) this.heights.clear();
     if (this.part === "pick") return this.picker(cx);
     const t = theme();
     this.limitsOn = limitsOn();
@@ -944,10 +964,10 @@ export default class Chat extends View {
     const listH = Math.max(0, H - this.footH - TOP);
     const hasRows = this.rows.length || this.pending_sends.length;
     const z = zoom();
-    const root = v_flex().size_full().bg(t.canvas).rounded(8).overflow_hidden().relative()
+    const root = v_flex().size_full().bg(t.canvas).rounded(8).overflow_hidden().relative().font_weight(font().weight)
       .on_size_change((size, cx) => { const W = size.width / z, H = size.height / z; if (W !== this.W || H !== this.H) { this.W = W; this.H = H; cx.notify(); } })
       .on_drop((e, cx) => this.dropped(e.paths, cx));
-    if (!this.addr) return root.child(v_flex().flex_1().items_center().justify_center().text_size(13).text_color(t.dim).child("This tab has no Claude"));
+    if (!this.addr) return root.child(v_flex().flex_1().items_center().justify_center().text_size(fs(13)).text_color(t.dim).child("This tab has no Claude"));
     if (this.drawerWant && this.drawerOn !== this.drawerWant) { const id = this.drawerWant; cx.timer.after(16, (cx) => { if (this.drawerWant === id) { this.drawerOn = id; cx.notify(); } }); }
     // Items waiting for their height, drawn where nothing shows at the real width. Each wrapper has
     // an id of its own (letters and digits: "|" or ":" in one and no size comes): without one a size
@@ -978,24 +998,24 @@ export default class Chat extends View {
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
       .when(Boolean(tail), (v) => v.child(tail))
       .when(Boolean(queued(this, t, w)), (v) => v.child(queued(this, t, w)))
-      .when(Boolean(this.gone), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(12).text_color(t.muted).child(icon("circle-x", 12)).child("Claude has exited in this terminal")
+      .when(Boolean(this.gone), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-x", 12)).child("Claude has exited in this terminal")
         .child(div().id("gone-term").text_color(t.foreground).underline().cursor_pointer().on_click((_e, cx) => this.toTerminal(cx)).child("Show the terminal"))))
-      .when(Boolean(this.readError) && hasRows, (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(12).text_color(t.muted).child(icon("circle-alert", 12))
+      .when(Boolean(this.readError) && hasRows, (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-alert", 12))
         .child(div().flex_1().min_w(0).truncate().child(`Can't read new messages: ${this.readError} · trying again`))))
-      .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(12).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
+      .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
         .child(div().id("note-x").cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.note = null; cx.notify(); }).child(icon("x", 12)))))
       .child(["up", "down", "tab", "escape"].reduce((el, key) => el.on_action(`threads-chat-${key}`, (_e, cx) => { if (!this.keyDown({ keystroke: key }, cx)) cx.propagate(); }),
         v_flex().id("composer-keys").key_context("ThreadsChat").w(w).on_key_down((e, cx) => this.keyDown(e, cx)))
         .when(Boolean(drawer), (v) => v.child(drawer))
         .child(composer(this, t, w))
-        .when(Boolean(hint), (v) => v.child(h_flex().px(6).pt(6).text_size(11).text_color(t.dim)
+        .when(Boolean(hint), (v) => v.child(h_flex().px(6).pt(6).text_size(fs(11)).text_color(t.dim)
           .child(hint).child(div().flex_1())
           .when(this.queue().length > 0, (h) => h.child("Queued messages go in order when this turn ends")))));
     return root.child(measure)
       .child(hasRows ? list : this.empty(t).h(listH + TOP))
       .when(!this.pinned && hasRows, (r) => r.child(h_flex().w_full().absolute().bottom(this.footH + 12).justify_center()
         .child(h_flex().id("to-end").h(28).px(12).gap(6).items_center().rounded(14).bg(t.raised).border_1().border_color(t.input).shadow_lg()
-          .text_size(12).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.popover))
+          .text_size(fs(12)).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.popover))
           .on_click((_e, cx) => { this.pinned = true; this.fresh = 0; this.list.scroll_to_bottom(); cx.notify(); })
           .child(icon("chevron-down", 14)).child("Scroll to end").when(this.fresh > 0, (h) => h.child(div().text_color(t.muted).child(`· ${this.fresh} new`))))))
       .child(foot)
@@ -1011,7 +1031,7 @@ export default class Chat extends View {
     const map = shared("threads.chat") ?? {};
     const list = (th?.agents ?? []).filter((a) => isClaude(a));
     return v_flex().size_full().p(4).gap(2).bg(t.popover).rounded(8).border_1().border_color(t.border)
-      .children(list.map((a) => h_flex().id(`pick-${a.address}`).h(30).px(8).gap(8).items_center().rounded(6).text_size(13)
+      .children(list.map((a) => h_flex().id(`pick-${a.address}`).h(30).px(8).gap(8).items_center().rounded(6).text_size(fs(13))
         .text_color(map[tab] === a.address ? t.foreground : t.muted).when(map[tab] === a.address, (h) => h.bg(t.selected))
         .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => { showChat(a.address, tab); closeOverlay(props()?.overlay); })

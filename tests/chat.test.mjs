@@ -14,6 +14,8 @@ import {
 import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
 import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey, contentToMessage, messageToContent, imageParts } from "../threads/mods/threads-chat/send.js";
 import { level, tokens, contextWindow, contextInfo, clock, countdown, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/threads-chat/usage.js";
+import { padCode, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/threads-chat/rich.js";
+import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/threads-chat/mermaid.js";
 import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog, withFound } from "../threads/mods/threads-chat/catalog.js";
 
 let failed = 0;
@@ -78,7 +80,7 @@ check("group label", groupLabel([{ kind: "read" }, { kind: "read" }, { kind: "co
 
 // Markdown and code
 check("code blocks split", splitMarkdown("Done:\n\n```ts\nconst a = 1;\n```\nThat's it."), [{ md: "Done:" }, { code: "const a = 1;", lang: "ts" }, { md: "That's it." }]);
-check("unclosed fence", splitMarkdown("x\n```\nopen"), [{ md: "x" }, { code: "open", lang: "" }]);
+check("unclosed fence", splitMarkdown("x\n```\nopen"), [{ md: "x" }, { code: "open", lang: "", open: true }]);
 check("colour a line", colorLine('const x = read("a"); // why', "js").map((r) => [r.text, r.kind]),
   [["const", "keyword"], [" x = ", null], ["read", "function"], ["(", null], ['"a"', "string"], ["); ", null], ["// why", "comment"]]);
 check("hash comment in python", colorLine("x = 1  # note", "py").at(-1), { text: "# note", kind: "comment" });
@@ -491,6 +493,89 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
     check("powershell relay", [r.stdout.toString(), JSON.parse(readFileSync(join(tmp, "abc-123.json"), "utf8")).rate_limits.five_hour.used_percentage], [input, 24]);
   }
   rmSync(tmp, { recursive: true, force: true });
+}
+
+// Text: inline code padding and the text settings (rich.js)
+check("pad: a code span gets a space inside", padCode("run `npm install` now"), "run `\u00a0npm install ` now");
+check("pad: several spans, none spanning", padCode("`a` and `b`"), "`\u00a0a ` and `\u00a0b `");
+check("pad: double backticks keep a backtick inside", padCode("`` a`b ``"), "``\u00a0a`b ``");
+check("pad: a span already spaced shows one space", padCode("` x `"), "`\u00a0x `");
+check("pad: escaped backticks are text", padCode("a \\`b\\` c"), "a \\`b\\` c");
+check("pad: an unclosed backtick stays", padCode("it's `open"), "it's `open");
+check("pad: a run of other length doesn't close", padCode("`a``b`"), "`\u00a0a``b `");
+check("pad: only spaces stay as they are", padCode("`  `"), "`  `");
+check("pad: fenced code untouched", padCode("x `y`\n```js\nlet a = `t`;\n```\nz `w`"), "x `\u00a0y `\n```js\nlet a = `t`;\n```\nz `\u00a0w `");
+check("pad: tilde fence untouched", padCode("~~~\n`k`\n~~~"), "~~~\n`k`\n~~~");
+check("pad: a span doesn't cross a blank line", padCode("a `b\n\nc` d"), "a `b\n\nc` d");
+check("pad: a span across a line break", padCode("a `b\nc` d"), "a `\u00a0b\nc ` d");
+check("pad: no backticks, same text", padCode("plain **bold**"), "plain **bold**");
+check("pad: list items", padCode("- use `x`\n- and `y`"), "- use `\u00a0x `\n- and `\u00a0y `");
+check("font: unset is 14 / 400", fontFrom({}), { size: 14, weight: 400, k: 1, lh: 22.75, key: "14/400//" });
+check("font: the terminal's 15 / 500", (({ size, weight, lh }) => [size, weight, lh])(fontFrom({ font_size: 15, font_weight: 500 })), [15, 500, 24.5]);
+check("font: out of range is clamped", (({ size, weight }) => [size, weight])(fontFrom({ font_size: 99, font_weight: 2000 })), [28, 900]);
+check("font: rubbish falls back", (({ size, weight }) => [size, weight])(fontFrom({ font_size: "x", font_weight: null })), [14, 400]);
+check("font: the key changes with the font", fontFrom({ font_family: "A" }).key !== fontFrom({ font_family: "B" }).key, true);
+check("chunks: heading alone, paragraphs apart", mdChunks("## A\npara\nline\n\nnext").map((c) => [c.text, c.heading]), [["## A", true], ["para\nline", false], ["next", false]]);
+check("chunks: a loose list stays one piece", mdChunks("- a\n- b\n\n- c\n\n  more\n\nafter").map((c) => c.text), ["- a\n- b\n\n- c\n\n  more", "after"]);
+check("chunks: a fence keeps its blank lines", mdChunks("x\n```\na\n\nb\n```").length, 1);
+check("chunks: reference links need the whole text", mdChunks("see [a]\n\n[a]: http://x").length, 1);
+check("chunks: nothing still draws", mdChunks(""), [{ text: " ", heading: false }]);
+check("chunk gaps", [chunkGap(false, null), chunkGap(true, { heading: false }), chunkGap(false, { heading: true }), chunkGap(false, { heading: false })], [0, 20, 6, 12]);
+check("scaled sizes, to half pixels", [scaled(12, 1), scaled(12, 15 / 14), scaled(13, 17 / 14), scaled(24, 13 / 14)], [12, 13, 16, 22.5]);
+
+check("math: inline becomes code", mathCode("so $E = mc^2$ holds"), "so `E = mc^2` holds");
+check("math: underscores kept out of italics", mathCode("$a_1 + b_1$"), "`a_1 + b_1`");
+check("math: money stays", mathCode("costs $5 and $10 now"), "costs $5 and $10 now");
+check("math: $$ on one line", mathCode("is $$x^2$$ here"), "is `x^2` here");
+check("math: a $$ block stays", mathCode("$$\n\\int_0^1 x\\,dx\n$$\nafter $y$"), "$$\n\\int_0^1 x\\,dx\n$$\nafter `y`");
+check("math: escaped dollars stay", mathCode("\\$5 and \\$6"), "\\$5 and \\$6");
+check("math: code spans and fences untouched", mathCode("`$x$` and\n```\n$y$\n```"), "`$x$` and\n```\n$y$\n```");
+check("math: money then $$", mathCode("價格 $5 和 $10 不受影響，$$x^2$$ 也可以"), "價格 $5 和 $10 不受影響，`x^2` 也可以");
+check("math: money in a sentence", mathCode("from $5 to more, $3 off"), "from $5 to more, $3 off");
+check("math: a number alone is math", mathCode("$2x$"), "`2x`");
+check("math: no closing dollar", mathCode("just $x alone"), "just $x alone");
+check("math: a backtick inside", mathCode("$a`b$"), "``a`b``");
+check("math: in a quote", mathCode("> $x_i$"), "> `x_i`");
+
+// Mermaid (mermaid.js): which blocks, their file names and sizes, and making them
+check("mermaid: a closed block is a diagram", [isMermaid({ code: "graph TD", lang: "mermaid" }), isMermaid({ code: "x", lang: "Mermaid" }), isMermaid({ code: "graph", lang: "mermaid", open: true }), isMermaid({ code: "x", lang: "js" }), isMermaid({ md: "x" })], [true, true, false, false, false]);
+check("mermaid: block still being written stays code", splitMarkdown("```mermaid\ngraph TD\n  A-->B").map(isMermaid), [false]);
+check("mermaid: hash is stable, 14 characters", [mmdHash("graph TD"), mmdHash("graph TD").length], [mmdHash("graph TD"), 14]);
+check("mermaid: different text, different name", mmdHash("graph TD\nA-->B") !== mmdHash("graph TD\nA-->C"), true);
+check("mermaid: colour mix", [mix("#ffffff", 0.5, "#000000"), mix("#ff0000", 1, "#000000"), mix("red", 0.5, "#000000")], ["#808080", "#ff0000", "red"]);
+check("mermaid: colours from the card", mmdColors("#000000", "#ffffff", "#7aa2f7", "#888888", "#333333"), { bg: "#000000", fg: "#ffffff", line: "#808080", accent: "#7aa2f7", muted: "#888888", surface: "#121212", border: "#333333" });
+check("mermaid: fits the column, never enlarged", [fitDiagram(300, 200, 600, 560), fitDiagram(1200, 400, 600, 560), fitDiagram(300, 1120, 600, 560), fitDiagram(0, 10, 600, 560)], [{ w: 300, h: 200 }, { w: 600, h: 200 }, { w: 150, h: 560 }, { w: 0, h: 0 }]);
+check("mermaid: a kind it can't draw", entryOf('{"error":"Invalid mermaid header: \\"pie title Pets\\". Expected \\"graph TD\\"","ascii":""}').error, "pie diagrams aren't supported");
+check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{"error":"bad","ascii":"+-+"}'), entryOf("rubbish").state], [{ state: "ok", w: 10, h: 5, path: "d/a.svg" }, { state: "text", error: "bad", ascii: "+-+" }, "text"]);
+{
+  // A fake disk and node: one diagram made before (its .json there), two new in one run.
+  const files = new Map(), runs = [];
+  const colors = mmdColors("#000000", "#ffffff", "#7aa2f7", "#888888", "#333333");
+  const io = {
+    dir: "D", script: "S/render.cjs",
+    readText: async (p) => { if (!files.has(p)) throw new Error("missing"); return files.get(p); },
+    writeText: async (p, s) => { files.set(p, s); }, mkdir: async () => {}, unlink: async (p) => { files.delete(p); },
+    exec: async (cmd, args) => {
+      runs.push([cmd, args[0]]);
+      const job = JSON.parse(files.get(args[1]));
+      for (const it of job.items) files.set(`${it.out}.json`, files.get(it.src).includes("bad") ? '{"error":"Parse error","ascii":""}' : '{"w":40,"h":20}');
+      return { code: 0 };
+    },
+  };
+  const d = new Diagrams(io);
+  const old = mmdHash(`${JSON.stringify(colors)}\ngraph TD\nOLD`);
+  files.set(`D/${old}.json`, '{"w":7,"h":3}');
+  check("mermaid: unknown before asked", d.peek("graph TD\nA", colors), undefined);
+  check("mermaid: asked, it waits", [d.want("graph TD\nA", colors).state, d.want("graph TD\nbad", colors).state, d.want("graph TD\nOLD", colors).state, d.waiting], ["wait", "wait", "wait", true]);
+  await d.run();
+  check("mermaid: one node run for the new ones", runs, [["node", "S/render.cjs"]]);
+  check("mermaid: made, failed, from before", [d.peek("graph TD\nA", colors).state, d.peek("graph TD\nbad", colors), d.peek("graph TD\nOLD", colors).w], ["ok", { state: "text", error: "Parse error", ascii: "" }, 7]);
+  check("mermaid: its sources and job removed", [...files.keys()].filter((k) => /\.mmd$|job-/.test(k)), []);
+  d.want("graph TD\nA", colors); await d.run();
+  check("mermaid: made once", runs.length, 1);
+  const none = new Diagrams({ ...io, exec: async () => { throw new Error("not found"); } });
+  none.want("graph LR\nX", colors); await none.run();
+  check("mermaid: no node, shown as text", none.peek("graph LR\nX", colors), { state: "text", error: "drawing it needs Node.js", ascii: "" });
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

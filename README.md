@@ -46,7 +46,10 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   is). Turn on **Usage limits in chat** in Settings > Look to see the 5-hour and 7-day limits there
   too: it puts a small relay in front of the status line command in Claude Code's settings.json
   (your status line looks the same), and turning it off puts your setting back. Turn it off before
-  removing Threads. A pasted or dropped picture sits where the cursor was, and
+  removing Threads or its chat mod (`threads-chat`): otherwise Claude Code's status line runs a file
+  that is gone and stops showing. The text follows Herdr's text size and weight, as your terminal
+  does. Mermaid diagrams in a reply are drawn as pictures (a click shows one large, Show source its
+  text; drawing them needs Node.js), and math shows as its TeX source. A pasted or dropped picture sits where the cursor was, and
   a click on one shows it large; Esc right after sending takes the message back into the box, as in
   the terminal. Messages sent while Claude works wait in a queue you can
   edit, steer in now or remove. Permission questions, Claude's multiple-choice questions and plans
@@ -108,6 +111,10 @@ Copying by hand works too: `threads/mods/*` into `mods/`, `threads/layouts/*` in
 `Ctrl+Shift+L` switches back to your other layouts. To update, ask your agent with the message
 the update dialog gives you, or `git pull` and install again. Each release is tagged (`v0.1.0`)
 and listed under [Releases](https://github.com/Hon-Lu/herdr-threads/releases).
+
+Before removing Threads (or just `mods/threads-chat`), turn off **Usage limits in chat** in
+Settings > Look while Threads still shows. It puts Claude Code's status line setting back; left
+on, the status line points at the removed relay and breaks.
 
 ## herdr-claude-bot
 

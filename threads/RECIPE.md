@@ -468,6 +468,23 @@ switching back and forth never restarts or interrupts it. Peek and the side pane
 The look follows T3 Code's chat (the approved mock-up: a 736 px column, 14 px text); its words are
 English.
 
+- **Text** follows Herdr's text settings, as the terminal does (`rich.js` `fontFrom`): the body is
+  `font_size` (14 when unset) at `font_weight`, on lines 1.625 times as tall (15 px on 24.5 px, as
+  ChatGPT's answers); every
+  size below is given at a 14 px body and scales with it (`timeline.js` `fs` / `lh`), and a change
+  redraws at once. The face is the layout's UI font (Herdr's Geist unless the person set
+  `ui_font`: the layout sets none); Chinese falls back to Windows' own (Microsoft JhengHei UI on
+  Traditional Chinese Windows; a font list can't be given). Code is in the terminal's
+  `font_family`. Inline code: TextView draws its rounded background tight to the letters, so
+  `padCode` puts a space inside each span (a no-break one before, so a wrap never leaves it alone);
+  its size is always 0.8 of the text (TextView's, not settable). A reply is drawn one TextView per
+  paragraph, list, table or heading (`mdChunks`, from ChmaraX/herdr-chat), 12 px apart, 20 above a
+  heading and 6 under it (TextView's own gap is under half a line). TeX math (`$…$`, `$$…$$` on
+  one line) shows as inline code, its source (`mathCode`: TextView draws no math, and `_` inside
+  would turn italic); a `$$` block on lines of its own is TextView's code block; "$5 and $10"
+  stays text. Task lists, strikethrough, footnotes, nested lists and lists or code in a quote are
+  TextView's own (a footnote mark as an italic [1], a nested numbered list as A. B.).
+
 - **The switch**, in the header before the two toggles: a pill (`surface`, 1 px `input`, radius 8,
   2 px padding and gap) of two 12 px segments, Chat and Terminal, the shown one on `raised` in
   `foreground`, the other `dim`. Only for a tab with a Claude agent. With more than one Claude agent
@@ -486,8 +503,7 @@ English.
   the command list in `catalog.js`.
 - **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
   centred, 24 px from the top; the list spans the pane, its scrollbar at the pane's edge.
-  - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, 14 px on
-    22.75 px lines; pictures as 168×112 thumbnails (radius 10), each where its "[Image k]" mark
+  - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, body text; pictures as 168×112 thumbnails (radius 10), each where its "[Image k]" mark
     is (sent from here), else over the text; a click on the message shows them large over the
     chat (`#000000d9`, ‹ › and "1 / 2 · name", Open in the picture viewer on Windows, ✕; Esc or a
     click outside closes). A message sent from
@@ -506,6 +522,18 @@ English.
     code block: a 28 px band (the language, 12 px `dim`; Copy on the right, Copied for 1.5 s) over
     the code on `#0c0c0e` (13 px mono on 20.8 px lines, 14×12 px in, keywords, strings, comments,
     functions and numbers coloured; 80 lines drawn, Copy takes all), 1 px `border`, radius 8.
+  - A mermaid block (closed; `mermaid.js`): the same card, its band saying mermaid (· drawing…, ·
+    shown as text) with Show source / Show diagram on the right (a click flips it), over the
+    diagram, 14 px in, at its own size or smaller (the column's width, 560 px tall at most); a
+    click shows it large over the chat ("Mermaid diagram"). Show source puts a Source band with
+    Copy and the text under the band. It is drawn only once on screen: `tick` (only while the chat
+    shows) runs `mermaid/render.cjs` with node, by its path, once for all waiting; the SVG and its
+    size stay in `data/threads-chat/mermaid/<hash>.svg` / `.json` (the hash covers the colours:
+    the card's `#0c0c0e`, the code's `#d6d6dc`, the theme's accent, muted and border). render.cjs is
+    beautiful-mermaid (flowcharts, sequence, class, state, ER, XY charts) built into one file from
+    `threads/build/mermaid-entry.mjs` (licenses in `mermaid/LICENSES.txt`); its SVG is flattened
+    for Herdr (no CSS variables, color-mix or web fonts). One it can't draw (a pie, no Node.js) shows
+    "Not drawn: …" and its text (beautiful-mermaid's ASCII drawing when it has one).
   - A turn's text always stays out (as the terminal shows it); its tool calls fold, each run
     between texts into one 14 px `muted` line over a 1 px `#ffffff0d` rule: `chevron-right` and,
     for the turn's first, Worked for 1m 12s (You stopped after…, Declined after… when a
@@ -553,10 +581,10 @@ English.
     the text (14 px, 2 to 8 rows, the textarea's own placeholder Message Claude, which gives way
     to text being composed with an input method; what to type while Claude works or asks is said
     under the box), each picture a token in it where it was pasted or dropped ("Image k" on
-    `raised`, radius 5; ✕ on a chip takes its token out, deleting a token takes its chip); a 44 px row of 28 px chips (13 px `muted`, radius 6): `image` (attach),
+    `raised`, radius 5; ✕ on a chip takes its token out, deleting a token takes its chip); a 44 px row of 28 px chips 6 px apart (13 px `muted`, radius 6): `image` (attach),
     the model and effort (picks), the permission mode (Ask first, Accept edits, Auto in `working`,
     Plan in #9fb4ff, Full access; a click is Shift+Tab), the usage chips on the right; then Stop
-    (32 px round `blocked`, a white square) while it works, and Send (32 px round, `accent` when
+    (32 px round `blocked`, a white square) while it works, and Send (32 px round, 4 px further, `accent` when
     there is something to send: `arrow-up`, `list-plus` while it works). Enter sends, Shift+Enter
     is a new line; while Claude works Enter queues and Ctrl+Enter steers (a hint under the box says
     so); Esc stops, and right after a send takes it back as in the terminal (not typed yet: not
@@ -967,7 +995,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 ## Built from
 
 - `layouts/threads.json`: root `row` (`titlebar: "none"`, theme `{dark: threads, light: paper}`,
-  `ui_font: Geist`, `terminal_padding: [10, 14]`, `background: canvas`, 1 px `border` divider).
+  no `ui_font` (Herdr's Geist, or the person's), `terminal_padding: [10, 14]`, `background: canvas`, 1 px `border` divider).
   - `sidebar` column 292 px: `sidebar-brand` (`threads-sidebar` `{part: "brand"}`, 52 px,
     `window_drag`) and `threads` (`threads-sidebar`).
   - `work` column: `header` (`threads-header`, 52 px, `window_drag`) and `work-body` row with

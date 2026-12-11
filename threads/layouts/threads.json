@@ -2,7 +2,6 @@
   "id": "root",
   "type": "row",
   "theme": { "dark": "threads", "light": "paper" },
-  "ui_font": "Geist",
   "titlebar": "none",
   "traffic_lights": [18, 26],
   "background": "canvas",

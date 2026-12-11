@@ -9,11 +9,11 @@ import { icon, ICON } from "./model.js";
 import { optionLabel } from "./live.js";
 import { modelLabel, askQuestions, shortPath } from "./parse.js";
 import { opensInTerminal } from "./catalog.js";
-import { MONO, C } from "./timeline.js";
+import { MONO, C, fs, lh, padOnce } from "./timeline.js";
 import { level, tokens, contextWindow, contextInfo, clock, countdown } from "./usage.js";
 
 const kbd = (t, s) => div().flex_none().px(4).min_w(18).h(16).rounded(4).border_1().border_b_2().border_color(t.input)
-  .text_size(11).text_color(t.muted).flex().items_center().justify_center().child(s);
+  .text_size(fs(11)).text_color(t.muted).flex().items_center().justify_center().child(s);
 const spinnerIcon = (size, color) => svg(ICON("spinner")).size(size).flex_none().text_color(color).spin(900);
 const MODES = { default: ["Ask first", "lock"], acceptEdits: ["Accept edits", "pen-line"], auto: ["Auto", "shield-check"], plan: ["Plan", "list-todo"], bypassPermissions: ["Full access", "shield-off"] };
 
@@ -41,7 +41,7 @@ export function slashMenu(view, t) {
   let lastGroup = null, chosen = 0;
   m.items.forEach((c, i) => {
     const group = c.loose ? "Mentioned in the description" : c.skill ? "Skills" : "Commands";
-    if (group !== lastGroup) { rows.push(div().px(12).pt(lastGroup ? 8 : 6).pb(4).text_size(12).text_color(t.dim).child(group)); lastGroup = group; }
+    if (group !== lastGroup) { rows.push(div().px(12).pt(lastGroup ? 8 : 6).pb(4).text_size(fs(12)).text_color(t.dim).child(group)); lastGroup = group; }
     const on = i === m.at;
     if (on) chosen = rows.length;
     const q = m.query.toLowerCase();
@@ -54,16 +54,16 @@ export function slashMenu(view, t) {
       .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => view.pickMenu(i, cx))
       .child(icon(c.skill ? "sparkles" : "terminal", 14, on ? t.muted : t.dim))
-      .child(h_flex().flex_none().max_w(260).overflow_hidden().text_size(12).font_weight(500).text_color(t.foreground).children(name))
-      .when(Boolean(c.hint), (h) => h.child(div().flex_none().max_w(160).truncate().font_family(MONO()).text_size(11).text_color(t.dim).child(c.hint)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(on ? t.muted : t.dim).child(c.description))
-      .when(term, (h) => h.child(h_flex().flex_none().h(20).px(7).gap(4).rounded(10).bg("#e5b34f1a").text_size(11).text_color(t.working)
+      .child(h_flex().flex_none().max_w(260).overflow_hidden().text_size(fs(12)).font_weight(500).text_color(t.foreground).children(name))
+      .when(Boolean(c.hint), (h) => h.child(div().flex_none().max_w(160).truncate().font_family(MONO()).text_size(fs(11)).text_color(t.dim).child(c.hint)))
+      .child(div().flex_1().min_w(0).truncate().text_size(fs(12)).text_color(on ? t.muted : t.dim).child(c.description))
+      .when(term, (h) => h.child(h_flex().flex_none().h(20).px(7).gap(4).rounded(10).bg("#e5b34f1a").text_size(fs(11)).text_color(t.working)
         .child(icon("terminal", 12, t.working)).child("Opens in terminal")))
-      .when(!term && c.source !== "Built-in", (h) => h.child(div().flex_none().h(20).px(7).rounded(10).bg(t.hover).text_size(11).text_color(t.muted)
+      .when(!term && c.source !== "Built-in", (h) => h.child(div().flex_none().h(20).px(7).rounded(10).bg(t.hover).text_size(fs(11)).text_color(t.muted)
         .flex().items_center().child(c.source))));
   });
-  if (!m.items.length) rows.push(div().px(20).pt(14).pb(28).text_size(12).text_color(t.dim).child(view.catalogLoading ? "Loading commands…" : "No matching command."));
-  rows.push(h_flex().px(12).pt(6).gap(14).text_size(11).text_color(t.dim)
+  if (!m.items.length) rows.push(div().px(20).pt(14).pb(28).text_size(fs(12)).text_color(t.dim).child(view.catalogLoading ? "Loading commands…" : "No matching command."));
+  rows.push(h_flex().px(12).pt(6).gap(14).text_size(fs(11)).text_color(t.dim)
     .child(h_flex().gap(4).child(kbd(t, "↑")).child(kbd(t, "↓")).child("choose"))
     .child(h_flex().gap(4).child(kbd(t, "Tab")).child("complete"))
     .child(h_flex().gap(4).child(kbd(t, "Enter")).child("run"))
@@ -83,12 +83,12 @@ export function atMenu(view, t) {
       .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => view.pickMenu(i, cx))
       .child(icon("file", 14, t.dim))
-      .child(div().flex_none().text_size(12).font_weight(500).text_color(t.foreground).child(p.slice(slash + 1)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(slash > 0 ? p.slice(0, slash) : ""));
+      .child(div().flex_none().text_size(fs(12)).font_weight(500).text_color(t.foreground).child(p.slice(slash + 1)))
+      .child(div().flex_1().min_w(0).truncate().text_size(fs(12)).text_color(t.dim).child(slash > 0 ? p.slice(0, slash) : ""));
   });
-  if (!rows.length) rows.push(div().px(20).pt(14).pb(28).text_size(12).text_color(t.dim).child(view.filesLoading ? "Listing files…" : "No matching file."));
+  if (!rows.length) rows.push(div().px(20).pt(14).pb(28).text_size(fs(12)).text_color(t.dim).child(view.filesLoading ? "Listing files…" : "No matching file."));
   keepInView(view, m.at);
-  return drawerFrame(view, t, "at", [div().px(12).pt(6).pb(4).text_size(12).text_color(t.dim).child("Files"),
+  return drawerFrame(view, t, "at", [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child("Files"),
     v_flex().id("at-list").max_h(288).overflow_y_scroll().track_scroll(view.menuScroll).children(rows)]);
 }
 
@@ -99,10 +99,10 @@ export function pickMenu(view, t) {
     .when(i === m.at, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => view.pickMenu(i, cx))
     .child(div().w(14).flex_none().child(x.current ? icon("check", 14, t.foreground) : div()))
-    .child(div().flex_none().text_size(13).text_color(t.foreground).child(x.label))
-    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(x.description ?? "")));
-  return drawerFrame(view, t, m.kind, [div().px(12).pt(6).pb(4).text_size(12).text_color(t.dim).child(m.title), ...rows,
-    div().px(12).pt(6).text_size(11).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal.")]);
+    .child(div().flex_none().text_size(fs(13)).text_color(t.foreground).child(x.label))
+    .child(div().flex_1().min_w(0).truncate().text_size(fs(12)).text_color(t.dim).child(x.description ?? "")));
+  return drawerFrame(view, t, m.kind, [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child(m.title), ...rows,
+    div().px(12).pt(6).text_size(fs(11)).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal.")]);
 }
 
 /** Claude's question (AskUserQuestion): its header, "1/2", collapse and skip; the options as
@@ -114,7 +114,7 @@ export function askDrawer(view, t) {
   const q = qs[st.q] ?? qs[0];
   if (!q) return null;
   const a = st.answers[st.q] ?? { picks: [] };
-  const head = h_flex().id("ask-head").px(14).pr(12).py(6).gap(6).items_center().text_size(12).text_color(t.muted)
+  const head = h_flex().id("ask-head").px(14).pr(12).py(6).gap(6).items_center().text_size(fs(12)).text_color(t.muted)
     .child(div().flex_none().child(q.header || "Question"))
     .when(st.closed, (h) => h.child(div().min_w(0).truncate().text_color(t.dim).child(`· ${q.question}`)))
     .child(div().flex_1())
@@ -135,21 +135,21 @@ export function askDrawer(view, t) {
       .text_color(on ? t.foreground : "#ececefb3").hover((s) => s.bg("#ececef0a"))
       .on_click((_e, cx) => view.askPick(i, cx))
       .child(mark)
-      .child(v_flex().flex_1().min_w(0).child(div().text_size(14).font_weight(500).child(o.label))
-        .when(Boolean(o.description) && o.description !== o.label, (v) => v.child(div().text_size(11).text_color(t.dim).child(o.description))))
+      .child(v_flex().flex_1().min_w(0).child(div().text_size(fs(14)).font_weight(500).child(o.label))
+        .when(Boolean(o.description) && o.description !== o.label, (v) => v.child(div().text_size(fs(11)).text_color(t.dim).child(o.description))))
       .child(kbd(t, `Alt+${i + 1}`));
   });
   const body = v_flex().px(14).pb(2)
-    .child(div().pt(2).pb(6).child(TextView.markdown(`askq-${tool.id}-${st.q}`, q.question).w_full().text_size(14).line_height("22.4px").text_color("#ececefd9")))
+    .child(div().pt(2).pb(6).child(TextView.markdown(`askq-${tool.id}-${st.q}`, padOnce(q.question)).w_full().text_size(fs(14)).line_height(lh(22.4)).text_color("#ececefd9")))
     .children(opts)
-    .when(q.multiSelect, (v) => v.child(div().pt(4).text_size(11).text_color(t.dim).child("Choose any; type below to add your own.")));
+    .when(q.multiSelect, (v) => v.child(div().pt(4).text_size(fs(11)).text_color(t.dim).child("Choose any; type below to add your own.")));
   return drawerFrame(view, t, "ask", st.closed ? [head] : [head, body]);
 }
 
 /** The pictures waiting to go, as chips over the text (each also a token where it was pasted):
  *  a click shows it large, ✕ takes it out of the text too. */
 const attachRow = (view, t) => h_flex().px(14).pt(10).gap(6).flex_wrap().children(view.images.map((p, i) => h_flex().id(`img-${i}`).gap(4).h(24).px(8).rounded(6)
-  .border_1().border_color(t.input).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.raised))
+  .border_1().border_color(t.input).text_size(fs(12)).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.raised))
   .on_click((_e, cx) => view.openPreview(view.images, i, cx)).child(icon("image", 12))
   .child(div().flex_none().text_color(t.foreground).child(`Image ${i + 1}`))
   .child(div().max_w(160).truncate().child(String(p).split(/[\\/]/).pop()))
@@ -157,7 +157,7 @@ const attachRow = (view, t) => h_flex().px(14).pt(10).gap(6).flex_wrap().childre
 
 /** A picture's token in the text: a small chip, "Image k". */
 const imageToken = (view, t) => (tok) => h_flex().h(Math.max(16, (tok.line_height ?? 22) - 4)).px(5).gap(3).items_center().rounded(5)
-  .bg(tok.selected ? t.selected : t.raised).text_size(12).text_color(t.foreground)
+  .bg(tok.selected ? t.selected : t.raised).text_size(fs(12)).text_color(t.foreground)
   .child(icon("image", 11, t.muted)).child(tok.token.label || "Image");
 
 // Usage colours: 70% amber, 90% red (chip text, numbers, bars); the ring's own blue below that.
@@ -197,12 +197,12 @@ function meter(pct, lvl, tick = null) {
 /** The usage card (A): above the chips, fading in with a 4 px rise; Esc or a press outside closes. */
 function usageCard(view, t, w, u) {
   const on = Boolean(view.usageOn);
-  const head = (s) => div().text_size(13).font_weight(500).text_color(t.dim).child(s);
-  const kv = (k, v) => h_flex().w_full().gap(10).justify_between().text_size(13.5).text_color(t.muted)
+  const head = (s) => div().text_size(fs(13)).font_weight(500).text_color(t.dim).child(s);
+  const kv = (k, v) => h_flex().w_full().gap(10).justify_between().text_size(fs(13.5)).text_color(t.muted)
     .child(div().child(k)).child(div().flex_none().font_weight(500).text_color(t.foreground).child(v));
   const big = (s, lvl, sub) => h_flex().gap(6).items_baseline()
-    .child(div().text_size(20).font_weight(600).text_color(TONE[lvl] ?? t.foreground).child(s))
-    .when(Boolean(sub), (h) => h.child(div().text_size(13).text_color(t.dim).child(sub)));
+    .child(div().text_size(fs(20)).font_weight(600).text_color(TONE[lvl] ?? t.foreground).child(s))
+    .when(Boolean(sub), (h) => h.child(div().text_size(fs(13)).text_color(t.dim).child(sub)));
   const section = (first, kids) => v_flex().w_full().when(!first, (v) => v.mt(12).pt(12).border_t_1().border_color(t.border)).children(kids);
   const now = Date.now();
   const limit = (name, x, withCountdown) => {
@@ -216,12 +216,12 @@ function usageCard(view, t, w, u) {
   if (c) parts.push(section(true, [head("Context"), big(tokens(c.used), c.level, `/ ${tokens(c.window)} · ${c.pct}%`),
     meter(c.pct, c.level, c.compactAt / c.window * 100), kv("Until auto-compact", c.left > 0 ? tokens(c.left) : "Next reply")]));
   const r = view.relay;
-  const note = (s) => div().mt(2).text_size(12.5).text_color(t.muted).child(s);
+  const note = (s) => div().mt(2).text_size(fs(12.5)).text_color(t.muted).child(s);
   if (!view.limitsOn) {
     parts.push(section(!c, [head("5-hour and 7-day limits"),
-      h_flex().id("usage-turn-on").mt(4).gap(6).items_center().text_size(13.5).text_color(t.accent).cursor_pointer().hover((s) => s.underline())
+      h_flex().id("usage-turn-on").mt(4).gap(6).items_center().text_size(fs(13.5)).text_color(t.accent).cursor_pointer().hover((s) => s.underline())
         .on_click((_e, cx) => view.openUsageSettings(cx)).child(icon("settings", 13, t.accent)).child("Turn on usage limits"),
-      div().mt(2).text_size(12).text_color(t.dim).child("In Settings > Look. It changes Claude's status line setting.")]));
+      div().mt(2).text_size(fs(12)).text_color(t.dim).child("In Settings > Look. It changes Claude's status line setting.")]));
   } else if (r?.error && r.on) {
     parts.push(section(!c, [head("5-hour and 7-day limits"), note(r.error)]));
   } else if (!u.five && !u.seven) {
@@ -247,7 +247,7 @@ export function composer(view, t, w) {
   const model = line.model ?? (view.model ? modelLabel(view.model) : null);
   const mode = view.modeNow();
   const [modeLabel, modeIcon] = MODES[mode] ?? MODES.default;
-  const chip = (id, kids, action, tip, color) => h_flex().id(id).h(28).px(8).gap(6).items_center().rounded(6).text_size(13).text_color(color ?? t.muted)
+  const chip = (id, kids, action, tip, color) => h_flex().id(id).h(28).px(8).gap(6).items_center().rounded(6).text_size(fs(13)).text_color(color ?? t.muted)
     .cursor_pointer().hover((s) => s.bg(t.raised).text_color(color ?? t.foreground)).when(Boolean(tip), (h) => h.tooltip(tip)).on_click(action).children(kids);
   const sendIcon = working ? (view.steerDefault ? "corner-up-right" : "list-plus") : "arrow-up";
   const send = div().id("send").size(32).flex_none().rounded(16).flex().items_center().justify_center()
@@ -256,22 +256,22 @@ export function composer(view, t, w) {
     .tooltip(working ? "Queue: sent when this turn ends (Ctrl+Enter: steer now)" : view.status === "blocked" ? "Send" : "Send (Enter)")
     .on_click((e, cx) => view.submit(cx, { steer: Boolean(e?.modifiers?.control || e?.modifiers?.platform) }))
     .child(view.sending ? spinnerIcon(14, empty ? t.dim : "#ffffff") : icon(sendIcon, 14, empty ? t.dim : "#ffffff"));
-  const stop = div().id("stop").size(32).flex_none().mr(6).rounded(16).bg(t.blocked).flex().items_center().justify_center().cursor_pointer()
+  const stop = div().id("stop").size(32).flex_none().rounded(16).bg(t.blocked).flex().items_center().justify_center().cursor_pointer()
     .tooltip("Stop (Esc)").on_click((_e, cx) => view.stopTurn(cx)).child(div().size(8).rounded(1.5).bg("#ffffff"));
   const editor = view.slash
-    ? Input.new(view.single).w_full().text_size(14).text_color(t.foreground)
-    : Textarea.new(view.input).w_full().text_size(14).text_color(t.foreground).token(imageToken(view, t))
+    ? Input.new(view.single).w_full().text_size(fs(14)).text_color(t.foreground)
+    : Textarea.new(view.input).w_full().text_size(fs(14)).text_color(t.foreground).token(imageToken(view, t))
       .on_token_click((e, cx) => { const i = view.images.indexOf(e.token.text); if (i >= 0) view.openPreview(view.images, i, cx); });
   const u = usageOf(view);
   return v_flex().w_full().rounded(16).bg(t.surface).border_1().border_color("#ffffff12").relative()
     .when(Boolean(view.usageOpen), (v) => v.child(usageCard(view, t, w, u)))
     .when(view.images.length > 0, (v) => v.child(attachRow(view, t)))
-    .when(Boolean(view.editing), (v) => v.child(h_flex().px(16).pt(10).gap(6).text_size(12).text_color(t.dim)
+    .when(Boolean(view.editing), (v) => v.child(h_flex().px(16).pt(10).gap(6).text_size(fs(12)).text_color(t.dim)
       .child(icon("pencil", 12)).child("Editing a queued message ·")
       .child(div().id("edit-cancel").text_color(t.muted).underline().cursor_pointer().on_click((_e, cx) => view.cancelEdit(cx)).child("Cancel"))))
-    .child(div().relative().w_full().px(16).pt(14).pb(6).min_h(62).text_size(14).line_height("22.75px")
+    .child(div().relative().w_full().px(16).pt(14).pb(6).min_h(62).text_size(fs(14)).line_height(lh(22.75))
       .child(editor))
-    .child(h_flex().h(44).px(8).pb(8).gap(2).items_center()
+    .child(h_flex().h(44).px(8).pb(8).gap(6).items_center()
       .child(chip("attach", [icon("image", 14, t.dim)], (_e, cx) => view.attach(cx), "Attach pictures or files"))
       .when(Boolean(model), (h) => h.child(chip("model", [icon("bot", 14, t.dim), div().child(model), icon("chevron-down", 12, t.dim)], (_e, cx) => view.openPick("model", cx), "Model")))
       .when(Boolean(line.effort), (h) => h.child(chip("effort", [icon("brain", 14, t.dim), div().child(line.effort), icon("chevron-down", 12, t.dim)], (_e, cx) => view.openPick("effort", cx), "Effort")))
@@ -280,11 +280,11 @@ export function composer(view, t, w) {
       .child(div().flex_1())
       .when(Boolean(u.ctx), (h) => h.child(chip("ctx", [ring(u.ctx.pct, u.ctx.level), div().child(tokens(u.ctx.used))], (_e, cx) => view.toggleUsage(cx),
         `Context: ${tokens(u.ctx.used)} of ${tokens(u.ctx.window)}`, TONE[u.ctx.level])))
-      .when(!u.ctx && line.context != null, (h) => h.child(chip("ctx", [div().text_size(12).child(`${line.context}%`)], (_e, cx) => view.toggleUsage(cx), "Context used")))
+      .when(!u.ctx && line.context != null, (h) => h.child(chip("ctx", [div().text_size(fs(12)).child(`${line.context}%`)], (_e, cx) => view.toggleUsage(cx), "Context used")))
       .when(Boolean(u.five), (h) => h.child(chip("five", [div().child(`5h ${u.five.passed ? 0 : u.five.pct}%`)], (_e, cx) => view.toggleUsage(cx),
         "5-hour limit", TONE[u.five.passed ? "" : u.five.level])))
       .when(working, (h) => h.child(stop))
-      .child(send));
+      .child(send.ml(4)));
 }
 
 /** The permission waiting on a tool, as that tool's line in the timeline (T3): what it will
@@ -297,24 +297,24 @@ export function approval(view, t, w) {
   const text = known ? (x.kind === "command" ? String(x.input.command ?? "") : "") : d.detail;
   const why = known ? (x.input.description ?? d.description ?? "") : d.description || d.question || "";
   const ready = Date.now() - view.dialogAt >= 400;
-  const btn = (o, i) => h_flex().id(`ap-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(12)
+  const btn = (o, i) => h_flex().id(`ap-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(fs(12))
     .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "#00000000").text_color(i === 0 ? "#ffffff" : t.foreground)
     .when(ready, (b) => b.cursor_pointer().hover((s) => s.opacity(0.88))).when(!ready, (b) => b.opacity(0.6))
     .tooltip(o.label).on_click((_e, cx) => view.answerOption(o.n, cx))
-    .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(11).child(String(o.n))).child(optionLabel(o));
+    .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(fs(11)).child(String(o.n))).child(optionLabel(o));
   const diff = known && x.kind === "edit" && x.diff?.total ? x.diff.lines.slice(0, 14) : null;
   return v_flex().w(w).pt(2).pb(14)
-    .child(h_flex().min_h(24).gap(6).items_center().text_size(14)
+    .child(h_flex().min_h(24).gap(6).items_center().text_size(fs(14))
       .child(div().w(24).flex().justify_center().child(icon(known ? x.icon : "shield-alert", 16, t.working)))
       .child(div().min_w(0).truncate().text_color(t.foreground).child(verb)))
     .when(Boolean(text), (v) => v.child(div().ml(30).mt(4).px(10).py(8).rounded(8).border_1().border_color(t.border).bg(C.code)
-      .font_family(MONO()).text_size(12.5).line_height("20px").text_color(t.foreground).child(String(text).split("\n").slice(0, 8).join("\n"))))
+      .font_family(MONO()).text_size(fs(12.5)).line_height(lh(20)).text_color(t.foreground).child(String(text).split("\n").slice(0, 8).join("\n"))))
     .when(Boolean(diff), (v) => v.child(v_flex().ml(30).mt(4).rounded(8).border_1().border_color(t.border).overflow_hidden()
-      .children(diff.map((l) => div().px(10).font_family(MONO()).text_size(12.5).line_height("20px").min_w(0)
+      .children(diff.map((l) => div().px(10).font_family(MONO()).text_size(fs(12.5)).line_height(lh(20)).min_w(0)
         .when(l[0] === "+", (e) => e.bg(C.addBg).text_color(C.addFg)).when(l[0] === "-", (e) => e.bg(C.delBg).text_color(C.delFg))
         .when(l[0] !== "+" && l[0] !== "-", (e) => e.text_color(C.diffFg)).child(l || " ")))))
-    .when(Boolean(why), (v) => v.child(div().ml(30).mt(6).text_size(12).text_color(t.muted).child(why)))
-    .child(h_flex().ml(30).mt(8).gap(8).flex_wrap().items_center().text_size(12)
+    .when(Boolean(why), (v) => v.child(div().ml(30).mt(6).text_size(fs(12)).text_color(t.muted).child(why)))
+    .child(h_flex().ml(30).mt(8).gap(8).flex_wrap().items_center().text_size(fs(12))
       .child(h_flex().gap(5).items_center().mr(4).text_color(t.working).child(icon("shield-alert", 12, t.working)).child("Waiting for approval"))
       .children(d.options.map(btn))
       .child(div().id("ap-term").size(28).rounded(7).border_1().border_color(t.input).flex().items_center().justify_center().cursor_pointer()
@@ -329,20 +329,20 @@ export function planCard(view, t, w) {
   const open = view.open.has(`plan:${x.id}`);
   const long = lines.length > 14;
   const shown = open || !long ? lines.slice(0, 200) : lines.slice(0, 12);
-  const btn = (o, i) => h_flex().id(`pl-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(12)
+  const btn = (o, i) => h_flex().id(`pl-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(fs(12))
     .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "#00000000").text_color(i === 0 ? "#ffffff" : t.foreground)
     .cursor_pointer().hover((s) => s.opacity(0.88)).tooltip(o.label).on_click((_e, cx) => view.answerOption(o.n, cx))
-    .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(11).child(String(o.n))).child(o.label.length > 48 ? o.label.slice(0, 47) + "…" : o.label);
+    .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(fs(11)).child(String(o.n))).child(o.label.length > 48 ? o.label.slice(0, 47) + "…" : o.label);
   return v_flex().w(w).pb(14).gap(4)
     .child(v_flex().w_full().rounded(16).border_1().border_color("#ffffff1a").bg(t.surface).px(20).py(18)
-      .child(h_flex().gap(8).items_center().text_size(14).font_weight(500).child(icon("list-todo", 14, t.muted)).child("Plan"))
+      .child(h_flex().gap(8).items_center().text_size(fs(14)).font_weight(500).child(icon("list-todo", 14, t.muted)).child("Plan"))
       .child(div().id("plan-body").mt(12).max_h(open ? 420 : 300).overflow_y_scroll()
-        .child(TextView.markdown(`plan-${x.id}-${open ? 1 : 0}`, shown.join("\n")).w_full().text_size(14).line_height("22.75px").text_color(C.prose)))
+        .child(TextView.markdown(`plan-${x.id}-${open ? 1 : 0}`, padOnce(shown.join("\n"))).w_full().text_size(fs(14)).line_height(lh(22.75)).text_color(C.prose)))
       .when(long, (v) => v.child(h_flex().mt(8).justify_center().child(h_flex().id("plan-more").h(28).px(10).gap(6).items_center().rounded(7)
-        .border_1().border_color(t.input).text_size(12).cursor_pointer().hover((s) => s.bg(t.raised))
+        .border_1().border_color(t.input).text_size(fs(12)).cursor_pointer().hover((s) => s.bg(t.raised))
         .on_click((_e, cx) => { if (open) view.open.delete(`plan:${x.id}`); else view.open.add(`plan:${x.id}`); cx.notify(); })
         .child(open ? "Fold plan" : "Expand plan").child(icon(open ? "chevron-up" : "chevron-down", 12))))))
-    .child(h_flex().mt(4).gap(8).flex_wrap().items_center().text_size(12)
+    .child(h_flex().mt(4).gap(8).flex_wrap().items_center().text_size(fs(12))
       .child(h_flex().gap(5).items_center().mr(4).text_color(t.working).child(icon("shield-alert", 12, t.working)).child(d.question ?? "Go ahead with this plan?"))
       .children(d.options.map(btn)));
 }
@@ -358,15 +358,15 @@ export function queued(view, t, w) {
   return v_flex().w(w).items_end().gap(12).pt(4).pb(16)
     .children(shown.map((m, i) => v_flex().id(`q-${i}`).w_full().items_end().gap(4)
       .child(v_flex().max_w(Math.floor(w * 0.8)).border_1().border_dashed().border_color("#ececef47").rounded(16).px(12).py(10).gap(6)
-        .text_size(14).line_height("22.4px").text_color(t.foreground)
-        .when((m.images ?? []).length > 0, (v) => v.child(h_flex().gap(4).text_size(12).text_color(t.muted).child(icon("image", 12)).child(`${m.images.length} picture${m.images.length > 1 ? "s" : ""}`)))
+        .text_size(fs(14)).line_height(lh(22.4)).text_color(t.foreground)
+        .when((m.images ?? []).length > 0, (v) => v.child(h_flex().gap(4).text_size(fs(12)).text_color(t.muted).child(icon("image", 12)).child(`${m.images.length} picture${m.images.length > 1 ? "s" : ""}`)))
         .child(div().child(m.text.length > 400 ? m.text.slice(0, 399) + "…" : m.text)))
-      .child(h_flex().pr(4).gap(10).items_center().text_size(12).text_color(t.dim)
+      .child(h_flex().pr(4).gap(10).items_center().text_size(fs(12)).text_color(t.dim)
         .child(h_flex().gap(4).items_center().child(icon("clock", 12, t.dim)).child(i === 0 ? "Queued · next" : `#${i + 1}`))
         .when(i === 0, (h) => h.child(link(`q-steer-${i}`, [icon("corner-up-right", 12), div().child("Steer now")], (_e, cx) => view.steerQueued(i, cx), true)))
         .child(link(`q-edit-${i}`, [div().child("Edit")], (_e, cx) => view.editQueued(i, cx)))
         .child(link(`q-x-${i}`, [div().child("Remove")], (_e, cx) => view.removeQueued(i, cx))))))
-    .when(q.length > 2, (v) => v.child(h_flex().id("q-all").pr(4).gap(4).items_center().text_size(12).text_color(t.muted).cursor_pointer()
+    .when(q.length > 2, (v) => v.child(h_flex().id("q-all").pr(4).gap(4).items_center().text_size(fs(12)).text_color(t.muted).cursor_pointer()
       .on_click((_e, cx) => { if (all) view.open.delete("queue:all"); else view.open.add("queue:all"); cx.notify(); })
       .child(all ? "Show fewer" : `Show all ${q.length} queued`).child(icon(all ? "chevron-up" : "chevron-down", 12))));
 }
@@ -374,7 +374,7 @@ export function queued(view, t, w) {
 /** A question Claude Code asks that the chat doesn't know (trust, an update…): to the terminal. */
 export function otherDialog(view, t, w) {
   const d = view.dialog;
-  return h_flex().w(w).pb(14).gap(8).items_center().text_size(13).text_color(t.muted)
+  return h_flex().w(w).pb(14).gap(8).items_center().text_size(fs(13)).text_color(t.muted)
     .child(icon("shield-alert", 14, t.working)).child(div().flex_1().min_w(0).truncate().child(d?.title ?? "Claude is waiting for an answer in the terminal"))
     .child(h_flex().id("other-term").h(28).px(10).gap(6).items_center().rounded(7).border_1().border_color(t.input).text_color(t.foreground)
       .cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => view.toTerminal(cx)).child(icon("terminal", 12)).child("Answer in the terminal"));

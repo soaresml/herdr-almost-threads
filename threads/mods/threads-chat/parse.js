@@ -98,7 +98,7 @@ export function splitMarkdown(text) {
     } else if (fence) { flush(); code = { mark: fence[1], lang: fence[2] || "", lines: [] }; }
     else md.push(line);
   }
-  if (code) parts.push({ code: code.lines.join("\n"), lang: code.lang });
+  if (code) parts.push({ code: code.lines.join("\n"), lang: code.lang, open: true });
   flush();
   return parts;
 }
