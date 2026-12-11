@@ -6,8 +6,8 @@
 // Drags the window (the layout block has window_drag); its own controls stop the press.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay } from "herdr";
-import { threads, currentThread, icon, programIcon, badge, elapsed, find, ICON, machineOf } from "./model.js";
+import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay, closeOverlay, props } from "herdr";
+import { threads, currentThread, icon, programIcon, agentTitle, badge, elapsed, find, ICON, machineOf } from "./model.js";
 import { togglePanel, toggleFiles, guardFiles, flushPeek, guardChat, toggleChat, showChat, showTerminal, chatOf } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
@@ -18,7 +18,10 @@ const DRAG_START_PX = 4;
 const SLIDE = { duration: 160, easing: "ease-out" };
 
 export default class Header extends View {
-  init(_props, cx) {
+  init(p, cx) {
+    // props.part "pick": the popup that picks which agent of the tab the chat shows.
+    this.part = p?.part ?? props()?.part ?? null;
+    if (this.part === "pick") return;
     this.title = null;
     // A drag: { from, id, x0, dx, moved, to, w }. Landed: the move asked of Herdr, held in place
     // until its new order shows ({ order, from, to, w, until }).
@@ -166,7 +169,7 @@ export default class Header extends View {
         .child(icon("x", 12))));
   }
 
-  /** Chat | Terminal: a tab with a Claude agent shows as a chat or as its terminals (threads-chat).
+  /** Chat | Terminal: a tab with a Claude agent shows as a chat or as its terminals (agent-chat).
    *  With more than one Claude agent in the tab, a chevron picks which one the chat shows. */
   chatSwitch(t, th) {
     const claude = th.agents.filter((a) => a.app === "claude-code" || a.program?.key === "claude");
@@ -184,7 +187,7 @@ export default class Header extends View {
       .when(claude.length > 1 && Boolean(on), (el) => el.child(div().id("chat-pick").size(22).flex_none().flex().items_center().justify_center().rounded(6)
         .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Chat with another agent of this tab")
         .on_mouse_down("left", stop)
-        .on_click(() => openOverlay({ mod: "threads-chat", kind: "popup", width: 240, height: 8 + 32 * claude.length, props: { part: "pick", tab: th.id } }))
+        .on_click(() => openOverlay({ mod: "threads-header", kind: "popup", width: 240, height: 8 + 32 * claude.length, props: { part: "pick", tab: th.id } }))
         .child(icon("chevron-down", 14))));
   }
 
@@ -194,7 +197,24 @@ export default class Header extends View {
       .on_mouse_down("left", stop).on_click(action).child(svg(ICON(name)).size(16));
   }
 
+  /** The chat's agent picker (a popup over the Chat switch's chevron). */
+  picker() {
+    const t = theme();
+    const tab = props()?.tab;
+    const th = threads().find((x) => x.id === tab);
+    const on = chatOf(tab);
+    const list = (th?.agents ?? []).filter((a) => a.app === "claude-code" || a.program?.key === "claude");
+    return div().size_full().flex().flex_col().p(4).gap(2).bg(t.popover).rounded(8).border_1().border_color(t.border)
+      .children(list.map((a) => h_flex().id(`pick-${a.address}`).h(30).px(8).gap(8).items_center().rounded(6).text_size(13)
+        .text_color(on === a.address ? t.foreground : t.muted).when(on === a.address, (h) => h.bg(t.selected))
+        .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => { showChat(a.address, tab); closeOverlay(props()?.overlay); })
+        .child(programIcon(a.program, 14, t.muted) ?? div()).child(div().min_w(0).flex_1().truncate().child(agentTitle(a)))
+        .child(div().size(6).flex_none().rounded(3).bg(t[a.status] ?? t.idle))));
+  }
+
   render() {
+    if (this.part === "pick") return this.picker();
     const t = theme();
     const all = threads();
     const th = currentThread(all);

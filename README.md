@@ -13,6 +13,7 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
 | [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
 | [**threads-new**](threads-new) | The layout's New tab and New space dialogs, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
+| [**agent-chat**](agent-chat) | The layout's chat mode, as a mod for any layout: a Claude Code agent as a conversation in a pane beside its terminal. |
 
 Made for Windows. macOS and Linux should mostly work but are untested.
 
@@ -46,7 +47,7 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   is). Turn on **Usage limits in chat** in Settings > Look to see the 5-hour and 7-day limits there
   too: it puts a small relay in front of the status line command in Claude Code's settings.json
   (your status line looks the same), and turning it off puts your setting back. Turn it off before
-  removing Threads or its chat mod (`threads-chat`): otherwise Claude Code's status line runs a file
+  removing Threads or its chat mod (`agent-chat`): otherwise Claude Code's status line runs a file
   that is gone and stops showing. The text follows Herdr's text size and weight, as your terminal
   does. Mermaid diagrams in a reply are drawn as pictures (a click shows one large, Show source its
   text; drawing them needs Node.js), and math shows as its TeX source. Your own messages show as you typed them. A pasted or dropped picture sits where the cursor was, and
@@ -113,7 +114,7 @@ Copying by hand works too: `threads/mods/*` into `mods/`, `threads/layouts/*` in
 the update dialog gives you, or `git pull` and install again. Each release is tagged (`v0.1.0`)
 and listed under [Releases](https://github.com/Hon-Lu/herdr-threads/releases).
 
-Before removing Threads (or just `mods/threads-chat`), turn off **Usage limits in chat** in
+Before removing Threads (or just `mods/agent-chat`), turn off **Usage limits in chat** in
 Settings > Look while Threads still shows. It puts Claude Code's status line setting back; left
 on, the status line points at the removed relay and breaks.
 
@@ -181,6 +182,24 @@ The Files of the layout, for whatever layout you use. Nothing else of Threads is
 Install: copy `threads-files/mods/threads-files` into `~/.config/herdr-app/mods/`, or ask your
 agent to "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/threads-files".
 
+## Agent Chat
+
+The layout's chat mode, for whatever layout you use (`agent-chat`): a Claude Code agent as a
+conversation, the same as Chat in Threads (see [threads](#threads)), in a pane beside its
+terminal. The agent keeps running in its terminal; the chat reads its session and types into it.
+
+- **Open it** from the command palette: **Chat with agent**. With one Claude Code agent in the
+  tab, its chat opens right of its terminal; with several, you pick one. Close it like any pane.
+- **Usage limits**: in a layout without the Settings switch, the context card has **Turn on usage
+  limits** (and Turn off once on). It changes Claude Code's status line setting the same way.
+- Claude Code is the agent it knows today; the parts about one program live in
+  `providers/` (`providers/claude.js`), so others can be added there.
+
+Install: copy `agent-chat/mods/agent-chat` into `~/.config/herdr-app/mods/`, or ask your agent to
+"add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/agent-chat". Inside the Threads
+layout it is already included (the header's Chat | Terminal switch shows it in place of the
+terminals).
+
 ## Threads New Tab & Space
 
 ![Threads New Tab & Space](threads-new/preview.png)
@@ -232,7 +251,7 @@ layout these two mods are already included.
 - Git is optional. Without it, Files still browses and searches, just without Git marks.
 - `threads/shared/` holds the model the mods share. Herdr mods can't import across folders, so
   `install.ps1 -Sync` copies it into each mod; edit it there, not in the mods. It also copies
-  `threads-files` and `threads-new` into their own folders at the top of the repository.
+  `threads-files`, `threads-new`, `herdr-claude-bot` and `agent-chat` into their own folders at the top of the repository.
 - The update check asks GitHub's API for the latest release, with `curl`, at most every 6 hours:
   one anonymous request, nothing about you or your machine is sent.
 - `threads/RECIPE.md` describes exactly how the layout looks and behaves: an agent can rebuild it from it.

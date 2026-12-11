@@ -13,7 +13,7 @@
     "usage_limits": {
       "kind": "switch",
       "label": "Usage limits in chat",
-      "description": "Shows Claude's 5-hour and 7-day limits in chat mode. This changes Claude Code's status line setting (statusLine in ~/.claude/settings.json): Threads saves what Claude sends there, then runs your own status line as before. Turning it off puts your setting back.",
+      "description": "Shows Claude's 5-hour and 7-day limits in chat mode. This changes Claude Code's status line setting (statusLine in ~/.claude/settings.json): the chat saves what Claude sends there, then runs your own status line as before. Turning it off puts your setting back.",
       "default": false
     }
   },
@@ -69,7 +69,7 @@
                     }
                   }
                 },
-                { "id": "chat", "type": "block", "padding": [6, 8], "content": { "mod": "threads-chat" } }
+                { "id": "chat", "type": "block", "padding": [6, 8], "content": { "mod": "agent-chat", "props": { "follow": "threads.chat", "stack": "view", "child": "chat", "back": "main" } } }
               ]
             },
             {

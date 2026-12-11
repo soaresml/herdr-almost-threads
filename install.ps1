@@ -2,20 +2,20 @@
 #   .\install.ps1          sync the shared model into each mod, then copy everything
 #   .\install.ps1 -Sync    only sync (for committing): threads/shared/*.js into the mods, the icons
 #                          into the mods also shared on their own, and those mods into their
-#                          folders at the repo's top (threads-files/, threads-new/, herdr-claude-bot/)
+#                          folders at the repo's top (threads-files/, threads-new/, herdr-claude-bot/, agent-chat/)
 param([switch]$Sync)
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot 'threads'
 $home_ = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { Join-Path $HOME '.config\herdr-app' }
 
 # One model, copied beside each mod that uses it (Herdr mods can't import across folders).
-$users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu', 'threads-files', 'threads-mentions', 'threads-goto', 'threads-peek', 'threads-update', 'threads-strays', 'threads-chat'
+$users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu', 'threads-files', 'threads-mentions', 'threads-goto', 'threads-peek', 'threads-update', 'threads-strays'
 $shared = Get-ChildItem (Join-Path $repo 'shared') -Filter *.js
 foreach ($m in $users) { foreach ($f in $shared) { Copy-Item -Force $f.FullName (Join-Path $repo "mods\$m\$($f.Name)") } }
 
 # Mods also shared on their own, for any layout: each carries a copy of threads-sidebar's icons
 # (the source), and the repo's top folder of the same name holds a copy of the mod.
-$solo = 'threads-files', 'threads-new', 'herdr-claude-bot'
+$solo = 'threads-files', 'threads-new', 'herdr-claude-bot', 'agent-chat'
 foreach ($m in $solo) {
   $icons = Join-Path $repo "mods\$m\icons"
   if (Test-Path $icons) { Remove-Item -Recurse -Force $icons }
@@ -63,6 +63,23 @@ Install-File (Join-Path $repo 'layouts\threads.json') (Join-Path $home_ 'layouts
 foreach ($old in 'threads-preview', 'threads-herdr-bot') {
   $dir = Join-Path $home_ "mods\$old"
   if (Test-Path (Join-Path $dir 'mod.json')) { Remove-Item -Recurse -Force $dir }
+}
+
+# The chat was threads-chat before it was agent-chat. TRANSITION(0.2): "Usage limits in chat" turned
+# on then put mods/threads-chat/usage-relay.* in Claude Code's status line command, so while Claude's
+# settings.json still names that folder it keeps those files only (agent-chat's, kept up to date);
+# turning the switch off and on again moves the command to agent-chat's folder. Remove in 0.2.
+$oldChat = Join-Path $home_ 'mods\threads-chat'
+if (Test-Path $oldChat) {
+  $claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
+  $claudeSettings = Join-Path $claudeDir 'settings.json'
+  $named = (Test-Path $claudeSettings) -and ([IO.File]::ReadAllText($claudeSettings) -match 'threads-chat[\\/]+usage-relay')
+  if ($named) {
+    Get-ChildItem -LiteralPath $oldChat -Force | Where-Object { $_.Name -notlike 'usage-relay.*' } | Remove-Item -Recurse -Force
+    foreach ($f in 'usage-relay.cjs', 'usage-relay.py', 'usage-relay.ps1') {
+      Install-File (Join-Path $repo "mods\agent-chat\providers\claude\$f") (Join-Path $oldChat $f)
+    }
+  } else { Remove-Item -Recurse -Force $oldChat }
 }
 
 # Keys: add the "layout:threads" section once, as text, leaving the rest of keys.json as it is.

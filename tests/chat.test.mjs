@@ -1,5 +1,6 @@
-// Tests for chat mode's rules (threads/mods/threads-chat: parse.js, live.js, send.js, catalog.js;
-// no Herdr needed): node tests/chat.test.mjs
+// Tests for the chat's rules (threads/mods/agent-chat: text.js, menus.js, meter.js, content.js, and
+// Claude Code's provider in providers/claude: parse.js, live.js, send.js, catalog.js, usage.js; no
+// Herdr needed): node tests/chat.test.mjs
 // Fixtures in tests/fixtures/chat: real (trimmed) Claude Code session logs, screens read with hc
 // read, and an `initialize` answer, with paths and names replaced.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -8,18 +9,22 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, splitMarkdown, buildTimeline, textLines, hcSender,
-  duration, colorLine, editDiff, groupLabel, askQuestions, askAnswers, shortPath, isClaude,
-} from "../threads/mods/threads-chat/parse.js";
-import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
-import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey, contentToMessage, messageToContent, imageParts } from "../threads/mods/threads-chat/send.js";
-import { level, tokens, contextWindow, contextInfo, clock, countdown, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/threads-chat/usage.js";
-import { plainMd, padCode, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/threads-chat/rich.js";
-import { stemOf, runStart, measureOrder, centerFor, ease, frameOf } from "../threads/mods/threads-chat/flow.js";
-import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt } from "../threads/mods/threads-chat/pics.js";
-import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/threads-chat/keys.js";
-import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/threads-chat/mermaid.js";
-import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog, withFound } from "../threads/mods/threads-chat/catalog.js";
+  projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, buildTimeline, textLines, hcSender,
+  editDiff, groupLabel, askQuestions, askAnswers, isClaude,
+} from "../threads/mods/agent-chat/providers/claude/parse.js";
+import { splitMarkdown, duration, colorLine, shortPath } from "../threads/mods/agent-chat/text.js";
+import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/agent-chat/providers/claude/live.js";
+import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/agent-chat/providers/claude/send.js";
+import { contentToMessage, messageToContent, imageParts } from "../threads/mods/agent-chat/content.js";
+import { contextWindow, contextInfo, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/agent-chat/providers/claude/usage.js";
+import { level, tokens, clock, countdown } from "../threads/mods/agent-chat/meter.js";
+import { plainMd, padCode, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/agent-chat/rich.js";
+import { stemOf, runStart, measureOrder, centerFor, ease, frameOf } from "../threads/mods/agent-chat/flow.js";
+import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt } from "../threads/mods/agent-chat/pics.js";
+import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/agent-chat/keys.js";
+import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/agent-chat/mermaid.js";
+import { parseCatalog, opensInTerminal, frontmatter, fallbackCatalog, withFound } from "../threads/mods/agent-chat/providers/claude/catalog.js";
+import { menuItems, menuOf, fileItems } from "../threads/mods/agent-chat/menus.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -439,12 +444,15 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
   check("saved file", [saved.session, saved.five.level, saved.seven.level, saved.context_window.context_window_size], ["s1", "warn", "bad", 200000]);
   check("saved file, broken", [readSaved("{"), readSaved(""), readSaved(null)], [null, null, null]);
 
-  const relay = 'node "C:/h/mods/threads-chat/usage-relay.cjs" "C:/h/data/threads-chat/usage"';
+  const relay = 'node "C:/h/mods/agent-chat/providers/claude/usage-relay.cjs" "C:/h/data/agent-chat/usage"';
   check("relay command", [relayCommand(relay, 'node "C:/x/hud.js"'), relayCommand(relay, "a && b"), relayCommand(relay, "")],
     [`${relay} | node "C:/x/hud.js"`, `${relay} | (a && b)`, `${relay} --quiet`]);
   check("own command back", [ownCommand(relayCommand(relay, 'node "C:/x/hud.js"')), ownCommand(relayCommand(relay, "a && b")), ownCommand(`${relay} --quiet`), ownCommand("node hud.js")],
     ['node "C:/x/hud.js"', "a && b", null, null]);
-  check("relay known", [isRelay(relay), isRelay("python3 \"/home/me/.config/herdr-app/mods/threads-chat/usage-relay.py\" x"), isRelay("node hud.js")], [true, true, false]);
+  check("relay known", [isRelay(relay), isRelay("python3 \"/home/me/.config/herdr-app/mods/agent-chat/providers/claude/usage-relay.py\" x"), isRelay("node hud.js")], [true, true, false]);
+  // The relay from before the chat was agent-chat (threads-chat) still counts: off still finds it.
+  check("relay known: the old folder", isRelay('node "C:/h/mods/threads-chat/usage-relay.cjs" "C:/h/data/threads-chat/usage" | node hud.js'), true);
+  check("relay: own command from the old folder", ownCommand('node "C:/h/mods/threads-chat/usage-relay.cjs" "C:/h/data/threads-chat/usage" | node hud.js'), "node hud.js");
 
   // Claude's settings.json: only statusLine changes, and off gives the text back as it was.
   const lf = '{\n  "model": "opus",\n  "statusLine": {\n    "type": "command",\n    "command": "node \\"C:/x/hud.js\\"",\n    "padding": 0\n  },\n  "env": { "A": "1" }\n}\n';
@@ -473,7 +481,7 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
   // The relay itself: passes the text on unchanged (the next command reads it), keeps one file.
   const tmp = mkdtempSync(join(tmpdir(), "relay-"));
   const input = JSON.stringify({ session_id: "abc-123", model: { id: "claude-opus-5-5" }, cwd: "C:/secret", rate_limits: { five_hour: { used_percentage: 24, resets_at: 1797000000 } }, context_window: { context_window_size: 1000000, used_percentage: 20 } });
-  const cjs = fileURLToPath(new URL("../threads/mods/threads-chat/usage-relay.cjs", import.meta.url));
+  const cjs = fileURLToPath(new URL("../threads/mods/agent-chat/providers/claude/usage-relay.cjs", import.meta.url));
   const out = spawnSync("node", [cjs, tmp], { input });
   const kept = JSON.parse(readFileSync(join(tmp, "abc-123.json"), "utf8"));
   check("relay passes it on", out.stdout.toString(), input);
@@ -487,12 +495,12 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
   const py = ["python3", "python"].find((p) => spawnSync(p, ["-c", "print('ok')"]).stdout?.toString().trim() === "ok");
   if (py) {
     rmSync(join(tmp, "abc-123.json"));
-    const r = spawnSync(py, [fileURLToPath(new URL("../threads/mods/threads-chat/usage-relay.py", import.meta.url)), tmp], { input });
+    const r = spawnSync(py, [fileURLToPath(new URL("../threads/mods/agent-chat/providers/claude/usage-relay.py", import.meta.url)), tmp], { input });
     check("python relay", [r.stdout.toString(), JSON.parse(readFileSync(join(tmp, "abc-123.json"), "utf8")).rate_limits.five_hour.used_percentage], [input, 24]);
   }
   if (process.platform === "win32") {
     rmSync(join(tmp, "abc-123.json"), { force: true });
-    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("../threads/mods/threads-chat/usage-relay.ps1", import.meta.url)), tmp], { input });
+    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("../threads/mods/agent-chat/providers/claude/usage-relay.ps1", import.meta.url)), tmp], { input });
     check("powershell relay", [r.stdout.toString(), JSON.parse(readFileSync(join(tmp, "abc-123.json"), "utf8")).rate_limits.five_hour.used_percentage], [input, 24]);
   }
   rmSync(tmp, { recursive: true, force: true });
@@ -651,8 +659,8 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("keys: an empty menu leaves up/down", w({ text: "/zzz", menu: { items: [] }, history: 3 }), "escape,tab");
   check("keys: escape while working", w({ text: "x", working: true }), "escape");
   check("keys: nothing to take", w({ text: "x" }), "");
-  check("keys: context flags", keyContext(new Set(["up", "escape"])), "ThreadsChat ThreadsChatUp ThreadsChatEscape");
-  check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["ThreadsChatUp > Input", "ThreadsChatDown > Input", "ThreadsChatTab > Input", "ThreadsChatEscape > Input"]);
+  check("keys: context flags", keyContext(new Set(["up", "escape"])), "AgentChat AgentChatUp AgentChatEscape");
+  check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["AgentChatUp > Input", "AgentChatDown > Input", "AgentChatTab > Input", "AgentChatEscape > Input"]);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");
