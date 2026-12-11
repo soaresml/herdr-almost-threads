@@ -6,7 +6,7 @@
 // earlier parts when the person scrolls up.
 import { exec, readTextFile, writeTextFile, appHome, home, window } from "herdr";
 import { readdir } from "fs/promises";
-import { projectSlug, parseLines } from "./chat.js";
+import { projectSlug, parseLines } from "./parse.js";
 
 const CHUNK = 1 << 20;          // 1 MiB a read
 const MOST = 6 << 20;           // a single line longer than this is skipped (exec output stops at 8 MiB)

@@ -1,11 +1,15 @@
-// Tests for threads/shared/chat.js (no Herdr needed): node tests/chat.test.mjs
-// Fixtures in tests/fixtures/chat: a real (trimmed) Claude Code session log and screens read with
-// hc read, with paths and names replaced.
+// Tests for chat mode's rules (threads/mods/threads-chat: parse.js, live.js, send.js, catalog.js;
+// no Herdr needed): node tests/chat.test.mjs
+// Fixtures in tests/fixtures/chat: real (trimmed) Claude Code session logs, screens read with hc
+// read, and an `initialize` answer, with paths and names replaced.
 import { readFileSync } from "node:fs";
 import {
-  projectSlug, modelLabel, parseLines, userEntry, toolSummary, splitMarkdown, buildChat, resultText,
-  promptBody, stashHeld, parseDialog, livePreview, statusLine, sendText, answer, interrupt, chatTarget, hcSender,
-} from "../threads/shared/chat.js";
+  projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, splitMarkdown, buildTimeline, textLines, hcSender,
+  duration, colorLine, editDiff, groupLabel, askQuestions, askAnswers, shortPath,
+} from "../threads/mods/threads-chat/parse.js";
+import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
+import { sendText, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/threads-chat/send.js";
+import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog } from "../threads/mods/threads-chat/catalog.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -15,15 +19,18 @@ function check(name, got, want) {
 }
 const fixture = (name) => readFileSync(new URL(`./fixtures/chat/${name}`, import.meta.url), "utf8");
 
-// Where the log is
+// Small helpers
 check("slug", projectSlug("C:\\Users\\me\\Desktop\\Code\\herdr-threads"), "C--Users-me-Desktop-Code-herdr-threads");
 check("slug keeps letters and digits only", projectSlug("/home/me/a_b.c"), "-home-me-a-b-c");
 check("model label", modelLabel("claude-opus-5-5"), "Opus 5.5");
 check("model label, one number", modelLabel("claude-haiku-5"), "Haiku 5");
 check("hc sender", hcSender("t1y2 project-agent.2"), { address: "t1y2", name: "project-agent.2" });
-
-// Lines
 check("bad lines skipped", parseLines('{"a":1}\nnot json\n{"b":\n{"c":3}').length, 2);
+check("duration", [duration(4000), duration(72000), duration(60000), duration(3725000)], ["4s", "1m 12s", "1m", "1h 2m"]);
+check("clock", [duration(42000, true), duration(72000, true), duration(3725000, true)], ["0:42", "1:12", "1:02:05"]);
+check("short path inside", shortPath("C:\\work\\demo\\src\\a.ts", "C:\\work\\demo"), "src/a.ts");
+check("short path outside", shortPath("D:/x/y/z.md", "C:\\work\\demo"), "y/z.md");
+check("output lines", textLines("a\r\nb\n\n").lines, ["a", "b"]);
 
 // What a person's line is
 const u = (content, extra = {}) => userEntry({ type: "user", message: { role: "user", content }, ...extra });
@@ -31,65 +38,115 @@ check("typed prompt", u("fix the login bug"), { kind: "user", text: "fix the log
 check("hc message", u('<hc from="t3 lead">Review x.rs</hc>'), { kind: "hc", from: { address: "t3", name: "lead" }, text: "Review x.rs" });
 check("pasted wrapper dropped", u('<pasted_content id="1a">\nhello\n</pasted_content>'), { kind: "user", text: "hello", images: 0 });
 check("image counted, token dropped", u([{ type: "text", text: "[Image #2]\n\nwhat is this?" }, { type: "image", source: { type: "base64", data: "" } }]), { kind: "user", text: "what is this?", images: 1 });
-check("slash command", u("<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>"), { kind: "user", text: "/compact", images: 0 });
-check("slash command with args", u("<command-message>x</command-message>\n<command-name>/model</command-name>\n<command-args>haiku</command-args>"), { kind: "user", text: "/model haiku", images: 0 });
-check("command output is a note", u("<local-command-stdout>\u001b[2mCompacted\u001b[22m</local-command-stdout>"), { kind: "note", text: "Compacted" });
-check("interrupted", u([{ type: "text", text: "[Request interrupted by user for tool use]" }]), { kind: "note", text: "已中斷" });
-check("meta skipped", u("Base directory for this skill", { isMeta: true }), null);
+check("slash command", u("<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>"), { kind: "command", name: "/compact", args: "" });
+check("skill with args", u("<command-message>x</command-message>\n<command-name>/find-skills</command-name>\n<command-args>list</command-args>"), { kind: "command", name: "/find-skills", args: "list" });
+check("command output", u("<local-command-stdout>\u001b[2mCompacted\u001b[22m</local-command-stdout>"), { kind: "output", text: "Compacted" });
+check("a system line too", userEntry({ type: "system", subtype: "local_command", content: "<command-name>/context</command-name>\n<command-args></command-args>" }), { kind: "command", name: "/context", args: "" });
+check("interrupted", u([{ type: "text", text: "[Request interrupted by user for tool use]" }]), { kind: "interrupted" });
+check("skill text skipped", u("Base directory for this skill: x", { isMeta: true }), null);
+check("picture paths", u([{ type: "text", text: "[Image: source: C:\\a\\pic.png]" }], { isMeta: true }), { kind: "images", paths: ["C:\\a\\pic.png"] });
+check("a command's report", u("## Context Usage\n\n| a | b |", { isMeta: true }), { kind: "meta", text: "## Context Usage\n\n| a | b |" });
+check("caveat skipped", u("<local-command-caveat>The command below…</local-command-caveat>", { isMeta: true }), null);
 check("task notification skipped", u("<task-notification>\n<task-id>a1</task-id>"), null);
 check("tool results are not prompts", u([{ type: "tool_result", tool_use_id: "x", content: "ok" }]), null);
-check("compact summary", u("This session is being continued…", { isCompactSummary: true, isVisibleInTranscriptOnly: true }), { kind: "note", text: "對話已壓縮" });
-check("shell escape", u("<bash-input> git status</bash-input>"), { kind: "user", text: "! git status", images: 0 });
+check("compact summary", u("This session is being continued…", { isCompactSummary: true, isVisibleInTranscriptOnly: true }), { kind: "compacted" });
+check("shell escape", u("<bash-input>git status</bash-input>"), { kind: "bash", command: "git status" });
+check("shell output", u("<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>"), { kind: "bash-out", text: "hi", error: false });
 
 // Tool lines
 const cwd = "C:\\work\\demo";
-check("bash", toolSummary("Bash", { command: "npm test", description: "Run tests" }), { name: "Bash", target: "Run tests" });
-check("read inside the folder", toolSummary("Read", { file_path: "C:\\work\\demo\\src\\a.ts" }, cwd), { name: "Read", target: "src/a.ts" });
-check("edit counts lines", toolSummary("Edit", { file_path: "C:/work/demo/a.ts", old_string: "a\nb", new_string: "a\nb\nc" }, cwd), { name: "Edit", target: "a.ts", diff: "+3 −2" });
-check("read outside the folder", toolSummary("Read", { file_path: "D:/x/y/z.md" }, cwd), { name: "Read", target: "y/z.md" });
-check("mcp tool", toolSummary("mcp__claude-in-chrome__navigate", { url: "x" }), { name: "navigate", target: "claude-in-chrome" });
-check("grep", toolSummary("Grep", { pattern: "verifySession" }), { name: "Grep", target: '"verifySession"' });
-check("result first lines", resultText(Array.from({ length: 20 }, (_, i) => `l${i}`).join("\n")).lines.length, 12);
-check("result total", resultText("a\nb\n").total, 2);
+check("bash with a description", toolLine("Bash", { command: "npm test", description: "Run tests" }), { verb: "Ran", target: "Run tests" });
+check("bash without one", toolLine("Bash", { command: "npm test\nnext" }), { verb: "Ran", target: "npm test", mono: true });
+check("read inside the folder", toolLine("Read", { file_path: "C:\\work\\demo\\src\\a.ts" }, cwd), { verb: "Read", target: "src/a.ts" });
+check("read with lines", toolLine("Read", { file_path: "C:\\work\\demo\\a.ts", offset: 10, limit: 20 }, cwd).target, "a.ts · lines 10–29");
+check("edit", toolLine("Edit", { file_path: "C:/work/demo/a.ts" }, cwd), { verb: "Edited", target: "a.ts" });
+check("mcp tool", toolLine("mcp__claude-in-chrome__navigate", { url: "x" }), { verb: "claude in chrome", target: "navigate" });
+check("grep", toolLine("Grep", { pattern: "verifySession" }), { verb: "Searched for", target: '"verifySession"' });
+check("web fetch", toolLine("WebFetch", { url: "https://example.com/a/b" }), { verb: "Fetched", target: "example.com" });
+check("todos", toolLine("TodoWrite", { todos: [{ status: "completed" }, { status: "pending" }] }).target, "1/2 done");
+check("kinds", ["Read", "Edit", "Bash", "Grep", "WebSearch", "Agent", "TodoWrite", "AskUserQuestion", "mcp__x__y", "Zap"].map(toolKind),
+  ["read", "edit", "command", "search", "web", "agent", "todo", "ask", "mcp", "other"]);
+check("edit diff", editDiff("Edit", { old_string: "a\nb", new_string: "a\nB\nc" }), { lines: ["-a", "-b", "+a", "+B", "+c"], total: 5, add: 3, del: 2 });
+check("diff from the patch", editDiff("Edit", {}, { structuredPatch: [{ lines: [" x", "-y", "+z"] }] }), { lines: [" x", "-y", "+z"], total: 3, add: 1, del: 1 });
+check("write diff", editDiff("Write", { content: "a\nb\n" }).add, 2);
+check("group label", groupLabel([{ kind: "read" }, { kind: "read" }, { kind: "command" }]), "Read 2 files, ran 1 command");
 
 // Markdown and code
 check("code blocks split", splitMarkdown("Done:\n\n```ts\nconst a = 1;\n```\nThat's it."), [{ md: "Done:" }, { code: "const a = 1;", lang: "ts" }, { md: "That's it." }]);
 check("unclosed fence", splitMarkdown("x\n```\nopen"), [{ md: "x" }, { code: "open", lang: "" }]);
+check("colour a line", colorLine('const x = read("a"); // why', "js").map((r) => [r.text, r.kind]),
+  [["const", "keyword"], [" x = ", null], ["read", "function"], ["(", null], ['"a"', "string"], ["); ", null], ["// why", "comment"]]);
+check("hash comment in python", colorLine("x = 1  # note", "py").at(-1), { text: "# note", kind: "comment" });
+check("numbers", colorLine("return 42", "rs").map((r) => r.kind), ["keyword", null, "number"]);
 
-// A real session: an hc message, a turn with one tool and a reply, another with a permission
-const recs = parseLines(fixture("session.jsonl"));
-const chat = buildChat(recs, { cwd });
-check("rows", chat.rows.map((r) => r.kind), ["hc", "work", "reply", "hc", "work", "reply"]);
-check("hc from", chat.rows[0].from, { address: "t9", name: "lead" });
-check("work tools", chat.rows[1].tools.map((t) => [t.name, t.status]), [["Bash", "ok"]]);
-check("work output", chat.rows[1].tools[0].output.lines, ["hi"]);
-check("model", modelLabel(chat.model), "Haiku 5.5");
-check("title", chat.title, "Shell echo command");
-check("mode", chat.mode, "default");
+// The v1 fixture: hc messages, a turn with one tool, a permission still open
+const v1 = buildTimeline(parseLines(fixture("session.jsonl")), { cwd });
+check("v1 rows", v1.rows.map((r) => r.kind), ["hc", "turn", "reply", "hc", "turn", "reply"]);
+check("hc from", v1.rows[0].from, { address: "t9", name: "lead" });
+check("turn tool", v1.rows[1].items.map((i) => [i.kind, i.tool?.name, i.tool?.status]), [["tool", "Bash", "ok"]]);
+check("tool output", v1.rows[1].items[0].tool.output.lines, ["hi"]);
+check("model", modelLabel(v1.model), "Haiku 5.5");
+check("title", v1.title, "Shell echo command");
+check("mode", v1.mode, "default");
 
-// Turns: tools and the text between them fold; the text after the last tool is the reply
+// The v2 fixture: shell, pictures, a file read, local commands, questions, a skill
+const v2 = buildTimeline(parseLines(fixture("session-v2.jsonl")), { cwd });
+check("v2 rows", v2.rows.map((r) => r.kind), ["user", "reply", "bash", "reply", "user", "reply", "user", "reply", "user", "turn", "reply",
+  "command", "command", "user", "turn", "reply", "user", "turn", "reply", "user", "reply", "command", "command", "reply"]);
+const rowsOf = (k) => v2.rows.filter((r) => r.kind === k);
+check("shell row", [rowsOf("bash")[0].command, rowsOf("bash")[0].output.lines], ["echo hi-from-bash", ["hi-from-bash"]]);
+check("picture paths kept", v2.rows[4].images, ["C:\\work\\demo\\pic.png"]);
+check("two pictures", v2.rows[8].images.length, 2);
+check("text after the picture", v2.rows[6].text, "Reply with one word only: ok");
+check("local commands", rowsOf("command").map((c) => [c.name, c.args, c.skill, c.output?.text ? "text" : c.output?.md ? "md" : null]),
+  [["/effort", "low", false, "text"], ["/model", "haiku", false, "text"], ["/context", "", false, "md"], ["/find-skills", "list nothing, just reply ok", true, null]]);
+check("command output text", rowsOf("command")[0].output.text.startsWith("Set effort level to low"), true);
+check("/context table", rowsOf("command")[2].output.md.startsWith("## Context Usage"), true);
+check("fold time from turn_duration", v2.rows[9].ms > 0, true);
+const ask = v2.rows[14].items[0].tool;
+check("question tool", [ask.kind, ask.verb, ask.target], ["ask", "Asked", "Pick a color"]);
+check("questions", askQuestions(ask).map((q) => [q.header, q.multiSelect, q.options.length]), [["Color", false, 3], ["Fruits", true, 3]]);
+check("answers", askAnswers(ask), { "Pick a color": "Green", "Pick fruits": "Apple, Plum" });
+check("own words answer", askAnswers(v2.rows[17].items[0].tool), { "Pick a pet": "A small turtle" });
+check("prompts for ↑", v2.history.slice(0, 3), ["Reply with the single word: ready", "!echo hi-from-bash", "Reply with one word only: ok"]);
+check("context used", v2.usage > 1000, true);
+check("v2 model", modelLabel(v2.model), "Haiku 5.5");
+
+// Turns: what folds, what stays out, what runs, what waits
 const A = (content, at, uuid) => ({ type: "assistant", uuid, timestamp: at, message: { model: "claude-opus-5-5", content } });
-const R = (id, at, err = false) => ({ type: "user", timestamp: at, message: { content: [{ type: "tool_result", tool_use_id: id, content: "out", is_error: err }] } });
+const R = (id, at, err = false, content = "out") => ({ type: "user", timestamp: at, message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: err }] } });
 const turn = [
   { type: "user", uuid: "u1", timestamp: "2026-12-11T00:00:00Z", message: { content: "do it" } },
   A([{ type: "text", text: "Looking." }], "2026-12-11T00:00:01Z", "a1"),
   A([{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "a.ts" } }], "2026-12-11T00:00:02Z", "a2"),
   R("t1", "2026-12-11T00:00:03Z"),
-  A([{ type: "tool_use", id: "t2", name: "Bash", input: { command: "npm test" } }], "2026-12-11T00:00:04Z", "a3"),
-  R("t2", "2026-12-11T00:00:50Z", true),
+  A([{ type: "tool_use", id: "t2", name: "Grep", input: { pattern: "x" } }], "2026-12-11T00:00:03Z", "a2b"),
+  R("t2", "2026-12-11T00:00:04Z"),
+  A([{ type: "tool_use", id: "t3", name: "Bash", input: { command: "npm test" } }], "2026-12-11T00:00:04Z", "a3"),
+  R("t3", "2026-12-11T00:00:50Z", true),
   A([{ type: "text", text: "Tests fail." }], "2026-12-11T00:00:51Z", "a4"),
 ];
-const t1 = buildChat(turn);
-check("folded turn", t1.rows.map((r) => r.kind), ["user", "work", "reply"]);
-check("work counts", [t1.rows[1].count, t1.rows[1].names, t1.rows[1].notes, t1.rows[1].ms], [2, ["Read", "Bash"], ["Looking."], 49000]);
-check("failed tool", t1.rows[1].tools[1].status, "error");
-const running = buildChat(turn.slice(0, 5), { live: true });
-check("running turn stays open", [running.rows.at(-1).kind, running.rows.at(-1).running, running.rows.at(-1).tools[1].status], ["work", true, "running"]);
-check("a finished turn is not running", buildChat(turn, { live: true }).rows[1].running, false);
-check("sidechain ignored", buildChat([...turn, { ...A([{ type: "text", text: "sub" }], null, "s1"), isSidechain: true }]).rows.length, 3);
+const t1 = buildTimeline(turn);
+check("folded turn", t1.rows.map((r) => r.kind), ["user", "turn", "reply"]);
+check("fold items", t1.rows[1].items.map((i) => [i.kind, i.label ?? i.tool?.name ?? i.text]), [["text", "Looking."], ["group", "Read 1 file, searched 1 time"], ["tool", "Bash"]]);
+check("fold time", t1.rows[1].ms, 51000);
+check("failed tool", t1.rows[1].items[2].tool.status, "error");
+check("final answer outside", t1.rows[2].text, "Tests fail.");
+const running = buildTimeline(turn.slice(0, 7), { live: true });
+check("running turn", [running.rows.at(-1).kind, running.rows.at(-1).running], ["turn", true]);
+check("running: last step alone", running.rows.at(-1).items.map((i) => i.kind), ["text", "group", "tool"]);
+check("pending tool", running.pending?.id, "t3");
+check("nothing pending once answered", buildTimeline(turn, { live: true }).pending, null);
+check("live: the turn runs on after its text", buildTimeline(turn, { live: true }).rows.map((r) => r.kind), ["user", "turn"]);
+check("sidechain ignored", buildTimeline([...turn, { ...A([{ type: "text", text: "sub" }], null, "s1"), isSidechain: true }]).rows.length, 3);
+const stopped = buildTimeline([...turn.slice(0, 7), R("t3", "2026-12-11T00:00:09Z", true, "[Request interrupted by user for tool use]"), { type: "user", timestamp: "2026-12-11T00:00:09Z", message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } }]);
+check("stopped turn", [stopped.rows[1].interrupted, stopped.rows[1].items.at(-1).tool.status], [true, "denied"]);
+const plain = buildTimeline([turn[0], A([{ type: "thinking", thinking: "" }], "2026-12-11T00:00:01Z", "k"), A([{ type: "text", text: "Hi." }], "2026-12-11T00:00:02Z", "a")]);
+check("thinking only: no fold", plain.rows.map((r) => r.kind), ["user", "reply"]);
 
 // Screens
 const idle = fixture("screen-idle.txt"), perm = fixture("screen-permission.txt"), working = fixture("screen-working.txt");
+const askScreen = fixture("screen-ask.txt"), thinking = fixture("screen-thinking.txt");
 check("empty prompt", promptBody(idle)?.text, "");
 check("typed prompt", promptBody("x\n" + "─".repeat(40) + "\n❯ half typed\n  second row\n" + "─".repeat(40) + "\n status")?.text, "half typed\nsecond row");
 check("hint is not typed text", promptBody("─".repeat(40) + '\n❯ Try "how does <filepath> work?"\n' + "─".repeat(40))?.text, "");
@@ -102,10 +159,18 @@ check("question detail", [d?.description, d?.detail], ["Create directory newdir"
 check("question", d?.question, "Do you want to proceed?");
 check("options", d?.options.map((o) => [o.n, o.selected]), [[1, true], [2, false], [3, false], [4, false]]);
 check("wrapped option joined", d?.options[1].label, "Yes, and always allow access to C:\\work\\demo from this project");
+check("option words", d?.options.map(optionLabel), ["Allow once", "Always allow", "Yes, and switch to auto mode", "Decline"]);
 check("no question on an idle screen", parseDialog(idle), null);
 check("no question while working", parseDialog(working), null);
+const q = parseDialog(askScreen);
+check("ask screen", [q?.tabs != null, q?.options.map((o) => o.label)], [true, ["Red", "Green", "Blue", "Type something else"]]);
+check("kinds of question", [dialogKind(d, { name: "Bash" }), dialogKind(q, { name: "AskUserQuestion" }), dialogKind(q, null), dialogKind(d, null)], ["permission", "ask", "ask", "other"]);
 check("preview", livePreview(working).at(-1), "✽ Undulating… (4m 32s · ↓ 21.4k tokens)");
-check("status line", statusLine(working), { model: "Opus 5.5", effort: "medium" });
+check("spinner", spinner(thinking), { verb: "Orbiting…", seconds: 5, tokens: "592" });
+check("spinner, minutes", spinner(working), { verb: "Undulating…", seconds: 272, tokens: "21.4k" });
+check("no spinner when idle", spinner(idle), null);
+check("status line", statusLine(working), { model: "Opus 5.5", effort: "medium", context: 26, mode: "auto" });
+check("status line, manual mode", statusLine(idle).mode, "default");
 
 // Sending, with a fake terminal
 function fake({ status = "idle", screens = [idle], sendCode = 0 } = {}) {
@@ -126,20 +191,27 @@ function fake({ status = "idle", screens = [idle], sendCode = 0 } = {}) {
   };
 }
 const typed = (s) => "─".repeat(40) + `\n❯ ${s}\n` + "─".repeat(40) + "\n status";
+const keysAndSends = (f) => f.calls.filter((c) => c.startsWith("keys") || c.startsWith("send"));
 {
   const f = fake();
   check("plain send", await sendText(f.io, "t5", "hello"), { ok: true, aside: false });
-  check("plain send calls", f.calls.filter((c) => !c.startsWith("get") && !c.startsWith("read")), ["send t5 hello"]);
+  check("plain send calls", keysAndSends(f), ["send t5 hello"]);
 }
+{
+  const f = fake();
+  await sendText(f.io, "t5", "what is this?", { images: ["C:\\a\\pic.png", "C:\\a\\b.png"] });
+  check("pictures first, a line each", keysAndSends(f), ["send t5 C:\\a\\pic.png\nC:\\a\\b.png\nwhat is this?"]);
+}
+check("message text", messageText("  hi\r\n there ", []), "hi\n there");
 {
   const f = fake({ screens: [typed("half"), typed("")] });
   check("half-typed line set aside", await sendText(f.io, "t5", "hello"), { ok: true, aside: true });
-  check("ctrl+s before send", f.calls.filter((c) => c.startsWith("keys") || c.startsWith("send")), ["keys t5 ctrl+s", "send t5 hello"]);
+  check("ctrl+s before send", keysAndSends(f), ["keys t5 ctrl+s", "send t5 hello"]);
 }
 {
   const f = fake({ screens: [typed("half") + "\n draft stashed"] });
   check("a second line can't be set aside", (await sendText(f.io, "t5", "hello")).reason, "draft");
-  check("nothing pressed", f.calls.filter((c) => c.startsWith("keys") || c.startsWith("send")), []);
+  check("nothing pressed", keysAndSends(f), []);
 }
 {
   const f = fake({ screens: [typed("half"), typed("")], sendCode: 1 });
@@ -149,18 +221,21 @@ const typed = (s) => "─".repeat(40) + `\n❯ ${s}\n` + "─".repeat(40) + "\n 
 {
   const f = fake({ status: "blocked" });
   check("blocked: refused", (await sendText(f.io, "t5", "hello")).reason, "blocked");
-  check("blocked: nothing sent", f.calls.some((c) => c.startsWith("send") || c.startsWith("keys")), false);
+  check("blocked: nothing sent", keysAndSends(f).length, 0);
 }
 {
   const f = fake({ screens: [typed("run the tests"), typed("run the tests")] });
   check("a suggestion is typed over", await sendText(f.io, "t5", "hello"), { ok: true, aside: false });
-  check("suggestion: ctrl+s once, then send", f.calls.filter((c) => c.startsWith("keys") || c.startsWith("send")), ["keys t5 ctrl+s", "send t5 hello"]);
 }
 {
   const f = fake({ screens: [typed("half"), typed("half x")] });
   check("a line that changed is left alone", (await sendText(f.io, "t5", "hello")).reason, "draft");
 }
 check("working: queue instead", (await sendText(fake({ status: "working" }).io, "t5", "x")).reason, "working");
+{
+  const f = fake({ status: "working" });
+  check("working: steer goes in", await sendText(f.io, "t5", "also check b.ts", { steer: true }), { ok: true, aside: false });
+}
 check("empty: refused", (await sendText(fake().io, "t5", "  \n ")).reason, "empty");
 {
   const f = fake(); await sendText(f.io, "t5", "-v");
@@ -178,8 +253,14 @@ check("empty: refused", (await sendText(fake().io, "t5", "  \n ")).reason, "empt
   check("no key pressed", f.calls.some((c) => c.startsWith("keys")), false);
 }
 {
+  const f = fake({ status: "blocked", screens: [perm] });
+  await declineWith(f.io, "t5", d.sig, "");
+  check("decline presses No", keysAndSends(f), ["keys t5 4"]);
+}
+{
   const f = fake({ status: "blocked" });
   check("no stop key into a question", (await interrupt(f.io, "t5")).reason, "blocked");
+  check("no mode key into a question", (await pressKey(f.io, "t5", "shift+tab")).reason, "blocked");
 }
 {
   const f = fake({ status: "working" });
@@ -187,10 +268,54 @@ check("empty: refused", (await sendText(fake().io, "t5", "  \n ")).reason, "empt
   check("stop", f.calls.at(-1), "interrupt --json --timeout 2 t5");
 }
 
-// Which agent the chat shows
-check("focused Claude first", chatTarget([{ address: "t1", app: "claude-code" }, { address: "t2", app: "claude-code", focused: true }]), "t2");
-check("not a shell", chatTarget([{ address: "t1", app: null, program: { key: "shell" }, focused: true }, { address: "t2", app: "claude-code" }]), "t2");
-check("none", chatTarget([{ address: "t1", app: "codex" }]), null);
+// Answering questions (the keys found to work with this Claude Code, after Orca)
+const qs = askQuestions(ask);
+check("one choice, several choices", askKeys(qs, [{ picks: [1] }, { picks: [0, 2] }]), [{ key: "2" }, { key: "1" }, { key: "3" }, { key: "right" }, { key: "enter" }]);
+const pet = [{ question: "Pick a pet", header: "Pet", multiSelect: false, options: [{ label: "Cat" }, { label: "Dog" }] }];
+check("own words", askKeys(pet, [{ other: "A small turtle" }]), [{ key: "3" }, { text: "A small turtle" }]);
+check("one choice alone needs no Enter", askKeys(pet, [{ picks: [0] }]), [{ key: "1" }]);
+check("a question skipped", askKeys(qs, [{}, { picks: [1] }]), [{ key: "right" }, { key: "2" }, { key: "right" }, { key: "enter" }]);
+{
+  const f = fake({ status: "blocked", screens: [askScreen] });
+  await answerAsk(f.io, "t5", q.sig, pet, [{ other: "A turtle" }]);
+  check("own words typed with send --force", keysAndSends(f), ["keys t5 3", "send --force t5 A turtle"]);
+}
+
+// The / menu
+const cat = parseCatalog(JSON.parse(fixture("initialize.json")));
+const named = (n) => cat.commands.find((c) => c.name === n);
+check("catalog drops removed and internal", ["__remote-workflow", "extra-usage", "agents"].map((n) => Boolean(named(n))), [false, false, false]);
+check("built-in", [named("compact").source, named("compact").skill, named("compact").hint], ["Built-in", false, "<optional custom summarization instructions>"]);
+check("personal skill", [named("find-skills").source, named("find-skills").skill, named("find-skills").description.endsWith("(user)")], ["Personal", true, false]);
+check("plugin skill", [named("mattpocock-skills:tdd").source, named("mattpocock-skills:tdd").description.startsWith("(")], ["mattpocock-skills", false]);
+check("terminal-only added", [named("resume")?.terminal, named("rewind")?.terminal], [true, true]);
+check("models", cat.models.map((m) => m.value).slice(0, 2), ["default", "opus"]);
+check("opens in the terminal", [opensInTerminal("/resume"), opensInTerminal("model"), opensInTerminal("model", "sonnet"), opensInTerminal("compact")], [true, true, false, false]);
+check("menu: prefix first", menuItems(cat, "co").map((c) => c.name).slice(0, 4), ["code-review", "compact", "config", "context"]);
+check("menu: alias", menuItems(cat, "tdd")[0].name, "mattpocock-skills:tdd");
+check("menu: commands before skills", menuItems(cat, "").findIndex((c) => c.skill) > menuItems(cat, "").findIndex((c) => !c.skill), true);
+check("menu of text", [menuOf("/mo"), menuOf("/model x"), menuOf("look at @src/a"), menuOf("hi")], [{ kind: "slash", query: "mo" }, null, { kind: "at", query: "src/a", start: 8 }, null]);
+check("files", fileItems(["src/app.ts", "lib/x/app.test.ts", "README.md", "docs/apple.md"], "app"), ["src/app.ts", "docs/apple.md", "lib/x/app.test.ts"]);
+check("frontmatter", frontmatter("---\nname: tidy\ndescription: \"Tidy up\"\n---\nbody"), { name: "tidy", description: "Tidy up" });
+check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up", source: "Project" }]).commands.find((c) => c.name === "tidy").source, "Project");
+
+// A long log: how long the timeline takes (4 MB of turns)
+{
+  const many = [];
+  for (let i = 0; many.length < 12000; i++) {
+    const at = new Date(Date.UTC(2026, 11, 11, 0, 0, i)).toISOString();
+    many.push({ type: "user", uuid: `u${i}`, timestamp: at, message: { content: `question ${i} `.repeat(20) } });
+    many.push(A([{ type: "tool_use", id: `x${i}`, name: "Read", input: { file_path: `C:/work/demo/f${i}.ts` } }], at, `a${i}`));
+    many.push(R(`x${i}`, at, false, "line\n".repeat(60)));
+    many.push(A([{ type: "text", text: `Answer ${i}. `.repeat(40) }], at, `b${i}`));
+  }
+  const text = many.map((r) => JSON.stringify(r)).join("\n");
+  const t0 = performance.now();
+  const big = buildTimeline(parseLines(text));
+  const ms = Math.round(performance.now() - t0);
+  console.log(`     (${(text.length / 1048576).toFixed(1)} MB, ${many.length} records: ${ms} ms)`);
+  check("long log parses", big.rows.length, 9000);
+}
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

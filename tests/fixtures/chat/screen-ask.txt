@@ -1,0 +1,15 @@
+❯ Use the AskUserQuestion tool once with exactly two questions.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Color   Fruits   Submit
+
+  Pick a color
+
+  ❯ 1. Red
+       Red
+    2. Green
+       Green
+    3. Blue
+       Blue
+    4. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
