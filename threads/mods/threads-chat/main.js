@@ -16,12 +16,13 @@ import { parseDialog, spinner, statusLine, dialogKind } from "./live.js";
 import * as S from "./send.js";
 import { parseCatalog, fallbackCatalog, withFound, frontmatter, menuItems, menuOf, fileItems, opensInTerminal } from "./catalog.js";
 import { Log, findSession } from "./reader.js";
-import { COL, items as listItems, draw, gapOf, padOf } from "./timeline.js";
+import { COL, items as listItems, draw, gapOf, padOf, idOf } from "./timeline.js";
 import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
 const QUEUE = "threads.chat.queue";
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const CATALOG_AGE = 6 * 3600 * 1000;      // the command list is asked again after this
+const MEASURE = 40;                         // items measured per frame
 const squash = (s) => String(s ?? "").replace(/\s+/g, "");
 const zoom = () => settings().zoom ?? 1;
 const dataDir = () => `${appHome().replace(/\\/g, "/")}/data/threads-chat`;
@@ -765,7 +766,7 @@ export default class Chat extends View {
     const w = Math.max(240, Math.min(COL, W - 48));
     if (w !== this.mw) { this.mw = w; this.heights.clear(); }
     const items = this.items();
-    const pending = items.filter((it) => !this.heights.has(it.hk)).slice(0, 60);
+    const pending = items.filter((it) => !this.heights.has(it.hk)).slice(0, MEASURE);
     const ready = items.filter((it) => this.heights.has(it.hk));
     if (this.pinned && ready.length && !pending.length) cx.timer.after(0, () => this.list.scroll_to_bottom());
     const TOP = 24;
@@ -777,9 +778,11 @@ export default class Chat extends View {
       .on_drop((e, cx) => this.dropped(e.paths, cx));
     if (!this.addr) return root.child(v_flex().flex_1().items_center().justify_center().text_size(13).text_color(t.dim).child("This tab has no Claude"));
     if (this.drawerWant && this.drawerOn !== this.drawerWant) { const id = this.drawerWant; cx.timer.after(16, (cx) => { if (this.drawerWant === id) { this.drawerOn = id; cx.notify(); } }); }
-    // Items waiting for their height, drawn where nothing shows at the real width.
+    // Items waiting for their height, drawn where nothing shows at the real width. Each wrapper has
+    // an id of its own (letters and digits: "|" or ":" in one and no size comes): without one a size
+    // is matched by place, and an item taking the place of one as tall reports nothing, so never shows.
     const measure = div().absolute().top(0).left(0).w(w).opacity(0).children(pending.map((it) =>
-      div().w(w).on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
+      div().id(`m-${idOf(it.hk)}`).w(w).on_size_change((size, cx) => { const h = Math.max(0, Math.ceil(size.height / z)); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
         .child(draw(this, { ...it, measuring: true }, t, w))));
     // The list spans the pane (its scrollbar at the pane's edge); each item centres the column.
     const list = div().relative().w_full().h(listH).flex_none().mt(TOP)

@@ -143,6 +143,15 @@ export async function answer(io, terminal, sig, n) {
 export async function declineWith(io, terminal, sig, text) {
   const d = parseDialog(await readScreen(io, terminal));
   if (!d || d.sig !== sig) return refuse("changed");
+  // A plan takes the words with its "Tell Claude what to change" row: they go with the no.
+  const change = cleanText(text) && d.options.find((o) => /tell Claude what to change|keep planning/i.test(o.label));
+  if (change) {
+    const k = await io.hc(["keys", terminal, String(change.n)]).catch(() => null);
+    if (k?.code !== 0) return refuse("failed");
+    await io.pause(350);
+    const s = await io.hc(["send", "--force", terminal, ...dash(cleanText(text)), cleanText(text)]).catch(() => null);
+    return s?.code === 0 ? { ok: true } : refuse("failed");
+  }
   const no = d.options.find((o) => /^No\b/i.test(o.label));
   const r = await io.hc(["keys", terminal, no ? String(no.n) : "esc"]).catch(() => null);
   if (r?.code !== 0) return refuse("failed");

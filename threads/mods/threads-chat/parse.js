@@ -235,6 +235,8 @@ function finishTool(t, block, rec) {
   t.end = time(rec);
   t.result = rec.toolUseResult ?? null;
   t.status = block.is_error ? (DENIED.test(text.trim()) ? "denied" : "error") : "ok";
+  // Turned down at its permission question (Esc while it ran says "interrupted" instead).
+  t.declined = t.status === "denied" && /^(The user doesn't want to proceed|User rejected)/.test(text.trim());
   t.output = textLines(text);
   if (t.kind === "edit" && t.status === "ok" && t.result && typeof t.result === "object") t.diff = editDiff(t.name, t.input, t.result);
 }

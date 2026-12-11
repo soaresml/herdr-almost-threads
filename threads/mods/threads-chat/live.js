@@ -3,7 +3,7 @@
 // ("Orbiting… (5s · ↓ 592 tokens)"), and the status lines under the prompt (model, effort,
 // context, permission mode). Everything else comes from the log (parse.js). No imports.
 
-const RULE = /^─{10,}/;
+const RULE = /^(─{10,}|▔{10,})/;   // ▔: the top edge of the plan question
 const DASHED = /^\s*╌{10,}\s*$/;
 const OPTION = /^\s*(?:❯\s*)?(\d+)\.\s+(.*\S)\s*$/;
 const FOOTER = /esc to (cancel|interrupt|go back)|enter to (confirm|select)|tab to amend|ctrl\+x r|↑\/↓ to navigate/i;
@@ -38,7 +38,10 @@ export function parseDialog(screen) {
   const ls = lines(screen);
   const rules = rulesOf(ls);
   if (!rules.length) return null;
-  const body = ls.slice(rules.at(-1) + 1);
+  // A named session draws a rule under the question too ("─── zz test ─"): the question is then
+  // between the last two rules.
+  const under = rules.length > 1 && !ls.slice(rules.at(-1) + 1).some((l) => l.trim());
+  const body = under ? ls.slice(rules.at(-2) + 1, rules.at(-1)) : ls.slice(rules.at(-1) + 1);
   // The prompt box has a second rule under it; a question replaces the box.
   if (/^❯/.test(body.find((l) => l.trim()) ?? "")) return null;
   const options = [];
@@ -48,22 +51,23 @@ export function parseDialog(screen) {
   for (let i = 0; i < body.length; i++) {
     const l = body[i];
     if (FOOTER.test(l)) break;
+    // The boxed text (a plan, a file) is never options, though a plan has numbered steps.
+    if (!options.length && DASHED.test(l)) { inDetail = !inDetail; seenDash = true; continue; }
+    if (inDetail) { if (l.trim()) detail.push(l.trim()); continue; }
     const o = OPTION.exec(l);
     if (o) { options.push({ n: Number(o[1]), label: o[2].trim(), selected: /^\s*❯/.test(l) }); continue; }
     if (options.length && /^\s{4,}\S/.test(l)) { if (!options.at(-1).more) options.at(-1).more = l.trim(); continue; }
     if (options.length) continue;
     const s = l.trim();
     if (!s) continue;
-    if (DASHED.test(l)) { inDetail = !inDetail; seenDash = true; continue; }
     if (!title) { title = s; if (/(^|\s)(Submit|☐|☒|✔)(\s|$)/.test(s) || /^←?\s*(☐|☒)/.test(s)) tabs = s; continue; }
-    if (inDetail) { detail.push(s); continue; }
     if (/[?？]$/.test(s)) { question = s; continue; }
     if (!seenDash) description.push(s);
   }
   if (!options.length) return null;
   // A wrapped label's second line is its rest (permission options), not a description:
   // join it when the option's line looks cut (Claude Code wraps long labels).
-  for (const o of options) { if (o.more && /[\w,(]$/.test(o.label) && !/^[A-Z]/.test(o.more)) o.label += " " + o.more; delete o.more; }
+  for (const o of options) { if (o.more && /[\w,(]$/.test(o.label) && !/^[A-Z]/.test(o.more) && !/\b(shift|ctrl|alt)\+|\b(enter|esc|tab) to\b/i.test(o.more)) o.label += " " + o.more; delete o.more; }
   const text = (seenDash ? detail : description).join("\n");
   const desc = seenDash ? description.join("\n") : "";
   const sig = [title, desc, text, question, options.map((o) => `${o.n}.${o.label}`).join("|")].join("\n");
@@ -136,7 +140,7 @@ export function optionLabel(o) {
   const l = o.label;
   if (/^Yes$/i.test(l)) return "Allow once";
   if (/^Yes, (and )?(don't ask again|always allow)/i.test(l)) return "Always allow";
-  if (/^Yes, allow all edits/i.test(l)) return "Allow all edits";
+  if (/^Yes, (allow all edits|and switch to accept edits)/i.test(l)) return "Allow all edits";
   if (/^No\b/i.test(l)) return /tell Claude/i.test(l) ? "No, explain" : "Decline";
   const short = l.split(" · ")[0];
   return short.length > 60 ? short.slice(0, 59) + "…" : short;

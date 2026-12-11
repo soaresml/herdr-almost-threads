@@ -195,7 +195,7 @@ export function approval(view, t, w) {
   const why = known ? (x.input.description ?? d.description ?? "") : d.description || d.question || "";
   const ready = Date.now() - view.dialogAt >= 400;
   const btn = (o, i) => h_flex().id(`ap-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(12)
-    .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "transparent").text_color(i === 0 ? "#ffffff" : t.foreground)
+    .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "#00000000").text_color(i === 0 ? "#ffffff" : t.foreground)
     .when(ready, (b) => b.cursor_pointer().hover((s) => s.opacity(0.88))).when(!ready, (b) => b.opacity(0.6))
     .tooltip(o.label).on_click((_e, cx) => view.answerOption(o.n, cx))
     .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(11).child(String(o.n))).child(optionLabel(o));
@@ -227,7 +227,7 @@ export function planCard(view, t, w) {
   const long = lines.length > 14;
   const shown = open || !long ? lines.slice(0, 200) : lines.slice(0, 12);
   const btn = (o, i) => h_flex().id(`pl-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(12)
-    .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "transparent").text_color(i === 0 ? "#ffffff" : t.foreground)
+    .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "#00000000").text_color(i === 0 ? "#ffffff" : t.foreground)
     .cursor_pointer().hover((s) => s.opacity(0.88)).tooltip(o.label).on_click((_e, cx) => view.answerOption(o.n, cx))
     .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(11).child(String(o.n))).child(o.label.length > 48 ? o.label.slice(0, 47) + "…" : o.label);
   return v_flex().w(w).pb(14).gap(4)

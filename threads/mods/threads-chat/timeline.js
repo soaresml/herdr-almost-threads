@@ -8,6 +8,9 @@ import { settings } from "herdr";
 import { icon, ICON } from "./model.js";
 import { duration, colorLine, splitMarkdown, askQuestions, askAnswers, shortPath, baseName } from "./parse.js";
 
+/** An element id from a key: letters, digits, - and _ only (with "|" or ":" in an id, sizes and
+ *  motion on it don't arrive). */
+export const idOf = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, "_");
 export const COL = 736;                       // the column, at most (T3's --chat-content-max-width)
 export const MONO = () => settings().font_family ?? "JetBrains Mono";
 export const C = {
@@ -131,7 +134,7 @@ export function draw(view, it, t, w) {
   // A new item fades in (and a reply's parts one after another), as T3's 600 ms ease-out.
   const born = view.born.get(it.key);
   if (born == null) return el;
-  return div().id(`in-${it.key}`).w(w).opacity(born.on ? 1 : 0)
+  return div().id(`in-${idOf(it.key)}`).w(w).opacity(born.on ? 1 : 0)
     .transition("opacity", { duration: born.ms ?? 600, delay: born.delay ?? 0, easing: "ease-out" }).child(el);
 }
 
@@ -250,11 +253,12 @@ function foldRow(view, it, t) {
       .cursor_pointer().hover((s) => s.text_color(t.foreground))
       .child(chevron(it.open, 14))
       .when(!it.blocked, (h) => h.child(spinnerIcon(14, t.muted)))
-      .child(div().id(`pulse-${r.key}`).when(!it.blocked, (d) => d.loop("opacity", { from: 1, to: 0.45, period: 1200 })).child(label))
+      .child(div().id(`pulse-${idOf(r.key)}`).when(!it.blocked, (d) => d.loop("opacity", { from: 1, to: 0.45, period: 1200 })).child(label))
       .when(Boolean(sp?.tokens) && !it.blocked, (h) => h.child(div().text_size(12).text_color(t.dim).child(`↓ ${sp.tokens} tokens`)))
       .child(div().flex_1()).child(div().text_size(12).text_color(t.dim).child(clock(r.started)));
   }
-  const label = r.interrupted ? `You stopped after ${duration(r.ms)}` : `Worked for ${duration(r.ms)}`;
+  const declined = r.interrupted && r.items.some((i) => i.tool?.declined);
+  const label = declined ? `Declined after ${duration(r.ms)}` : r.interrupted ? `You stopped after ${duration(r.ms)}` : `Worked for ${duration(r.ms)}`;
   return h_flex().w_full().gap(4).items_center().pt(4).pb(8).border_b_1().border_color(C.line).text_size(TEXT).text_color(t.muted)
     .cursor_pointer().hover((s) => s.text_color(t.foreground))
     .child(chevron(it.open, 14)).child(label)
@@ -266,7 +270,7 @@ function workLine(t, { icon: name, children, open = false, expandable = false, r
   return h_flex().w_full().min_h(24).gap(6).items_center().px(2).rounded(6).text_size(TEXT).line_height(LH)
     .when(expandable, (h) => h.cursor_pointer().hover((s) => s.bg(t.hover)))
     .child(div().w(24).flex_none().flex().justify_center()
-      .when(pulse && Boolean(key), (d) => d.id(`ip-${key}`).loop("opacity", { from: 1, to: 0.45, period: 1200 }))
+      .when(pulse && Boolean(key), (d) => d.id(`ip-${idOf(key)}`).loop("opacity", { from: 1, to: 0.45, period: 1200 }))
       .child(icon(name, 16, warn ? t.working : t.dim)))
     .child(h_flex().flex_1().min_w(0).gap(5).items_center().overflow_hidden().children(children))
     .when(running, (h) => h.child(spinnerIcon(12, t.dim)))

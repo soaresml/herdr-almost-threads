@@ -144,7 +144,9 @@ check("steer shows where it landed", steered.rows.map((r) => r.kind), ["user", "
 check("steer text", [steered.rows[2].text, steered.history.at(-1)], ["also say kiwi", "also say kiwi"]);
 check("other attachments ignored", buildTimeline([...turn.slice(0, 4), { type: "attachment", attachment: { type: "queued_command", prompt: "x", commandMode: "task-notification" } }, ...turn.slice(4)]).rows.length, 3);
 const stopped = buildTimeline([...turn.slice(0, 7), R("t3", "2026-12-11T00:00:09Z", true, "[Request interrupted by user for tool use]"), { type: "user", timestamp: "2026-12-11T00:00:09Z", message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } }]);
-check("stopped turn", [stopped.rows[1].interrupted, stopped.rows[1].items.at(-1).tool.status], [true, "denied"]);
+check("stopped turn", [stopped.rows[1].interrupted, stopped.rows[1].items.at(-1).tool.status, stopped.rows[1].items.at(-1).tool.declined], [true, "denied", false]);
+const declined = buildTimeline([...turn.slice(0, 7), R("t3", "2026-12-11T00:00:09Z", true, "The user doesn't want to proceed with this tool use. The tool use was rejected."), { type: "user", timestamp: "2026-12-11T00:00:09Z", message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } }]);
+check("declined at the question", [declined.rows[1].interrupted, declined.rows[1].items.at(-1).tool.declined], [true, true]);
 const plain = buildTimeline([turn[0], A([{ type: "thinking", thinking: "" }], "2026-12-11T00:00:01Z", "k"), A([{ type: "text", text: "Hi." }], "2026-12-11T00:00:02Z", "a")]);
 check("thinking only: no fold", plain.rows.map((r) => r.kind), ["user", "reply"]);
 
@@ -164,6 +166,14 @@ check("question", d?.question, "Do you want to proceed?");
 check("options", d?.options.map((o) => [o.n, o.selected]), [[1, true], [2, false], [3, false], [4, false]]);
 check("wrapped option joined", d?.options[1].label, "Yes, and always allow access to C:\\work\\demo from this project");
 check("option words", d?.options.map(optionLabel), ["Allow once", "Always allow", "Yes, and switch to auto mode", "Decline"]);
+const underName = parseDialog(fixture("screen-write-named.txt"));
+check("question under a named session's rule", [underName?.title, underName?.detail, underName?.question, underName?.options.length], ["Create file", "1 one", "Do you want to create perm-test.txt?", 3]);
+check("named: option words", underName?.options.map(optionLabel), ["Allow once", "Allow all edits", "Decline"]);
+const planQ = parseDialog(fixture("screen-plan-named.txt"));
+check("plan question", [planQ?.title, planQ?.question, planQ?.options.map((o) => `${o.n}.${o.label}`)], ["Ready to code?", "Would you like to proceed?", ["1.Yes, and use auto mode", "2.Yes, manually approve edits", "3.Tell Claude what to change"]]);
+check("plan steps stay in the plan", planQ?.detail.includes("1. Use the Write tool"), true);
+check("plan kind", dialogKind(planQ, { name: "ExitPlanMode" }), "plan");
+check("named: no prompt box", promptBody(fixture("screen-write-named.txt")), null);
 check("no question on an idle screen", parseDialog(idle), null);
 check("no question while working", parseDialog(working), null);
 const q = parseDialog(askScreen);
@@ -269,6 +279,12 @@ check("empty: refused", (await sendText(fake().io, "t5", "  \n ")).reason, "empt
   const f = fake({ status: "blocked", screens: [perm] });
   await declineWith(f.io, "t5", d.sig, "");
   check("decline presses No", keysAndSends(f), ["keys t5 4"]);
+}
+{
+  const plan = fixture("screen-plan-named.txt");
+  const f = fake({ status: "blocked", screens: [plan] });
+  check("plan feedback", await declineWith(f.io, "t5", parseDialog(plan).sig, "Also print the file"), { ok: true });
+  check("plan feedback goes with its row", keysAndSends(f), ["keys t5 3", "send --force t5 Also print the file"]);
 }
 {
   const f = fake({ status: "blocked" });
