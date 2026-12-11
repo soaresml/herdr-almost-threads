@@ -8,7 +8,7 @@ import {
   duration, colorLine, editDiff, groupLabel, askQuestions, askAnswers, shortPath, isClaude,
 } from "../threads/mods/threads-chat/parse.js";
 import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
-import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/threads-chat/send.js";
+import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey, contentToMessage, messageToContent, imageParts } from "../threads/mods/threads-chat/send.js";
 import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog, withFound } from "../threads/mods/threads-chat/catalog.js";
 
 let failed = 0;
@@ -127,26 +127,30 @@ const turn = [
   A([{ type: "text", text: "Tests fail." }], "2026-12-11T00:00:51Z", "a4"),
 ];
 const t1 = buildTimeline(turn);
-check("folded turn", t1.rows.map((r) => r.kind), ["user", "turn", "reply"]);
-check("fold items", t1.rows[1].items.map((i) => [i.kind, i.label ?? i.tool?.name ?? i.text]), [["text", "Looking."], ["group", "Read 1 file, searched 1 time"], ["tool", "Bash"]]);
-check("fold time", t1.rows[1].ms, 51000);
-check("failed tool", t1.rows[1].items[2].tool.status, "error");
-check("final answer outside", t1.rows[2].text, "Tests fail.");
+check("text stays outside, tools fold", t1.rows.map((r) => r.kind), ["user", "reply", "turn", "reply"]);
+check("text before the tools", [t1.rows[1].text, t1.rows[1].mid, t1.rows[3].mid], ["Looking.", true, false]);
+check("fold items", t1.rows[2].items.map((i) => [i.kind, i.label ?? i.tool?.name]), [["group", "Read 1 file, searched 1 time"], ["tool", "Bash"]]);
+check("fold time", [t1.rows[2].ms, t1.rows[2].sub], [51000, false]);
+check("failed tool", t1.rows[2].items[1].tool.status, "error");
+check("final answer outside", t1.rows[3].text, "Tests fail.");
+const between = buildTimeline([...turn, A([{ type: "tool_use", id: "t4", name: "Edit", input: { file_path: "m.md", old_string: "a", new_string: "b" } }], "2026-12-11T00:00:52Z", "a5"), R("t4", "2026-12-11T00:00:53Z"), A([{ type: "text", text: "Noted." }], "2026-12-11T00:00:54Z", "a6")]);
+check("a long answer, a tool, a short line: the answer stays out", between.rows.map((r) => r.kind + (r.sub ? "+" : "")), ["user", "reply", "turn", "reply", "turn+", "reply"]);
+check("a later fold says what it did", [between.rows[3].text, between.rows[4].label, between.rows[5].text], ["Tests fail.", "Edited 1 file", "Noted."]);
 const running = buildTimeline(turn.slice(0, 7), { live: true });
 check("running turn", [running.rows.at(-1).kind, running.rows.at(-1).running], ["turn", true]);
-check("running: last step alone", running.rows.at(-1).items.map((i) => i.kind), ["text", "group", "tool"]);
+check("running: last step alone", running.rows.at(-1).items.map((i) => i.kind), ["group", "tool"]);
 check("pending tool", running.pending?.id, "t3");
 check("nothing pending once answered", buildTimeline(turn, { live: true }).pending, null);
-check("live: the turn runs on after its text", buildTimeline(turn, { live: true }).rows.map((r) => r.kind), ["user", "turn"]);
-check("sidechain ignored", buildTimeline([...turn, { ...A([{ type: "text", text: "sub" }], null, "s1"), isSidechain: true }]).rows.length, 3);
+check("live: the turn runs on after its text", buildTimeline(turn, { live: true }).rows.map((r) => r.kind + (r.running ? "*" : "")), ["user", "reply", "turn", "reply", "turn*"]);
+check("sidechain ignored", buildTimeline([...turn, { ...A([{ type: "text", text: "sub" }], null, "s1"), isSidechain: true }]).rows.length, 4);
 const steered = buildTimeline([...turn.slice(0, 4), { type: "attachment", uuid: "q1", timestamp: "2026-12-11T00:00:03Z", attachment: { type: "queued_command", prompt: "also say kiwi", commandMode: "prompt" } }, ...turn.slice(4)]);
-check("steer shows where it landed", steered.rows.map((r) => r.kind), ["user", "turn", "user", "turn", "reply"]);
-check("steer text", [steered.rows[2].text, steered.history.at(-1)], ["also say kiwi", "also say kiwi"]);
-check("other attachments ignored", buildTimeline([...turn.slice(0, 4), { type: "attachment", attachment: { type: "queued_command", prompt: "x", commandMode: "task-notification" } }, ...turn.slice(4)]).rows.length, 3);
+check("steer shows where it landed", steered.rows.map((r) => r.kind), ["user", "reply", "turn", "user", "turn", "reply"]);
+check("steer text", [steered.rows[3].text, steered.history.at(-1)], ["also say kiwi", "also say kiwi"]);
+check("other attachments ignored", buildTimeline([...turn.slice(0, 4), { type: "attachment", attachment: { type: "queued_command", prompt: "x", commandMode: "task-notification" } }, ...turn.slice(4)]).rows.length, 4);
 const stopped = buildTimeline([...turn.slice(0, 7), R("t3", "2026-12-11T00:00:09Z", true, "[Request interrupted by user for tool use]"), { type: "user", timestamp: "2026-12-11T00:00:09Z", message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } }]);
-check("stopped turn", [stopped.rows[1].interrupted, stopped.rows[1].items.at(-1).tool.status, stopped.rows[1].items.at(-1).tool.declined], [true, "denied", false]);
+check("stopped turn", [stopped.rows[2].interrupted, stopped.rows[2].items.at(-1).tool.status, stopped.rows[2].items.at(-1).tool.declined], [true, "denied", false]);
 const declined = buildTimeline([...turn.slice(0, 7), R("t3", "2026-12-11T00:00:09Z", true, "The user doesn't want to proceed with this tool use. The tool use was rejected."), { type: "user", timestamp: "2026-12-11T00:00:09Z", message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } }]);
-check("declined at the question", [declined.rows[1].interrupted, declined.rows[1].items.at(-1).tool.declined], [true, true]);
+check("declined at the question", [declined.rows[2].interrupted, declined.rows[2].items.at(-1).tool.declined], [true, true]);
 const plain = buildTimeline([turn[0], A([{ type: "thinking", thinking: "" }], "2026-12-11T00:00:01Z", "k"), A([{ type: "text", text: "Hi." }], "2026-12-11T00:00:02Z", "a")]);
 check("thinking only: no fold", plain.rows.map((r) => r.kind), ["user", "reply"]);
 
@@ -206,6 +210,11 @@ function fake({ status = "idle", screens = [idle], sendCode = 0 } = {}) {
 }
 const typed = (s) => "─".repeat(40) + `\n❯ ${s}\n` + "─".repeat(40) + "\n status";
 const keysAndSends = (f) => f.calls.filter((c) => c.startsWith("keys") || c.startsWith("send"));
+{
+  const f = fake();
+  f.io.cancelled = () => true;
+  check("Esc before it's typed: not sent", [(await sendText(f.io, "t5", "hello")).reason, keysAndSends(f)], ["cancelled", []]);
+}
 {
   const f = fake();
   check("plain send", await sendText(f.io, "t5", "hello"), { ok: true, aside: false });
@@ -359,6 +368,40 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
   const sent = [];
   const io = { pause: async () => {}, hc: async (args) => { sent.push(args[0]); return args[0] === "get" ? { code: 0, stdout: JSON.stringify(shell) } : { code: 0, stdout: "", stderr: "" }; } };
   check("nothing typed into the shell", [(await sendText(io, "t5", "hello")).reason, sent.filter((c) => c !== "get")], ["gone", []]);
+}
+
+// Pictures where they were pasted: composer tokens <-> "[Image k]" marks
+{
+  const c = { text: "see C:\\a.png then D:\\b.png end", tokens: [
+    { range: { start: 18, end: 26 }, token: { id: "y", text: "D:\\b.png", label: "Image 2" } },
+    { range: { start: 4, end: 12 }, token: { id: "x", text: "C:\\a.png", label: "Image 1" } },
+  ] };
+  const m = contentToMessage(c);
+  check("tokens become marks, in order", m, { text: "see [Image 1] then [Image 2] end", images: ["C:\\a.png", "D:\\b.png"] });
+  const back = messageToContent(m.text, m.images);
+  check("marks become tokens again", [back.text, back.tokens.map((s) => [back.text.slice(s.range.start, s.range.end), s.token.label])], [c.text, [["C:\\a.png", "Image 1"], ["D:\\b.png", "Image 2"]]]);
+  check("a deleted token renumbers the rest", contentToMessage({ text: c.text, tokens: [c.tokens[0]] }), { text: "see C:\\a.png then [Image 1] end", images: ["D:\\b.png"] });
+  const lead = messageToContent("hi", ["C:\\a.png"]);
+  check("a picture without a mark goes first", [lead.text, lead.tokens[0].range], ["C:\\a.png hi", { start: 0, end: 8 }]);
+  check("sent: pictures first, marks stay", messageText(m.text, m.images), "C:\\a.png\nD:\\b.png\nsee [Image 1] then [Image 2] end");
+  check("parts for the timeline", imageParts("a [Image 2] b [Image 1]", 2), [{ text: "a " }, { image: 1 }, { text: " b " }, { image: 0 }]);
+  check("marks past the pictures stay text", imageParts("x [Image 3]", 2), [{ text: "x [Image 3]" }]);
+}
+
+// Esc right after sending: the message is taken back (a branch nothing grows on)
+{
+  const recs = [
+    { type: "user", uuid: "u0", parentUuid: null, timestamp: "2026-12-11T00:00:00Z", message: { content: "first" } },
+    A([{ type: "text", text: "One." }], "2026-12-11T00:00:01Z", "a0"),
+    { type: "user", uuid: "u1", parentUuid: "a0", timestamp: "2026-12-11T00:00:02Z", message: { content: "taken back" } },
+    { type: "attachment", uuid: "x1", parentUuid: "u1", attachment: { type: "total_tokens_reminder" } },
+    { type: "user", uuid: "u2", parentUuid: "a0", timestamp: "2026-12-11T00:00:05Z", message: { content: "sent again" } },
+  ];
+  recs[1].parentUuid = "u0";
+  const tl = buildTimeline(recs);
+  check("a taken-back message is left out", tl.rows.filter((r) => r.kind === "user").map((r) => r.text), ["first", "sent again"]);
+  check("and not in the history", tl.history, ["first", "sent again"]);
+  check("a reply in between keeps both", buildTimeline([recs[0], recs[1], recs[2], { ...A([{ type: "text", text: "Two." }], "2026-12-11T00:00:03Z", "a1"), parentUuid: "u1" }, recs[4]]).rows.filter((r) => r.kind === "user").length, 3);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

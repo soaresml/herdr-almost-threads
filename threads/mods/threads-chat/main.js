@@ -5,14 +5,14 @@
 // into it (send.js). The look follows T3 Code's chat (timeline.js, composer.js).
 // It does nothing until shown: no reads, no timers, no watches; it stops again when hidden or
 // while the window can't be seen. props.part "pick": the popup that picks which agent of the tab.
-import { View, div } from "gpui-kit";
-import { v_flex, h_flex, TextareaState, InputState, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
+import { View, div, image } from "gpui-kit";
+import { v_flex, h_flex, TextareaState, InputState, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
 import { theme, layout, shared, setShared, props, terminals, agents, window, hc, exec, appHome, home, watchFolder, closeOverlay, pickFiles, checking, settings, readTextFile, writeTextFile } from "herdr";
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { threads, currentThread, icon, programIcon, agentTitle, folderLabel } from "./model.js";
 import { find, mentionText, showTerminal, showChat } from "./actions.js";
 import { buildTimeline, isClaude, askQuestions, modelLabel } from "./parse.js";
-import { parseDialog, spinner, statusLine, dialogKind } from "./live.js";
+import { parseDialog, spinner, statusLine, dialogKind, promptBody } from "./live.js";
 import * as S from "./send.js";
 import { parseCatalog, fallbackCatalog, withFound, frontmatter, menuItems, menuOf, fileItems, opensInTerminal } from "./catalog.js";
 import { Log, findSession } from "./reader.js";
@@ -55,7 +55,11 @@ export default class Chat extends View {
     this.addr = null;
     this.reset(null);
     this.list = VirtualListScrollHandle.new();
-    this.input = TextareaState.new({ placeholder: "" });
+    this.menuScroll = ScrollHandle.new();   // the / and @ menus: kept on the chosen row
+    // The textarea's own placeholder: drawn inside it, so it gives way to text being composed with
+    // an input method too (a mod can't see a composition). It can't change once made, so what to
+    // type in each state is said under the box instead.
+    this.input = TextareaState.new({ placeholder: "Message Claude" });
     this.input.set_auto_grow(2, 8);
     this.input.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
     this.input.on("change", (_e, cx) => this.typed(cx));
@@ -64,7 +68,13 @@ export default class Chat extends View {
     this.single = InputState.new({ placeholder: "" });
     this.single.on("submit", (e, cx) => { if (e.shift) this.leaveSlash(cx, "\n"); else this.submit(cx, { steer: Boolean(e.secondary) }); });
     this.single.on("change", (_e, cx) => this.typed(cx));
-    this.slash = false;
+    this.slash = false; this.tokenN = 0;
+    // The textarea takes ↑ ↓ Tab Esc as its own actions before any key handler hears them (GPUI
+    // matches bindings first), so in the composer they are bound to ours, which hand a key back
+    // (cx.propagate) when the menus and the history don't want it.
+    try {
+      cx.bind_keys(["up", "down", "tab", "escape"].map((key) => ({ keystroke: key, action: `threads-chat-${key}`, context: "ThreadsChat > Input" })));
+    } catch (e) { this.keysError = String(e?.message ?? e); }
     this.W = 0; this.H = 0; this.footH = 140;
   }
 
@@ -77,6 +87,7 @@ export default class Chat extends View {
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0;
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
+    this.preview = null; this.withdrawn = new Set(); this.takingBack = false;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
     this.watchHandle?.cancel(); this.watchHandle = null;
   }
@@ -145,7 +156,7 @@ export default class Chat extends View {
     // Which session: again every few seconds (/clear and /resume start another).
     if (!this.sess || now - this.sessAt > 5000) {
       this.sessAt = now;
-      const s = await findSession(k?.foreground?.pid ?? k?.pid, this.sess);
+      const s = await findSession(k?.foreground?.pid ?? k?.pid, this.sess, k?.cwd ?? k?.foreground?.cwd);
       if (s && (s.id !== this.sess?.id || s.path !== this.sess?.path)) {
         const had = Boolean(this.sess?.id) && this.sess.id !== s.id;
         this.sess = s; this.log = s.path ? new Log(s.path) : null; this.dirty = true;
@@ -182,6 +193,7 @@ export default class Chat extends View {
       // A question covers the status lines: keep the last ones read.
       const line = statusLine(screen);
       if (line.model || line.mode) this.line = { ...this.line, ...Object.fromEntries(Object.entries(line).filter(([, v]) => v != null)) };
+      if (status !== "working" && status !== "blocked") this.takeBack(screen, cx);
       changed = true;
     }
     // The queue: the next message once Claude is free.
@@ -204,7 +216,7 @@ export default class Chat extends View {
     if (!this.log) return;
     const live = this.status === "working" || this.status === "blocked";
     const tl = buildTimeline(this.log.records, { live, cwd: this.sess?.cwd });
-    this.tl = tl; this.rows = tl.rows; this.model = tl.model; this.usage = tl.usage; this.todos = tl.todos;
+    this.tl = tl; this.rows = tl.rows.filter((r) => !(r.kind === "user" && this.withdrawn.has(r.key))); this.model = tl.model; this.usage = tl.usage; this.todos = tl.todos;
     this.pendingTool = tl.pending;
     this.askPending = tl.pending?.name === "AskUserQuestion";
     this.dialogKind = dialogKind(this.dialog, this.pendingTool);
@@ -225,6 +237,33 @@ export default class Chat extends View {
     }
     this.seen = new Set(keys.map((k) => k.split("|").slice(0, 2).join("|")));
     if ([...this.born.values()].some((b) => !b.on)) cx?.timer.after(32, (cx) => { for (const b of this.born.values()) b.on = true; cx.notify(); cx.timer.after(1800, (cx) => { this.born.clear(); cx.notify(); }); });
+  }
+
+  /**
+   * Esc right after a send, before Claude answers: Claude Code takes the message back and puts its
+   * text in its prompt. Seen here as the last message unanswered and its words in the terminal's
+   * prompt: it leaves the list, its text and pictures come back to the box, and the terminal's
+   * copy is cleared (one Ctrl+C, only while it still holds those words), so it can't go twice.
+   */
+  takeBack(screen, cx) {
+    const last = this.rows.at(-1);
+    if (last?.kind !== "user" || this.withdrawn.has(last.key) || this.takingBack) return;
+    const words = (s) => squash(String(s ?? "").replace(/\[Image #?\d+\]/g, "").split("\n").filter((l) => !IMAGE_EXT.test(l.trim())).join("\n"));
+    const body = promptBody(screen);
+    if (!body?.text || !words(last.text) || words(body.text) !== words(last.text)) return;
+    this.withdrawn.add(last.key);
+    this.rows = this.rows.filter((r) => r !== last);
+    this.pending_sends = this.pending_sends.filter((p) => words(p.text) !== words(last.text));
+    if (!this.text().trim() && !this.images.length) { this.setText(last.text, cx, (last.images ?? []).filter(Boolean)); this.focusInput(); }
+    this.note = "Taken back: the message is in the box again";
+    this.takingBack = true;
+    cx.spawn(async (cx) => {
+      const io = ioOf(cx);
+      const again = promptBody(await S.readScreen(io, this.addr));
+      if (again?.text && words(again.text) === words(last.text)) await io.hc(["keys", this.addr, "ctrl+c"]).catch(() => null);
+      this.takingBack = false; this.screenAt = 0;
+      cx.notify();
+    });
   }
 
   queue() { return ((shared(QUEUE) ?? {})[this.addr] ?? []).map(asMessage); }
@@ -335,18 +374,48 @@ export default class Chat extends View {
 
   // ------------------------------------------------------------------ the composer
 
-  text() { return (this.slash ? this.single.value() : this.input.value()).replace(/\n$/, ""); }
-  setText(v, cx) {
-    const slash = Boolean(menuOf(v)?.kind === "slash") || (/^\/\S*( [^\n]*)?$/.test(v) && this.slash);
-    this.input.set_value(slash ? "" : v);
+  /** The composer's message: its text with "[Image k]" where each picture sits (send.js). */
+  text() { return (this.slash ? this.single.value() : S.contentToMessage(this.input.content()).text).replace(/\n$/, ""); }
+  /** Puts a message in the composer; `images` are the pictures its marks point at. */
+  setText(v, cx, images = this.images) {
+    const slash = !images.length && (Boolean(menuOf(v)?.kind === "slash") || (/^\/\S*( [^\n]*)?$/.test(v) && this.slash));
+    const content = S.messageToContent(slash ? "" : v, slash ? [] : images, () => `img-${++this.tokenN}`);
+    this.input.set_value(content);
+    this.images = S.contentToMessage(content).images;
     this.single.set_value(slash ? v : "");
     this.slash = slash;
-    const at = { start: v.length, end: v.length };
-    (slash ? this.single : this.input).set_selected_range(at);
+    const end = slash ? v.length : content.text.length;
+    (slash ? this.single : this.input).set_selected_range({ start: end, end });
     this.updateMenu();
     cx?.notify();
   }
   focusInput() { (this.slash ? this.single : this.input).focus(); }
+
+  /** After an edit: the pictures are the tokens left, numbered again in order. */
+  syncImages() {
+    const content = this.input.content();
+    this.images = S.contentToMessage(content).images;
+    const spans = [...(content.tokens ?? [])].sort((a, b) => a.range.start - b.range.start);
+    if (spans.every((s, k) => s.token.label === `Image ${k + 1}`)) return;
+    const sel = this.input.selected_range();
+    this.input.set_value({ text: content.text, tokens: spans.map((s, k) => ({ range: s.range, token: { ...s.token, label: `Image ${k + 1}` } })) });
+    this.input.set_selected_range(sel);
+  }
+
+  /** A picture put where the cursor is, as a token (pasted, dropped or picked). */
+  addImage(path, cx) {
+    if (this.slash) this.leaveSlash(cx, "");
+    this.input.replace_with_token({ id: `img-${++this.tokenN}`, text: String(path), label: `Image ${this.images.length + 1}` });
+    this.syncImages();
+  }
+
+  /** A picture's ✕ in the composer: its token goes, and the marks after it count down. */
+  removeImage(i, cx) {
+    const m = S.contentToMessage(this.input.content());
+    const text = m.text.replace(`[Image ${i + 1}]`, "").replace(/\[Image (\d+)\]/g, (s, k) => (Number(k) > i + 1 ? `[Image ${Number(k) - 1}]` : s));
+    this.setText(text, cx, m.images.filter((_, j) => j !== i));
+    this.focusInput();
+  }
 
   /** Each change: the menus follow the text; a / at the start moves to the one-row line. */
   typed(cx) {
@@ -355,6 +424,7 @@ export default class Chat extends View {
       this.slash = true; this.single.set_value(v); this.single.set_selected_range({ start: v.length, end: v.length }); this.input.set_value("");
       cx.timer.after(0, () => this.single.focus());
     } else if (this.slash && !v.startsWith("/")) this.leaveSlash(cx, "");
+    if (!this.slash) this.syncImages();
     this.histAt = -1;
     if (this.slash) this.scanDisk(cx);
     this.updateMenu();
@@ -423,31 +493,42 @@ export default class Chat extends View {
    *  ↑ ↓ in an empty box for the messages sent before, Esc to stop. */
   keyDown(e, cx) {
     const k = e.keystroke ?? e.key;
+    if (this.preview && (k === "escape" || k === "left" || k === "right")) {
+      if (k === "escape") this.preview = null;
+      else this.preview.at = (this.preview.at + (k === "right" ? 1 : this.preview.paths.length - 1)) % this.preview.paths.length;
+      cx.stop_propagation(); cx.notify(); return true;
+    }
     const m = this.menu;
     if (m && m.items.length && (k === "up" || k === "down")) {
-      m.at = (m.at + (k === "down" ? 1 : m.items.length - 1)) % m.items.length; cx.stop_propagation(); cx.notify(); return;
+      m.at = (m.at + (k === "down" ? 1 : m.items.length - 1)) % m.items.length; this.menuJump = true; cx.stop_propagation(); cx.notify(); return true;
     }
-    if (m && k === "tab") { this.pickMenu(m.at, cx, false); cx.stop_propagation(); return; }
-    if (m && k === "escape") { this.closeMenu(cx); cx.stop_propagation(); return; }
+    if (m && k === "tab") { this.pickMenu(m.at, cx, false); cx.stop_propagation(); return true; }
+    if (m && k === "escape") { this.closeMenu(cx); cx.stop_propagation(); return true; }
     const digit = /^alt-([1-9])$/.exec(k);
     if (digit) {
       const n = Number(digit[1]);
       if (this.askPending && this.status === "blocked") this.askPick(n - 1, cx);
       else if (this.dialog && this.dialog.options.some((o) => o.n === n)) this.answerOption(n, cx);
       cx.stop_propagation();
-      return;
+      return true;
     }
     if (!m && (k === "up" || k === "down") && !this.text().trim() || (k === "up" || k === "down") && this.histAt >= 0 && !m) {
       const h = this.tl?.history ?? [];
-      if (!h.length) return;
+      if (!h.length) return false;
       this.histAt = k === "up" ? Math.min(h.length - 1, this.histAt + 1) : this.histAt - 1;
       const at = this.histAt;
-      this.setText(at >= 0 ? h[h.length - 1 - at] : "", cx);
+      this.setText(at >= 0 ? h[h.length - 1 - at] : "", cx, []);
       this.histAt = at;
       cx.stop_propagation();
-      return;
+      return true;
     }
-    if (!m && k === "escape" && this.status === "working") { this.stopTurn(cx); cx.stop_propagation(); }
+    // Esc right after a send counts too: Claude may not show as working yet (the terminal's Esc
+    // then takes the message back, which takeBack sees).
+    const job = this.sendJob;
+    if (!m && k === "escape" && job) { if (job.typing) job.escAfter = true; else job.cancelled = true; cx.stop_propagation(); return true; }
+    const justSent = this.pending_sends.some((p) => !p.steer && Date.now() - p.at < 8000);
+    if (!m && k === "escape" && (this.status === "working" || justSent)) { this.stopTurn(cx); cx.stop_propagation(); return true; }
+    return false;
   }
 
   // ------------------------------------------------------------------ sending
@@ -466,7 +547,7 @@ export default class Chat extends View {
     if (!this.addr) return;
     if (this.status === "blocked" && this.askPending) { this.askSubmit(text, cx); return; }
     if (!text && !images.length) return;
-    const clear = () => { this.setText("", cx); this.images = []; this.note = null; this.histAt = -1; this.menu = null; this.drawerOn = null; this.drawerWant = null; };
+    const clear = () => { this.setText("", cx, []); this.note = null; this.histAt = -1; this.menu = null; this.drawerOn = null; this.drawerWant = null; };
     if (this.editing != null) {
       const q = this.queue(); q.splice(Math.min(this.editing, q.length), 0, { text, images }); this.setQueue(q); this.editing = null; clear(); cx.notify(); return;
     }
@@ -489,15 +570,23 @@ export default class Chat extends View {
   }
 
   sendNow(m, cx, steer) {
+    // Esc while this is on its way (keyDown): not typed yet, it isn't sent; being typed, the
+    // terminal's Esc follows it, which takes it back as Claude Code does.
+    const job = { typing: false, cancelled: false, escAfter: false };
+    this.sendJob = job;
     this.pending_sends.push({ text: m.text, images: m.images, at: Date.now(), steer });
     this.pinned = true;
     cx.notify();
     this.busy(cx, async (io) => {
+      io.cancelled = () => job.cancelled;
+      io.typing = () => { job.typing = true; };
       const r = await S.sendText(io, this.addr, m.text, { images: m.images, steer });
+      if (this.sendJob === job) this.sendJob = null;
+      if (r.ok && job.escAfter) { await S.pressKey(io, this.addr, "esc"); return { ok: true }; }
       if (!r.ok) {
         this.pending_sends = this.pending_sends.filter((p) => p.text !== m.text);
         if (r.reason === "working" || r.reason === "blocked") { this.setQueue([...this.queue(), m]); return { ok: true }; }
-        if (!this.text()) { this.setText(m.text, cx); this.images = m.images; }
+        if (!this.text()) { this.setText(m.text, cx, m.images); this.focusInput(); }
       }
       return r;
     });
@@ -545,7 +634,10 @@ export default class Chat extends View {
     this.busy(cx, async (io) => { const r = await S.answer(io, this.addr, d.sig, n); this.dialog = null; return r; });
   }
 
-  stopTurn(cx) { this.busy(cx, (io) => S.interrupt(io, this.addr)); }
+  stopTurn(cx) {
+    const early = this.status !== "working";
+    this.busy(cx, (io) => (early ? S.pressKey(io, this.addr, "esc") : S.interrupt(io, this.addr)));
+  }
 
   cycleMode(cx) {
     this.busy(cx, async (io) => { const r = await S.pressKey(io, this.addr, "shift+tab"); await io.pause(400); return r; });
@@ -570,8 +662,7 @@ export default class Chat extends View {
     if (!q[i]) return;
     this.setQueue(q.filter((_, j) => j !== i));
     this.editing = i;
-    this.setText(q[i].text, cx);
-    this.images = [...q[i].images];
+    this.setText(q[i].text, cx, [...q[i].images]);
     this.focusInput();
     cx.notify();
   }
@@ -579,7 +670,7 @@ export default class Chat extends View {
   cancelEdit(cx) {
     const text = S.cleanText(this.text());
     if (text || this.images.length) { const q = this.queue(); q.splice(Math.min(this.editing ?? 0, q.length), 0, { text, images: this.images }); this.setQueue(q); }
-    this.editing = null; this.setText("", cx); this.images = []; cx.notify();
+    this.editing = null; this.setText("", cx, []); cx.notify();
   }
 
   removeQueued(i, cx) { this.setQueue(this.queue().filter((_, j) => j !== i)); cx.notify(); }
@@ -647,7 +738,7 @@ export default class Chat extends View {
     const file = `${dataDir()}/paste-${Date.now()}.png`.replace(/\//g, "\\");
     cx.spawn(async (cx) => {
       const r = await exec("powershell", ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", `${modDir()}/paste-image.ps1`, file]).catch(() => null);
-      if (r?.stdout.trim() === "ok") this.images.push(file); else this.note = "No picture on the clipboard";
+      if (r?.stdout.trim() === "ok") this.addImage(file, cx); else this.note = "No picture on the clipboard";
       cx.notify();
     });
   }
@@ -655,7 +746,7 @@ export default class Chat extends View {
   dropped(paths, cx) {
     const cwd = this.sess?.cwd ?? null;
     const files = [];
-    for (const p of paths ?? []) { if (IMAGE_EXT.test(p)) this.images.push(p); else files.push("@" + mentionText(p, cwd)); }
+    for (const p of paths ?? []) { if (IMAGE_EXT.test(p)) this.addImage(p, cx); else files.push("@" + mentionText(p, cwd)); }
     if (files.length) { const v = this.text(); this.setText((v && !/\s$/.test(v) ? v + " " : v) + files.join(" ") + " ", cx); }
     this.focusInput();
     cx.notify();
@@ -693,7 +784,11 @@ export default class Chat extends View {
   clicked(key, cx) {
     const [kind, id] = key.split("|");
     const flip = (set, k) => { if (set.has(k)) set.delete(k); else set.add(k); };
-    if (kind === "hc" || kind === "cmd" || kind === "group" || kind === "tool") flip(this.open, id);
+    if (kind === "user" || kind === "p") {
+      // A message with pictures: a click shows them large.
+      const r = kind === "p" ? this.pending_sends.find((x) => `${x.at}` === id) : this.rows.find((x) => x.key === id);
+      if (r?.images?.length) this.openPreview(r.images, 0, cx);
+    } else if (kind === "hc" || kind === "cmd" || kind === "group" || kind === "tool") flip(this.open, id);
     else if (kind === "fold") { const r = this.rows.find((x) => x.key === id); if (r?.running) flip(this.shut, id); else flip(this.open, id); }
     else if (kind === "acts") { const r = this.rows.find((x) => x.key === id); if (r) this.copy(r.key, r.text, cx); }
     else if (kind === "code") {
@@ -702,6 +797,34 @@ export default class Chat extends View {
       if (part) this.copy(id, part.code, cx);
     } else if (kind === "more") this.loadOlder(cx);
     cx.notify();
+  }
+
+  /** Pictures shown large over the chat (Esc, a click outside or × closes; ‹ › between them). */
+  openPreview(paths, at, cx) {
+    const list = (paths ?? []).filter(Boolean);
+    if (!list.length) return;
+    this.preview = { paths: list, at: Math.min(at, list.length - 1) };
+    cx.notify();
+  }
+
+  previewLayer(t) {
+    const pv = this.preview;
+    const path = pv.paths[pv.at];
+    const rel = this.thumb(path);
+    const many = pv.paths.length > 1;
+    const go = (d) => (_e, cx) => { cx.stop_propagation(); pv.at = (pv.at + d + pv.paths.length) % pv.paths.length; cx.notify(); };
+    const btn = (id, name, f, tip) => div().id(id).size(32).rounded(16).bg("#1d1d22e6").border_1().border_color(t.input).flex().items_center().justify_center()
+      .cursor_pointer().hover((s) => s.bg(t.raised)).tooltip(tip).on_click(f).child(icon(name, 16, t.foreground));
+    const W = Math.max(120, this.W - 120), H = Math.max(120, this.H - 140);
+    return v_flex().id("preview").absolute().top(0).left(0).size_full().bg("#000000d9").items_center().justify_center().gap(12)
+      .on_click((_e, cx) => { this.preview = null; cx.notify(); })
+      .child(rel ? image(rel).w(W).h(H) : div().w(W).h(H).flex().items_center().justify_center().text_size(13).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture"))
+      .child(h_flex().gap(10).items_center().text_size(12).text_color(t.muted)
+        .when(many, (h) => h.child(btn("pv-prev", "chevron-left", go(-1), "Previous")))
+        .child(div().max_w(420).truncate().child(`${many ? `${pv.at + 1} / ${pv.paths.length} · ` : ""}${String(path).split(/[\\/]/).pop()}`))
+        .when(many, (h) => h.child(btn("pv-next", "chevron-right", go(1), "Next")))
+        .when(window()?.platform === "windows", (h) => h.child(btn("pv-open", "external-link", (_e, cx) => { cx.stop_propagation(); exec("explorer.exe", [String(path).replace(/\//g, "\\")]).catch(() => null); }, "Open in the picture viewer")))
+        .child(btn("pv-x", "x", (_e, cx) => { cx.stop_propagation(); this.preview = null; cx.notify(); }, "Close (Esc)")));
   }
 
   copy(id, text, cx) {
@@ -803,11 +926,10 @@ export default class Chat extends View {
       : this.menu && ["model", "effort"].includes(this.menu.kind) ? pickMenu(this, t)
       : blocked && this.askPending ? askDrawer(this, t) : null;
     if (blocked && this.askPending && !this.menu) this.showDrawer("ask");
-    const placeholder = blocked && this.askPending ? "Type your own answer, or leave this blank to use the selected option"
-      : blocked && this.dialogKind === "permission" ? "Send a message to decline and tell Claude what to do instead"
-      : blocked && this.dialogKind === "plan" ? "Send a message to keep planning and say what to change"
-      : this.status === "working" ? "Type the next message: it waits until this turn ends" : "Message Claude";
-    this.placeholder = placeholder;
+    const hint = blocked && this.askPending ? "Type your own answer, or leave the box blank to use the selected option"
+      : blocked && this.dialogKind === "permission" ? "Sending a message declines and tells Claude what to do instead"
+      : blocked && this.dialogKind === "plan" ? "Sending a message keeps planning and says what to change"
+      : this.status === "working" ? "Enter queues · Ctrl+Enter steers (Claude reads it at its next step)" : null;
     const foot = v_flex().w_full().items_center().px(24).pt(6).pb(16).flex_none()
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
       .when(Boolean(tail), (v) => v.child(tail))
@@ -818,11 +940,12 @@ export default class Chat extends View {
         .child(div().flex_1().min_w(0).truncate().child(`Can't read new messages: ${this.readError} · trying again`))))
       .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(12).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
         .child(div().id("note-x").cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.note = null; cx.notify(); }).child(icon("x", 12)))))
-      .child(v_flex().id("composer-keys").w(w).on_key_down((e, cx) => this.keyDown(e, cx))
+      .child(["up", "down", "tab", "escape"].reduce((el, key) => el.on_action(`threads-chat-${key}`, (_e, cx) => { if (!this.keyDown({ keystroke: key }, cx)) cx.propagate(); }),
+        v_flex().id("composer-keys").key_context("ThreadsChat").w(w).on_key_down((e, cx) => this.keyDown(e, cx)))
         .when(Boolean(drawer), (v) => v.child(drawer))
         .child(composer(this, t, w))
-        .when(this.status === "working", (v) => v.child(h_flex().px(6).pt(6).text_size(11).text_color(t.dim)
-          .child("Enter queues · Ctrl+Enter steers (Claude reads it at its next step)").child(div().flex_1())
+        .when(Boolean(hint), (v) => v.child(h_flex().px(6).pt(6).text_size(11).text_color(t.dim)
+          .child(hint).child(div().flex_1())
           .when(this.queue().length > 0, (h) => h.child("Queued messages go in order when this turn ends")))));
     return root.child(measure)
       .child(hasRows ? list : this.empty(t).h(listH + TOP))
@@ -831,7 +954,8 @@ export default class Chat extends View {
           .text_size(12).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.popover))
           .on_click((_e, cx) => { this.pinned = true; this.fresh = 0; this.list.scroll_to_bottom(); cx.notify(); })
           .child(icon("chevron-down", 14)).child("Scroll to end").when(this.fresh > 0, (h) => h.child(div().text_color(t.muted).child(`· ${this.fresh} new`))))))
-      .child(foot);
+      .child(foot)
+      .when(Boolean(this.preview), (r) => r.child(this.previewLayer(t)));
   }
 
   // ------------------------------------------------------------------ the agent picker popup

@@ -6,6 +6,7 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { settings } from "herdr";
 import { icon, ICON } from "./model.js";
+import { imageParts } from "./send.js";
 import { duration, colorLine, splitMarkdown, askQuestions, askAnswers, shortPath, baseName } from "./parse.js";
 
 /** An element id from a key: letters, digits, - and _ only (with "|" or ":" in an id, sizes and
@@ -48,7 +49,7 @@ export function items(view) {
       case "note": out.push({ key: `note|${r.key}`, kind: "note", r }); break;
       case "reply": {
         const parts = r.parts.length ? r.parts : splitMarkdown(r.text);
-        const final = rows[ri + 1]?.kind !== "reply";
+        const final = !r.mid;                   // copy and time under a turn's last text only
         parts.forEach((p, i) => out.push(p.code != null
           ? { key: `code|${r.key}:${i}`, kind: "code", p, r, i }
           : { key: `md|${r.key}:${i}`, kind: "md", md: p.md, r, i }));
@@ -102,6 +103,7 @@ export function gapOf(it, prev) {
     case "md": case "code": return it.i ? 10 : prev.kind === "fold" || prev.kind === "tool" || prev.kind === "group" || prev.kind === "detail" ? 8 : 2;
     case "tool": case "group": case "thinking": return prev.kind === "fold" ? 0 : prev.kind === "step" ? 4 : 0;
     case "detail": return 2;
+    case "fold": return prev.kind === "md" || prev.kind === "code" ? 8 : 0;
     case "step": return 4;
     case "todos": return 2;
     case "acts": return 6;
@@ -152,12 +154,20 @@ function drawBody(view, it, t, w) {
         .child(view.older ? "Loading…" : "Load earlier messages");
     case "user": case "pending": {
       const r = it.r;
-      const imgs = (r.images ?? []).map((p) => view.thumb(p)).filter((x) => x !== undefined);
+      // Pictures sit where "[Image k]" marks them (sent from here), else over the text; a click
+      // on the message shows them large (main.js `clicked`).
+      const pics = r.images ?? [];
+      const thumb = (p) => { const rel = view.thumb(p); return rel === undefined ? null : rel
+        ? image(rel).w(168).h(112).rounded(10).flex_none()
+        : h_flex().w(168).h(112).rounded(10).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim)); };
+      const parts = pics.length ? imageParts(r.text, pics.length) : [];
+      const placed = new Set(parts.filter((x) => x.image != null).map((x) => x.image));
+      const top = pics.filter((_, i) => !placed.has(i)).map(thumb).filter(Boolean);
+      const body = placed.size ? parts : (r.text ? [{ text: r.text }] : []);
       const b = bubble(t, w).when(it.kind === "pending", (x) => x.opacity(0.6))
-        .when(imgs.length > 0, (x) => x.child(h_flex().gap(6).flex_wrap().children(imgs.map((rel) => rel
-          ? image(rel).w(96).h(64).rounded(10).flex_none()
-          : h_flex().w(96).h(64).rounded(10).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim))))))
-        .when(Boolean(r.text), (x) => x.child(mdView(`u-${it.key}`, userText(r.text), t).raw_html(false)));
+        .when(top.length > 0, (x) => x.child(h_flex().gap(6).flex_wrap().children(top)))
+        .children(body.map((x, k) => x.image != null ? thumb(pics[x.image]) ?? div()
+          : x.text.trim() ? mdView(`u-${it.key}-${k}`, userText(x.text.trim()), t).raw_html(false) : div()));
       return v_flex().w_full().items_end().gap(4).child(b)
         .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(12).text_color(t.dim).child(spinnerIcon(11, t.dim)).child(it.r.steer ? "Steered · Claude reads it at its next step" : "Sending…")));
     }
@@ -194,7 +204,7 @@ function drawBody(view, it, t, w) {
             .child(it.open ? "Show less" : `Show all ${lines.length} lines`).child(chevron(it.open, 12)))))
         .child(o.md != null
           ? mdView(`cmd-${r.key}-${it.open ? 1 : 0}`, shown.join("\n"), t, 13, "20px").raw_html(false)
-          : v_flex().font_family(MONO()).text_size(12.5).line_height("20px").text_color(t.muted).children(shown.map((l) => div().whitespace_nowrap().child(l || " "))));
+          : v_flex().font_family(MONO()).text_size(12.5).line_height("20px").text_color(t.muted).w_full().min_w(0).children(shown.map((l) => div().w_full().min_w(0).child(l || " "))));
     }
     case "bash": {
       const r = it.r;
@@ -202,7 +212,7 @@ function drawBody(view, it, t, w) {
         .child(v_flex().w_full().items_end().child(bubble(t, w).child(div().font_family(MONO()).text_size(13).child(`!${r.command}`))))
         .when(Boolean(r.output), (v) => v.child(v_flex().w_full().rounded(8).border_1().border_color(t.border).bg(C.code).px(10).py(8)
           .font_family(MONO()).text_size(12.5).line_height("20px").text_color(r.error ? C.del : t.muted)
-          .children(r.output.lines.slice(0, 20).map((l) => div().whitespace_nowrap().child(l || " ")))
+          .children(r.output.lines.slice(0, 20).map((l) => div().w_full().min_w(0).child(l || " ")))
           .when(r.output.total > 20, (x) => x.child(div().text_color(t.dim).child(`… ${r.output.total - 20} more lines`)))));
     }
     case "divider":
@@ -258,11 +268,12 @@ function foldRow(view, it, t) {
       .child(div().flex_1()).child(div().text_size(12).text_color(t.dim).child(clock(r.started)));
   }
   const declined = r.interrupted && r.items.some((i) => i.tool?.declined);
-  const label = declined ? `Declined after ${duration(r.ms)}` : r.interrupted ? `You stopped after ${duration(r.ms)}` : `Worked for ${duration(r.ms)}`;
+  // A later run of tools in the turn (between its texts) says what they did; the first, how long.
+  const label = r.sub && !r.interrupted ? r.label : declined ? `Declined after ${duration(r.ms)}` : r.interrupted ? `You stopped after ${duration(r.ms)}` : `Worked for ${duration(r.ms)}`;
   return h_flex().w_full().gap(4).items_center().pt(4).pb(8).border_b_1().border_color(C.line).text_size(TEXT).text_color(t.muted)
     .cursor_pointer().hover((s) => s.text_color(t.foreground))
     .child(chevron(it.open, 14)).child(label)
-    .child(div().flex_1()).child(div().text_size(12).text_color(t.dim).child(clock(r.started)));
+    .child(div().flex_1()).when(!r.sub, (h) => h.child(div().text_size(12).text_color(t.dim).child(clock(r.started))));
 }
 
 /** One work line: a 24 px icon column, the sentence, then time, a failure mark, a chevron. */
@@ -295,8 +306,9 @@ function toolRow(view, it, t) {
 /** What a tool shows when opened: a diff, a command and its output, a question's answers, a plan. */
 function detail(view, x, t) {
   const box = () => v_flex().w_full().rounded(8).border_1().border_color(t.border).overflow_hidden();
-  const mono = (lines, color = t.muted) => v_flex().font_family(MONO()).text_size(12.5).line_height("20px").text_color(color)
-    .children(lines.map((l) => div().whitespace_nowrap().child(l || " ")));
+  // Long lines wrap inside the column (T3 wraps a tool's output; only code blocks scroll sideways).
+  const mono = (lines, color = t.muted) => v_flex().w_full().min_w(0).font_family(MONO()).text_size(12.5).line_height("20px").text_color(color)
+    .children(lines.map((l) => div().w_full().min_w(0).child(l || " ")));
   const outLines = (o) => {
     if (!o || !o.total) return null;
     const lines = o.lines.slice(0, OUT_LINES);
@@ -309,7 +321,7 @@ function detail(view, x, t) {
     el = box().child(h_flex().px(10).py(5).bg(t.surface).border_b_1().border_color(t.border).text_size(12).text_color(t.muted)
       .child(div().flex_1().min_w(0).truncate().child(x.target))
       .child(h_flex().gap(4).font_family(MONO()).child(div().text_color(C.add).child(`+${x.diff.add}`)).child(div().text_color(C.del).child(`−${x.diff.del}`))))
-      .children(lines.map((l) => div().w_full().px(10).font_family(MONO()).text_size(12.5).line_height("20px").whitespace_nowrap()
+      .children(lines.map((l) => div().w_full().px(10).font_family(MONO()).text_size(12.5).line_height("20px").min_w(0)
         .when(l[0] === "+", (d) => d.bg(C.addBg).text_color(C.addFg)).when(l[0] === "-", (d) => d.bg(C.delBg).text_color(C.delFg))
         .when(l[0] !== "+" && l[0] !== "-", (d) => d.text_color(l === "@@" ? t.dim : C.diffFg)).child(l === "@@" ? "⋯" : l || " ")))
       .when(x.diff.total > lines.length, (v) => v.child(div().px(10).py(4).text_size(12).text_color(t.dim).child(`… ${x.diff.total - lines.length} more lines`)));
@@ -337,7 +349,7 @@ function detail(view, x, t) {
       .map(([k, v]) => `${k}: ${typeof v === "string" ? v.split("\n")[0] : JSON.stringify(v)}`.slice(0, 200));
     el = v_flex().w_full().gap(6).when(input.length > 0, (v) => v.child(mono(input, t.dim))).child(outLines(x.output) ?? div());
   }
-  return div().w_full().pl(30).pr(2).child(el);
+  return div().w_full().min_w(0).overflow_hidden().pl(30).pr(2).child(el);
 }
 
 /** A fenced code block: its language and Copy, then the lines coloured (colorLine). */
@@ -351,7 +363,7 @@ function codeBlock(view, it, t) {
       .child(div().flex_1().child(p.lang || "code"))
       .child(h_flex().gap(4).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
         .child(icon(view.copied === id ? "check" : "copy", 12)).child(view.copied === id ? "Copied" : "Copy")))
-    .child(v_flex().px(14).py(12).font_family(MONO()).text_size(13).line_height("20.8px").text_color("#d6d6dc")
+    .child(v_flex().id(`cb-${idOf(id)}`).w_full().overflow_x_scroll().px(14).py(12).font_family(MONO()).text_size(13).line_height("20.8px").text_color("#d6d6dc")
       .children(lines.map((l) => {
         const runs = colorLine(l, p.lang);
         return runs.length > 1 || runs[0]?.kind

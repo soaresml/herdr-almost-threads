@@ -253,6 +253,9 @@ export function groupLabel(tools) {
   if (n("search")) parts.push(`searched ${plural(n("search"), "time")}`);
   if (n("web")) parts.push(`fetched ${plural(n("web"), "page")}`);
   if (n("command")) parts.push(`ran ${plural(n("command"), "command")}`);
+  if (n("edit")) parts.push(`edited ${plural(n("edit"), "file")}`);
+  const rest = tools.length - ["read", "search", "web", "command", "edit"].reduce((k, x) => k + n(x), 0);
+  if (rest && parts.length) parts.push(`used ${plural(rest, "other tool")}`);
   const s = parts.join(", ");
   return s ? s[0].toUpperCase() + s.slice(1) : plural(tools.length, "tool");
 }
@@ -327,17 +330,37 @@ export function userEntry(rec) {
  * - { kind: "hc", key, from, text, at }
  * - { kind: "command", key, name, args, output: { md } | { text } | null, skill, at }
  * - { kind: "bash", key, command, output, error, at }
- * - { kind: "turn", key, items, ms, running, interrupted, started }   the fold over a turn's work:
- *     items: { kind: "tool", key, tool } | { kind: "group", key, label, icon, tools }
- *          | { kind: "text", key, text } | { kind: "thinking", key }
- * - { kind: "reply", key, text, parts, at, interrupted }   Claude's answer (a finished turn's last text)
+ * - { kind: "turn", key, sub, label, items, ms, running, interrupted, started }   a fold over a run of
+ *     tool calls (sub: not the turn's first; label: what its tools did):
+ *     items: { kind: "tool", key, tool } | { kind: "group", key, label, icon, tools } | { kind: "thinking", key }
+ * - { kind: "reply", key, text, parts, at, mid, interrupted }   Claude's text (mid: more of the turn follows)
  * - { kind: "divider", key, text }       compacted
  * - { kind: "note", key, text }          a stop with nothing to fold
- * A finished turn keeps only its last text outside the fold; a running one (`live`, the last
- * turn) shows all it did so far, ungrouped at its end. Also: model, title, permission mode, the
+ * A turn's text stays outside; the tool calls between texts fold, a run each (the running
+ * turn's last run, `live`, ungrouped at its end). Also: model, title, permission mode, the
  * context used (last reply's tokens), the newest todos, the prompts sent (for ↑), and `pending`:
  * the last tool of the running turn with no result yet (the approval, question or plan).
  */
+/**
+ * Messages taken back: Esc right after sending one, before Claude answers, puts its text back in
+ * Claude Code's prompt, and the log keeps it as a branch nothing grows on: the next message hangs
+ * from the same parent, with no reply between. Their uuids, to leave them out as the terminal does.
+ */
+export function withdrawn(records) {
+  const out = new Set();
+  let last = null;
+  const prompt = (r) => r.type === "user" && !r.isSidechain && !r.isMeta && r.uuid &&
+    (typeof r.message?.content === "string" || (Array.isArray(r.message?.content) && !r.message.content.some((c) => c?.type === "tool_result")));
+  for (const r of records) {
+    if (r.type === "assistant" && !r.isSidechain) last = null;
+    else if (prompt(r)) {
+      if (last && last.parent != null && r.parentUuid === last.parent) out.add(last.uuid);
+      last = { uuid: r.uuid, parent: r.parentUuid };
+    }
+  }
+  return out;
+}
+
 export function buildTimeline(records, { live = false, cwd = null } = {}) {
   const rows = [];
   const tools = new Map();
@@ -346,29 +369,49 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
   const history = [];
   const key = (p, rec) => `${p}:${rec?.uuid ?? n++}`;
 
+  // A turn's text always stays outside (as the terminal shows it): only the tool calls (and
+  // thinking) between texts fold, each run into one row. The first row says how long the turn
+  // took; later ones, what their tools did. A running turn ends in a running row.
   const close = (running) => {
     if (!turn) return;
     const steps = turn.steps;
     turn.closed = true;
-    let last = -1;
-    steps.forEach((s, i) => { if (s.kind !== "text") last = i; });
-    const hasTool = steps.some((s) => s.kind === "tool");
-    const hasText = steps.some((s, i) => s.kind === "text" && i < last);
     const ms = turn.ms ?? (turn.end && turn.start ? turn.end - turn.start : 0);
-    if (running) {
-      rows.push({ kind: "turn", key: turn.key, items: group(steps, true), ms, running: true, interrupted: false, started: turn.start });
-      turn = null;
-      return;
+    const segs = [];
+    for (const s of steps) {
+      const top = segs.at(-1);
+      if (s.kind === "text") segs.push({ text: s });
+      else if (top?.run) top.run.push(s);
+      else segs.push({ run: [s] });
     }
-    if (hasTool || hasText) rows.push({ kind: "turn", key: turn.key, items: group(steps.slice(0, last + 1), false), ms, running: false, interrupted: turn.interrupted, started: turn.start });
-    const after = steps.slice(last + 1).filter((s) => s.kind === "text");
-    after.forEach((s, i) => rows.push({ kind: "reply", key: s.key, text: s.text, parts: splitMarkdown(s.text), at: s.at, interrupted: turn.interrupted && i === after.length - 1 }));
-    if (turn.interrupted && !hasTool && !hasText && !after.length) rows.push({ kind: "note", key: `${turn.key}:stop`, text: "Interrupted" });
+    if (running && !segs.at(-1)?.run) segs.push({ run: [] });
+    const lastText = segs.findLastIndex((g) => g.text);
+    let folds = 0;
+    segs.forEach((g, i) => {
+      if (g.text) {
+        const s = g.text;
+        rows.push({ kind: "reply", key: s.key, text: s.text, parts: splitMarkdown(s.text), at: s.at, mid: i !== lastText || (running && i < segs.length - 1), interrupted: !running && turn.interrupted && i === lastText });
+        return;
+      }
+      const isLast = i === segs.length - 1;
+      const tools = g.run.filter((s) => s.kind === "tool").map((s) => s.tool);
+      if (!tools.length && !(running && isLast)) return;      // thinking alone: no row, as before
+      rows.push({
+        kind: "turn", key: folds ? `${turn.key}:${folds}` : turn.key, sub: folds > 0,
+        label: tools.length ? groupLabel(tools) : "",
+        items: group(g.run, running && isLast), ms, running: running && isLast,
+        interrupted: !running && turn.interrupted && isLast, started: turn.start,
+      });
+      folds++;
+    });
+    if (!running && turn.interrupted && !steps.length) rows.push({ kind: "note", key: `${turn.key}:stop`, text: "Interrupted" });
     turn = null;
   };
   const open = (rec) => { turn = { key: key("t", rec), steps: [], start: time(rec), end: time(rec), ms: null, interrupted: false }; };
 
+  const gone = withdrawn(records);
   for (let rec of records) {
+    if (rec.uuid && gone.has(rec.uuid)) continue;
     // A message typed while Claude worked (a steer) is logged as an attachment when Claude takes it
     // in: shown where it landed, as the person's message, splitting the turn there.
     if (rec.type === "attachment" && rec.attachment?.type === "queued_command" && rec.attachment.commandMode === "prompt" && rec.attachment.prompt != null) {

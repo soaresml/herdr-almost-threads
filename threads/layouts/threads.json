@@ -40,6 +40,9 @@
               "id": "view",
               "type": "stack",
               "active": "main",
+              "floating": [
+                { "id": "details", "content": { "mod": "threads-details" }, "edge": "right", "align": "start" }
+              ],
               "children": [
                 {
                   "id": "main",
@@ -57,10 +60,7 @@
                       "veil": 0.3,
                       "lone": false
                     }
-                  },
-                  "floating": [
-                    { "id": "details", "content": { "mod": "threads-details" }, "edge": "right", "align": "start" }
-                  ]
+                  }
                 },
                 { "id": "chat", "type": "block", "padding": [6, 8], "content": { "mod": "threads-chat" } }
               ]

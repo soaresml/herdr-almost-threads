@@ -479,14 +479,18 @@ English.
   terminals.
 - **How**: the layout's `view` stack holds `main` (the tab's panes) and `chat` (`threads-chat`,
   padding [6, 8]); threads-header's 300 ms timer (`actions.js` `guardChat`) selects the one the
-  shown tab chose. Files expanded (F11) hides the stack whichever shows. The log becomes rows in
+  shown tab chose. Files expanded (F11) hides the stack whichever shows. The details card floats
+  over the stack (not `main`), so it shows over the chat too. The log becomes rows in
   `parse.js` (`buildTimeline`), the rows the list's items and their drawing in `timeline.js`, the
   foot in `composer.js`, the screen's question and status lines in `live.js`, typing in `send.js`,
   the command list in `catalog.js`.
 - **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
   centred, 24 px from the top; the list spans the pane, its scrollbar at the pane's edge.
   - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, 14 px on
-    22.75 px lines; pictures as 96×64 thumbnails (radius 10) over the text. A message sent from
+    22.75 px lines; pictures as 168×112 thumbnails (radius 10), each where its "[Image k]" mark
+    is (sent from here), else over the text; a click on the message shows them large over the
+    chat (`#000000d9`, ‹ › and "1 / 2 · name", Open in the picture viewer on Windows, ✕; Esc or a
+    click outside closes). A message sent from
     here shows at once at 60% with Sending… until the log has it (2 minutes at most); a steered one
     says "Steered · Claude reads it at its next step" and stays while Claude works. Once Claude
     reads a steer, it shows where it landed, splitting that turn.
@@ -502,18 +506,21 @@ English.
     code block: a 28 px band (the language, 12 px `dim`; Copy on the right, Copied for 1.5 s) over
     the code on `#0c0c0e` (13 px mono on 20.8 px lines, 14×12 px in, keywords, strings, comments,
     functions and numbers coloured; 80 lines drawn, Copy takes all), 1 px `border`, radius 8.
-  - A turn's work folds into one 14 px `muted` line over a 1 px `#ffffff0d` rule: `chevron-right`
-    Worked for 1m 12s (You stopped after…, Declined after… when a permission was declined), its
-    start time on the right. The running turn's is open (closed on a click): a spinner and Working
+  - A turn's text always stays out (as the terminal shows it); its tool calls fold, each run
+    between texts into one 14 px `muted` line over a 1 px `#ffffff0d` rule: `chevron-right` and,
+    for the turn's first, Worked for 1m 12s (You stopped after…, Declined after… when a
+    permission was declined) with its start time on the right; a later one says what its tools did
+    ("Ran 1 command, edited 1 file"). Thinking alone gets no line. Copy and the time sit under the
+    turn's last text only. The running turn's is open (closed on a click): a spinner and Working
     for 0:42 pulsing (1.2 s), ↓ n tokens, or Waiting for approval / Waiting for your answer while
     Claude asks. Open, a 24 px line each: a 24 px icon column (16 px `dim` icon, a pulse while it
     runs), the verb in `muted` and what it acted on in `foreground` (paths in mono), +n −n for an
     edit, a spinner while it runs, ✗ in red when it failed, · declined; a chevron. Calls of one
-    kind in a row group into one line ("Read 4 files"). The text between calls is 13.5 px `muted`,
-    30 px in; Thinking pulses; while it works, its todo list (○ ◌ ✓). A click on a call opens it,
+    kind in a row group into one line ("Read 4 files"). Thinking pulses; while it works, its todo list (○ ◌ ✓). A click on a call opens it,
     30 px in: an edit's diff (1 px `border`, radius 8, a `surface` band with the path and +n −n,
     lines on green or red at 10%, 60 at most), a command and its first 12 output lines, a
-    question's answers, a plan, a sub-agent's task and result.
+    question's answers, a plan, a sub-agent's task and result. Long lines there wrap inside the
+    column; a code block in a reply scrolls sideways instead.
   - Quiet 12 px `dim` lines: dividers between rules (Conversation compacted…), notes with
     `circle-x`.
   - What arrived since the last read fades in (600 ms, a reply's blocks 140 ms apart); not what
@@ -542,21 +549,33 @@ English.
   - Above the box, 12 px `muted`: Claude has exited in this terminal (Show the terminal), Can't
     read new messages… (trying again), and a note (why a send was refused, `circle-alert`, ✕).
   - The box (composer): `surface`, 1 px `#ffffff12`, radius 16. Pictures waiting to go as 24 px
-    chips with ✕; Editing a queued message · Cancel; the text (14 px, 2 to 8 rows, its placeholder
-    by what Claude does); a 44 px row of 28 px chips (13 px `muted`, radius 6): `image` (attach),
+    chips (Image k, the file's name, ✕; a click shows it large); Editing a queued message · Cancel;
+    the text (14 px, 2 to 8 rows, the textarea's own placeholder Message Claude, which gives way
+    to text being composed with an input method; what to type while Claude works or asks is said
+    under the box), each picture a token in it where it was pasted or dropped ("Image k" on
+    `raised`, radius 5; ✕ on a chip takes its token out, deleting a token takes its chip); a 44 px row of 28 px chips (13 px `muted`, radius 6): `image` (attach),
     the model and effort (picks), the permission mode (Ask first, Accept edits, Auto in `working`,
     Plan in #9fb4ff, Full access; a click is Shift+Tab), the context used on the right; then Stop
     (32 px round `blocked`, a white square) while it works, and Send (32 px round, `accent` when
     there is something to send: `arrow-up`, `list-plus` while it works). Enter sends, Shift+Enter
     is a new line; while Claude works Enter queues and Ctrl+Enter steers (a hint under the box says
-    so); Esc stops; ↑ ↓ in an empty box bring back the messages sent before; pasting a picture
-    (Windows) or dropping one attaches it, sent as its path on a line of its own; another dropped
-    file goes in as @path.
+    so); Esc stops, and right after a send takes it back as in the terminal (not typed yet: not
+    sent; typed: the terminal's Esc follows, and once Claude Code puts the words back in its
+    prompt the message leaves the list, its text and pictures return to the box and the
+    terminal's copy is cleared with one Ctrl+C; a message taken back stays out of the list, as
+    the log keeps it as a branch the next message doesn't grow from); ↑ ↓ in an empty box bring
+    back the messages sent before. Pasting a picture (Windows) or dropping one puts it at the
+    cursor; sent, the pictures go first, each path on a line of its own (Claude Code takes a
+    picture only so, and puts them first anyway), and the text keeps "[Image k]" where each was.
+    Another dropped file goes in as @path. The textarea takes ↑ ↓ Tab Esc as its own actions, so
+    in the composer (key context ThreadsChat) they are bound to the chat's, which hand a key back
+    when the menus and the history don't want it.
   - Drawers grow from the box's top edge (22 px in, top corners 16, `popover`, 1 px `input`, 17 px
     behind the box; 150 ms fade and 4 px rise): the / menu (Commands, Skills, then those only
     mentioned in the description; each a 32 px row: name with the match in `accent`, argument hint
-    in mono, what it does, its source, or Opens in terminal in `working`; ↑ ↓ choose, Tab
-    completes, Enter runs, Esc closes), the @ menu (the folder's files), a model or effort pick
+    in mono, what it does, its source, or Opens in terminal in `working`; ↑ ↓ choose and scroll
+    the list to the choice, Tab completes, Enter runs, Esc closes), the @ menu (the folder's
+    files, the same keys), a model or effort pick
     ("it also becomes the default for new sessions"), and Claude's question (AskUserQuestion: its
     header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
     the own-words field).

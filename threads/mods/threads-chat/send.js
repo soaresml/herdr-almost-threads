@@ -18,6 +18,7 @@ export const NOTES = {
   draft: "The terminal's prompt has text typed in it: finish it there first",
   failed: "Didn't send",
   changed: "The question changed: look again",
+  cancelled: "Not sent: it's back in the box",
 };
 const refuse = (reason) => ({ ok: false, reason, note: NOTES[reason] });
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -31,6 +32,69 @@ export function messageText(text, images = []) {
   const t = cleanText(text);
   const paths = (images ?? []).map((p) => String(p).replace(CONTROL, "").trim()).filter(Boolean);
   return [...paths, t].filter(Boolean).join("\n");
+}
+
+// Pictures in the composer are tokens in its text, where they were pasted (the token's text is the
+// picture's path, its label "Image k"). Everywhere else a message is { text, images }, its text
+// marking each picture's place with "[Image k]" (no #: Claude Code's own "[Image #n]" counts
+// over the whole session). Claude Code takes a picture only from a path on a line of its own and
+// puts them all first, so they are sent first and the marks stay where they were.
+const MARK = /\[Image (\d+)\]/g;
+
+/** A composer's content ({ text, tokens }) as a message: each token becomes "[Image k]". */
+export function contentToMessage(content) {
+  const text = String(content?.text ?? "");
+  const spans = [...(content?.tokens ?? [])].sort((a, b) => a.range.start - b.range.start);
+  let out = "", at = 0;
+  const images = [];
+  for (const s of spans) {
+    out += text.slice(at, s.range.start);
+    images.push(s.token.text);
+    out += `[Image ${images.length}]`;
+    at = s.range.end;
+  }
+  return { text: out + text.slice(at), images };
+}
+
+/** A message as composer content: its marks become tokens; pictures it doesn't mark go first. */
+export function messageToContent(text, images = [], idOf = (i) => `img-${i}`) {
+  const list = images ?? [];
+  const used = new Set();
+  const src = String(text ?? "");
+  let out = "", at = 0;
+  const tokens = [];
+  const put = (i) => {
+    const path = String(list[i]);
+    tokens.push({ range: { start: out.length, end: out.length + path.length }, token: { id: idOf(tokens.length), text: path, label: "" } });
+    out += path;
+  };
+  const lead = list.map((_, i) => i).filter((i) => !src.match(new RegExp(`\\[Image ${i + 1}\\]`)));
+  for (const i of lead) { put(i); used.add(i); out += " "; }
+  for (const m of src.matchAll(MARK)) {
+    const i = Number(m[1]) - 1;
+    if (i < 0 || i >= list.length || used.has(i)) continue;
+    out += src.slice(at, m.index);
+    put(i); used.add(i);
+    at = m.index + m[0].length;
+  }
+  out += src.slice(at);
+  tokens.forEach((s, k) => { s.token.label = `Image ${k + 1}`; });
+  return { text: out, tokens };
+}
+
+/** "[Image k]" marks in a message's text, for showing each picture in its place. */
+export function imageParts(text, count) {
+  const parts = [];
+  let at = 0;
+  for (const m of String(text ?? "").matchAll(MARK)) {
+    const i = Number(m[1]) - 1;
+    if (i < 0 || i >= count) continue;
+    if (m.index > at) parts.push({ text: text.slice(at, m.index) });
+    parts.push({ image: i });
+    at = m.index + m[0].length;
+  }
+  if (at < String(text ?? "").length) parts.push({ text: text.slice(at) });
+  return parts;
 }
 
 /** The terminal now: live, Claude still its program, and its status (working / blocked / done / idle). */
@@ -74,6 +138,12 @@ export async function sendText(io, terminal, raw, { images = [], steer = false }
     // text, which a plain read can't tell from typing). Typing replaces it.
     else if (after.text !== body.text || stashHeld(again)) return refuse("draft");
   }
+  // Esc before this point (io.cancelled) keeps it from being typed at all.
+  if (io.cancelled?.()) {
+    if (aside) await io.hc(["keys", terminal, "ctrl+s"]).catch(() => null);
+    return refuse("cancelled");
+  }
+  io.typing?.();
   const sent = await io.hc(["send", terminal, ...dash(text), text]).catch(() => null);
   if (sent?.code !== 0) {
     if (aside) await io.hc(["keys", terminal, "ctrl+s"]).catch(() => null);

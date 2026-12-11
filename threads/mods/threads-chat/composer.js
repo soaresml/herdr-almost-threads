@@ -25,16 +25,24 @@ function drawerFrame(view, t, id, children) {
     .child(v_flex().w_full().pt(6).px(4).pb(23).rounded_t(16).border_1().border_b_0().border_color(t.input).bg(t.popover).children(children));
 }
 
+/** After ↑ or ↓ moved the choice: the menu's list scrolls to its row (a child index). */
+function keepInView(view, row) {
+  if (!view.menuJump || !view.menuScroll) return;
+  view.menuJump = false;
+  view.menuScroll.scroll_to_item(row);
+}
+
 /** The / menu: commands, then skills; each row a name, its argument hint, what it does, where
  *  it comes from, and "Opens in terminal" for those that draw a screen there. */
 export function slashMenu(view, t) {
   const m = view.menu;
   const rows = [];
-  let lastGroup = null;
+  let lastGroup = null, chosen = 0;
   m.items.forEach((c, i) => {
     const group = c.loose ? "Mentioned in the description" : c.skill ? "Skills" : "Commands";
     if (group !== lastGroup) { rows.push(div().px(12).pt(lastGroup ? 8 : 6).pb(4).text_size(12).text_color(t.dim).child(group)); lastGroup = group; }
     const on = i === m.at;
+    if (on) chosen = rows.length;
     const q = m.query.toLowerCase();
     const at = q ? c.name.toLowerCase().indexOf(q) : -1;
     const name = at >= 0
@@ -60,7 +68,8 @@ export function slashMenu(view, t) {
     .child(h_flex().gap(4).child(kbd(t, "Enter")).child("run"))
     .child(h_flex().gap(4).child(kbd(t, "Esc")).child("close"))
     .child(div().flex_1()).child(`${m.total} commands · ${m.items.length} match`));
-  return drawerFrame(view, t, "slash", [v_flex().id("slash-list").max_h(288).overflow_y_scroll().children(rows.slice(0, -1)), rows.at(-1)]);
+  keepInView(view, chosen);
+  return drawerFrame(view, t, "slash", [v_flex().id("slash-list").max_h(288).overflow_y_scroll().track_scroll(view.menuScroll).children(rows.slice(0, -1)), rows.at(-1)]);
 }
 
 /** The @ menu: files of the folder, by name. */
@@ -77,8 +86,9 @@ export function atMenu(view, t) {
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(slash > 0 ? p.slice(0, slash) : ""));
   });
   if (!rows.length) rows.push(div().px(20).pt(14).pb(28).text_size(12).text_color(t.dim).child(view.filesLoading ? "Listing files…" : "No matching file."));
+  keepInView(view, m.at);
   return drawerFrame(view, t, "at", [div().px(12).pt(6).pb(4).text_size(12).text_color(t.dim).child("Files"),
-    v_flex().id("at-list").max_h(288).overflow_y_scroll().children(rows)]);
+    v_flex().id("at-list").max_h(288).overflow_y_scroll().track_scroll(view.menuScroll).children(rows)]);
 }
 
 /** A pick from a chip: the models Claude Code offers, or the effort levels of the model. */
@@ -135,10 +145,19 @@ export function askDrawer(view, t) {
   return drawerFrame(view, t, "ask", st.closed ? [head] : [head, body]);
 }
 
+/** The pictures waiting to go, as chips over the text (each also a token where it was pasted):
+ *  a click shows it large, ✕ takes it out of the text too. */
 const attachRow = (view, t) => h_flex().px(14).pt(10).gap(6).flex_wrap().children(view.images.map((p, i) => h_flex().id(`img-${i}`).gap(4).h(24).px(8).rounded(6)
-  .border_1().border_color(t.input).text_size(12).text_color(t.muted).child(icon("image", 12))
-  .child(div().max_w(180).truncate().child(p.split(/[\\/]/).pop()))
-  .child(div().id(`img-x-${i}`).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { view.images.splice(i, 1); cx.notify(); }).child(icon("x", 12)))));
+  .border_1().border_color(t.input).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.raised))
+  .on_click((_e, cx) => view.openPreview(view.images, i, cx)).child(icon("image", 12))
+  .child(div().flex_none().text_color(t.foreground).child(`Image ${i + 1}`))
+  .child(div().max_w(160).truncate().child(String(p).split(/[\\/]/).pop()))
+  .child(div().id(`img-x-${i}`).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); view.removeImage(i, cx); }).child(icon("x", 12)))));
+
+/** A picture's token in the text: a small chip, "Image k". */
+const imageToken = (view, t) => (tok) => h_flex().h(Math.max(16, (tok.line_height ?? 22) - 4)).px(5).gap(3).items_center().rounded(5)
+  .bg(tok.selected ? t.selected : t.raised).text_size(12).text_color(t.foreground)
+  .child(icon("image", 11, t.muted)).child(tok.token.label || "Image");
 
 /** The composer: the text, then the chips (attach, model, effort, permission mode, context)
  *  and on the right Stop (while Claude works) and Send, which queues while it works. */
@@ -162,7 +181,8 @@ export function composer(view, t, w) {
     .tooltip("Stop (Esc)").on_click((_e, cx) => view.stopTurn(cx)).child(div().size(8).rounded(1.5).bg("#ffffff"));
   const editor = view.slash
     ? Input.new(view.single).w_full().text_size(14).text_color(t.foreground)
-    : Textarea.new(view.input).w_full().text_size(14).text_color(t.foreground);
+    : Textarea.new(view.input).w_full().text_size(14).text_color(t.foreground).token(imageToken(view, t))
+      .on_token_click((e, cx) => { const i = view.images.indexOf(e.token.text); if (i >= 0) view.openPreview(view.images, i, cx); });
   const ctx = line.context != null ? `${line.context}%` : view.usage ? `${Math.round(view.usage / 1000)}k` : null;
   return v_flex().w_full().rounded(16).bg(t.surface).border_1().border_color("#ffffff12").relative()
     .when(view.images.length > 0, (v) => v.child(attachRow(view, t)))
@@ -170,7 +190,6 @@ export function composer(view, t, w) {
       .child(icon("pencil", 12)).child("Editing a queued message ·")
       .child(div().id("edit-cancel").text_color(t.muted).underline().cursor_pointer().on_click((_e, cx) => view.cancelEdit(cx)).child("Cancel"))))
     .child(div().relative().w_full().px(16).pt(14).pb(6).min_h(62).text_size(14).line_height("22.75px")
-      .when(empty && !view.slash, (d) => d.child(div().absolute().top(14).left(16).right(16).truncate().text_color("#6c6c75").child(view.placeholder ?? "")))
       .child(editor))
     .child(h_flex().h(44).px(8).pb(8).gap(2).items_center()
       .child(chip("attach", [icon("image", 14, t.dim)], (_e, cx) => view.attach(cx), "Attach pictures or files"))
@@ -207,7 +226,7 @@ export function approval(view, t, w) {
     .when(Boolean(text), (v) => v.child(div().ml(30).mt(4).px(10).py(8).rounded(8).border_1().border_color(t.border).bg(C.code)
       .font_family(MONO()).text_size(12.5).line_height("20px").text_color(t.foreground).child(String(text).split("\n").slice(0, 8).join("\n"))))
     .when(Boolean(diff), (v) => v.child(v_flex().ml(30).mt(4).rounded(8).border_1().border_color(t.border).overflow_hidden()
-      .children(diff.map((l) => div().px(10).font_family(MONO()).text_size(12.5).line_height("20px").whitespace_nowrap()
+      .children(diff.map((l) => div().px(10).font_family(MONO()).text_size(12.5).line_height("20px").min_w(0)
         .when(l[0] === "+", (e) => e.bg(C.addBg).text_color(C.addFg)).when(l[0] === "-", (e) => e.bg(C.delBg).text_color(C.delFg))
         .when(l[0] !== "+" && l[0] !== "-", (e) => e.text_color(C.diffFg)).child(l || " ")))))
     .when(Boolean(why), (v) => v.child(div().ml(30).mt(6).text_size(12).text_color(t.muted).child(why)))

@@ -38,11 +38,13 @@ Made for Windows. macOS and Linux should mostly work but are untested.
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state and the panel toggles.
 - **Chat mode** (`Ctrl+Shift+K`). A Claude Code tab can show as a conversation instead of its
-  terminal, laid out like T3 Code's chat: your messages and Claude's replies, each turn's tool
-  calls folded into one "Worked for…" line you can open (diffs, commands and their output), code
+  terminal, laid out like T3 Code's chat: your messages and Claude's replies (all its text), the tool
+  calls between them folded into lines you can open (diffs, commands and their output), code
   blocks with Copy, local command output as cards, other agents' messages folded. Type in the box
   below: `/` lists Claude Code's commands and skills, `@` the folder's files; chips show and pick
-  the model, effort and permission mode. Messages sent while Claude works wait in a queue you can
+  the model, effort and permission mode; a pasted or dropped picture sits where the cursor was, and
+  a click on one shows it large; Esc right after sending takes the message back into the box, as in
+  the terminal. Messages sent while Claude works wait in a queue you can
   edit, steer in now or remove. Permission questions, Claude's multiple-choice questions and plans
   to approve show as buttons, and typing a reply declines with your own words. Commands that draw
   in the terminal (`/resume`) switch to it. Claude keeps running in its terminal the whole time, so

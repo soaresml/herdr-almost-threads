@@ -56,12 +56,24 @@ async function readRange(path, mode, a, b) {
 
 /** Where a running Claude Code keeps its session: ~/.claude/sessions/<pid>.json names it.
  *  `known`: the session found last time; while the file still names it, nothing else is read. */
-export async function findSession(pid, known = null) {
+export async function findSession(pid, known = null, cwd = null) {
   if (!pid) return null;
   const root = `${home()}/.claude`;
   const text = await readTextFile(`${root}/sessions/${pid}.json`).catch(() => null);
   let s = null;
   try { s = text ? JSON.parse(text) : null; } catch { s = null; }
+  // Claude started by a shell the terminal still names as its program (powershell -Command
+  // claude): no file under the shell's pid. Then the one Claude whose folder is the terminal's;
+  // with two in that folder, none (better no conversation than another one).
+  if (!s?.sessionId && cwd) {
+    const norm = (x) => String(x ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const found = [];
+    for (const name of (await readdir(`${root}/sessions`).catch(() => [])) ?? []) {
+      if (!/^\d+\.json$/.test(name)) continue;
+      try { const x = JSON.parse(await readTextFile(`${root}/sessions/${name}`)); if (x?.sessionId && norm(x.cwd) === norm(cwd)) found.push(x); } catch { /* not ours */ }
+    }
+    if (found.length === 1) s = found[0];
+  }
   if (!s?.sessionId) return null;
   if (known?.path && known.id === s.sessionId) return known;
   const dir = `${root}/projects/${projectSlug(s.cwd)}`;
