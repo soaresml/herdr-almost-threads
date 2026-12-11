@@ -718,9 +718,10 @@ export default class Chat extends View {
       const n = await this.log.older();
       this.older = false;
       if (n) {
-        const seen = this.seen;
+        // Older messages are neither new nor faded in.
+        const seen = this.seen, fresh = this.fresh;
         this.rebuild(cx);
-        this.born.clear(); this.seen = new Set([...(seen ?? []), ...this.seen]);
+        this.born.clear(); this.fresh = fresh; this.seen = new Set([...(seen ?? []), ...this.seen]);
         const added = this.items().length - before;
         this.pinned = false;
         cx.timer.after(0, () => this.list.scroll_to_item(Math.max(0, added), "top"));

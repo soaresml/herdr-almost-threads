@@ -17,8 +17,12 @@ export function modelLabel(id) {
   return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}${m[3] ? "." + m[3] : ""}`;
 }
 
+// Herdr names the program by how the terminal started, so after Claude exits, a shell started as
+// "powershell -Command claude" is still "claude" there: a shell in front means Claude is gone.
+const SHELL = /(^|[\\/])(powershell|pwsh|cmd|bash|sh|zsh|fish|nu)(\.exe)?$/i;
 /** Whether a terminal runs Claude Code: what it reports to Herdr, else its program. */
-export const isClaude = (k) => k?.app === "claude-code" || k?.status?.app === "claude-code" || k?.program?.key === "claude" ||
+export const isClaude = (k) => k?.app === "claude-code" || k?.status?.app === "claude-code" ||
+  (k?.program?.key === "claude" && !SHELL.test(k?.foreground?.name ?? "")) ||
   /(^|[\\/])claude(\.exe)?$/i.test(k?.foreground?.name ?? "");
 
 /** Lines of JSONL into records; a line that isn't JSON (cut short, or not ours) is skipped. */

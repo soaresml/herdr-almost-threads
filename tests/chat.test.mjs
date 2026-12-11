@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import {
   projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, splitMarkdown, buildTimeline, textLines, hcSender,
-  duration, colorLine, editDiff, groupLabel, askQuestions, askAnswers, shortPath,
+  duration, colorLine, editDiff, groupLabel, askQuestions, askAnswers, shortPath, isClaude,
 } from "../threads/mods/threads-chat/parse.js";
 import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
 import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/threads-chat/send.js";
@@ -348,6 +348,17 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
   const ms = Math.round(performance.now() - t0);
   console.log(`     (${(text.length / 1048576).toFixed(1)} MB, ${many.length} records: ${ms} ms)`);
   check("long log parses", big.rows.length, 9000);
+}
+
+// Claude exited and a shell is left (Herdr still names the program "claude" by how it started)
+{
+  const shell = { state: "live", app: null, status: null, program: { key: "claude" }, foreground: { name: "powershell.exe" } };
+  check("a shell in front is not Claude", isClaude(shell), false);
+  check("Claude in front is", isClaude({ ...shell, foreground: { name: "claude.exe" } }), true);
+  check("reported by its status", isClaude({ status: { app: "claude-code" } }), true);
+  const sent = [];
+  const io = { pause: async () => {}, hc: async (args) => { sent.push(args[0]); return args[0] === "get" ? { code: 0, stdout: JSON.stringify(shell) } : { code: 0, stdout: "", stderr: "" }; } };
+  check("nothing typed into the shell", [(await sendText(io, "t5", "hello")).reason, sent.filter((c) => c !== "get")], ["gone", []]);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");
