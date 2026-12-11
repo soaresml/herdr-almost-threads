@@ -1,21 +1,10 @@
 // Chat mode: what the / menu lists. Claude Code says it itself: a short `claude -p` asked over
-// stream-json for its `initialize` answers with its commands, skills, models and agents, costs no
-// tokens and leaves no session behind (about 2 s, one process). Commands that only draw a screen
+// stream-json for its `initialize` (probe.cjs) answers with its commands, skills, models and agents,
+// costs no tokens and leaves no session behind (about 2 s, one process). Commands that only draw a screen
 // in the terminal (/resume, /rewind…) aren't in that answer: they are listed here, and sending
 // one switches the tab to its terminal. When the probe can't run, the skill and command folders
 // are read instead. No imports. (The idea of asking `initialize`, and of marking the commands
 // that open in the terminal, come from stablyai/orca, MIT; the code here is new.)
-
-/** The helper that asks: node, run with the folder as its working folder and the answer's file. */
-export const PROBE = `const{spawn,execSync}=require('child_process');const fs=require('fs');const[cwd,out]=process.argv.slice(1);
-const p=spawn('claude',['-p','--input-format','stream-json','--output-format','stream-json','--verbose'],{shell:process.platform==='win32',stdio:['pipe','pipe','ignore'],cwd,windowsHide:true});
-let buf='',done=false;const kill=()=>{try{if(process.platform==='win32')execSync('taskkill /pid '+p.pid+' /t /f',{stdio:'ignore'});else p.kill()}catch{}};
-const bail=(c)=>{kill();process.exit(c)};setTimeout(()=>{if(!done)bail(2)},30000);
-p.on('exit',()=>{if(!done)process.exit(3)});
-p.stdout.on('data',(d)=>{buf+=d;let i;while((i=buf.indexOf('\\n'))>=0){const l=buf.slice(0,i);buf=buf.slice(i+1);let r;try{r=JSON.parse(l)}catch{continue}
-if(r.type==='control_response'&&r.response&&r.response.request_id==='r1'){done=true;fs.writeFileSync(out,JSON.stringify(r.response.response||{}));p.stdin.end();
-p.on('exit',()=>process.exit(0));setTimeout(()=>bail(0),8000)}}});
-p.stdin.write(JSON.stringify({type:'control_request',request_id:'r1',request:{subtype:'initialize'}})+'\\n');`;
 
 /** Built-in commands that open a screen in the terminal, with what they do. `bare`: only
  *  without arguments (with one, /model sonnet just sets it). */

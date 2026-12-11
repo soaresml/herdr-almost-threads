@@ -68,7 +68,7 @@ const SHOWN = 400;    // lines kept of a tool's output or a diff
 const clip = (l) => (l.length > 400 ? l.slice(0, 399) + "…" : l);
 /** Text as lines to show, at most SHOWN, and how many there were. */
 export function textLines(s, most = SHOWN) {
-  const t = stripAnsi(String(s ?? "")).replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+  const t = stripAnsi(String(s ?? "")).replace(/\r\n?/g, "\n").replace(/^(\s*\n)+/, "").replace(/\s+$/, "");
   const all = t ? t.split("\n") : [];
   return { lines: all.slice(0, most).map(clip), total: all.length };
 }
@@ -393,7 +393,7 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
         case "images": if (lastUser && lastUser.images.every((p) => p == null)) lastUser.images = lastUser.images.map((_, i) => e.paths[i] ?? null); continue;
         case "interrupted": if (turn) { turn.interrupted = true; turn.end = time(rec) ?? turn.end; } else rows.push({ kind: "note", key: key("n", rec), text: "Interrupted" }); continue;
         case "compacted": close(false); rows.push({ kind: "divider", key: key("d", rec), text: "Conversation compacted" }); continue;
-        case "output": if (lastCommand && !lastCommand.output) lastCommand.output = { text: e.text }; continue;
+        case "output": if (lastCommand && !lastCommand.output && e.text) lastCommand.output = { text: e.text }; continue;
         case "meta": if (lastCommand && (!lastCommand.output || lastCommand.output.text != null) && !lastCommand.skill) lastCommand.output = { md: e.text }; continue;
         case "bash-out": {
           const b = rows.findLast((r) => r.kind === "bash");

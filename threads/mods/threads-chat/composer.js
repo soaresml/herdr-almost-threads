@@ -1,0 +1,280 @@
+// Chat mode's foot: the composer (T3's: 16 px corners, 28 px chips, a 32 px send button), the
+// drawers that grow from its top edge (the / and @ menus, a model or effort pick, Claude's
+// question), and what stands at the end of the timeline with buttons on it, so outside the
+// virtual list: the permission waiting on a tool, the plan to approve, the queued messages.
+// Drawing only: every handler calls back into the view (main.js).
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex, Textarea, Input, TextView } from "gpui-base";
+import { icon, ICON } from "./model.js";
+import { optionLabel } from "./live.js";
+import { modelLabel, askQuestions, shortPath } from "./parse.js";
+import { opensInTerminal } from "./catalog.js";
+import { MONO, C } from "./timeline.js";
+
+const kbd = (t, s) => div().flex_none().px(4).min_w(18).h(16).rounded(4).border_1().border_b_2().border_color(t.input)
+  .text_size(11).text_color(t.muted).flex().items_center().justify_center().child(s);
+const spinnerIcon = (size, color) => svg(ICON("spinner")).size(size).flex_none().text_color(color).spin(900);
+const MODES = { default: ["Ask first", "lock"], acceptEdits: ["Accept edits", "pen-line"], auto: ["Auto", "shield-check"], plan: ["Plan", "list-todo"], bypassPermissions: ["Full access", "shield-off"] };
+
+/** A drawer's frame: inset 22 px, top corners 16, its bottom hidden 17 px behind the composer.
+ *  It comes in as T3's popovers do, here with opacity and a 4 px rise (no scale in Herdr). */
+function drawerFrame(view, t, id, children) {
+  const on = view.drawerOn === id;
+  return div().id(`drawer-${id}`).relative().mx(22).mb(-17).top(on ? 0 : 4).opacity(on ? 1 : 0)
+    .transition("opacity", { duration: 150, easing: "ease-out" }).transition("top", { duration: 150, easing: "ease-out" })
+    .child(v_flex().w_full().pt(6).px(4).pb(23).rounded_t(16).border_1().border_b_0().border_color(t.input).bg(t.popover).children(children));
+}
+
+/** The / menu: commands, then skills; each row a name, its argument hint, what it does, where
+ *  it comes from, and "Opens in terminal" for those that draw a screen there. */
+export function slashMenu(view, t) {
+  const m = view.menu;
+  const rows = [];
+  let lastGroup = null;
+  m.items.forEach((c, i) => {
+    const group = c.skill ? "Skills" : "Commands";
+    if (group !== lastGroup) { rows.push(div().px(12).pt(lastGroup ? 8 : 6).pb(4).text_size(12).text_color(t.dim).child(group)); lastGroup = group; }
+    const on = i === m.at;
+    const q = m.query.toLowerCase();
+    const at = q ? c.name.toLowerCase().indexOf(q) : -1;
+    const name = at >= 0
+      ? [div().child("/" + c.name.slice(0, at)), div().text_color(t.accent).child(c.name.slice(at, at + q.length)), div().child(c.name.slice(at + q.length))]
+      : [div().child("/" + c.name)];
+    const term = c.terminal || opensInTerminal(c.name, "");
+    rows.push(h_flex().id(`mi-${i}`).h(32).px(12).gap(8).items_center().rounded(10).cursor_pointer()
+      .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => view.pickMenu(i, cx))
+      .child(icon(c.skill ? "sparkles" : "terminal", 14, on ? t.muted : t.dim))
+      .child(h_flex().flex_none().max_w(260).overflow_hidden().text_size(12).font_weight(500).text_color(t.foreground).children(name))
+      .when(Boolean(c.hint), (h) => h.child(div().flex_none().max_w(160).truncate().font_family(MONO()).text_size(11).text_color(t.dim).child(c.hint)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(on ? t.muted : t.dim).child(c.description))
+      .when(term, (h) => h.child(h_flex().flex_none().h(20).px(7).gap(4).rounded(10).bg("#e5b34f1a").text_size(11).text_color(t.working)
+        .child(icon("terminal", 12, t.working)).child("Opens in terminal")))
+      .when(!term && c.source !== "Built-in", (h) => h.child(div().flex_none().h(20).px(7).rounded(10).bg(t.hover).text_size(11).text_color(t.muted)
+        .flex().items_center().child(c.source))));
+  });
+  if (!m.items.length) rows.push(div().px(20).pt(14).pb(28).text_size(12).text_color(t.dim).child(view.catalogLoading ? "Loading commands…" : "No matching command."));
+  rows.push(h_flex().px(12).pt(6).gap(14).text_size(11).text_color(t.dim)
+    .child(h_flex().gap(4).child(kbd(t, "↑")).child(kbd(t, "↓")).child("choose"))
+    .child(h_flex().gap(4).child(kbd(t, "Tab")).child("complete"))
+    .child(h_flex().gap(4).child(kbd(t, "Enter")).child("run"))
+    .child(h_flex().gap(4).child(kbd(t, "Esc")).child("close"))
+    .child(div().flex_1()).child(`${m.total} commands · ${m.items.length} match`));
+  return drawerFrame(view, t, "slash", [v_flex().id("slash-list").max_h(288).overflow_y_scroll().children(rows.slice(0, -1)), rows.at(-1)]);
+}
+
+/** The @ menu: files of the folder, by name. */
+export function atMenu(view, t) {
+  const m = view.menu;
+  const rows = m.items.map((p, i) => {
+    const on = i === m.at;
+    const slash = p.lastIndexOf("/");
+    return h_flex().id(`fi-${i}`).h(32).px(12).gap(8).items_center().rounded(10).cursor_pointer()
+      .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => view.pickMenu(i, cx))
+      .child(icon("file", 14, t.dim))
+      .child(div().flex_none().text_size(12).font_weight(500).text_color(t.foreground).child(p.slice(slash + 1)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(slash > 0 ? p.slice(0, slash) : ""));
+  });
+  if (!rows.length) rows.push(div().px(20).pt(14).pb(28).text_size(12).text_color(t.dim).child(view.filesLoading ? "Listing files…" : "No matching file."));
+  return drawerFrame(view, t, "at", [div().px(12).pt(6).pb(4).text_size(12).text_color(t.dim).child("Files"),
+    v_flex().id("at-list").max_h(288).overflow_y_scroll().children(rows)]);
+}
+
+/** A pick from a chip: the models Claude Code offers, or the effort levels of the model. */
+export function pickMenu(view, t) {
+  const m = view.menu;
+  const rows = m.items.map((x, i) => h_flex().id(`pk-${i}`).h(32).px(12).gap(8).items_center().rounded(10).cursor_pointer()
+    .when(i === m.at, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => view.pickMenu(i, cx))
+    .child(div().w(14).flex_none().child(x.current ? icon("check", 14, t.foreground) : div()))
+    .child(div().flex_none().text_size(13).text_color(t.foreground).child(x.label))
+    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(x.description ?? "")));
+  return drawerFrame(view, t, m.kind, [div().px(12).pt(6).pb(4).text_size(12).text_color(t.dim).child(m.title), ...rows,
+    div().px(12).pt(6).text_size(11).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal.")]);
+}
+
+/** Claude's question (AskUserQuestion): its header, "1/2", collapse and skip; the options as
+ *  radios (several: boxes), each with its key; the composer is the "own words" field. */
+export function askDrawer(view, t) {
+  const tool = view.pendingTool;
+  const qs = askQuestions(tool);
+  const st = view.askState();
+  const q = qs[st.q] ?? qs[0];
+  if (!q) return null;
+  const a = st.answers[st.q] ?? { picks: [] };
+  const head = h_flex().id("ask-head").px(14).pr(12).py(6).gap(6).items_center().text_size(12).text_color(t.muted)
+    .child(div().flex_none().child(q.header || "Question"))
+    .when(st.closed, (h) => h.child(div().min_w(0).truncate().text_color(t.dim).child(`· ${q.question}`)))
+    .child(div().flex_1())
+    .when(qs.length > 1, (h) => h.child(h_flex().gap(2).items_center()
+      .child(div().id("ask-prev").px(4).rounded(4).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => view.askGo(-1, cx)).child(icon("chevron-left", 12, t.dim)))
+      .child(div().text_color(t.dim).child(`${st.q + 1}/${qs.length}`))
+      .child(div().id("ask-next").px(4).rounded(4).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => view.askGo(1, cx)).child(icon("chevron-right", 12, t.dim)))))
+    .child(div().id("ask-fold").cursor_pointer().on_click((_e, cx) => { st.closed = !st.closed; cx.notify(); }).child(icon(st.closed ? "chevron-up" : "chevron-down", 14, t.dim)))
+    .child(div().id("ask-skip").cursor_pointer().tooltip("Skip (Esc in the terminal)").on_click((_e, cx) => view.askSkip(cx)).child(icon("x", 14, t.dim)));
+  const opts = q.options.map((o, i) => {
+    const on = a.picks.includes(i);
+    const mark = q.multiSelect
+      ? div().size(16).flex_none().mt(3).rounded(4).border_1().border_color(on ? t.accent : "#ececef8c").when(on, (d) => d.bg(t.accent)).flex().items_center().justify_center()
+        .when(on, (d) => d.child(icon("check", 12, "#ffffff")))
+      : div().size(16).flex_none().mt(3).rounded(8).border_1().border_color(on ? t.accent : "#ececef8c").when(on, (d) => d.bg(t.accent)).flex().items_center().justify_center()
+        .when(on, (d) => d.child(div().size(6).rounded(3).bg("#ffffff")));
+    return h_flex().id(`opt-${i}`).items_start().gap(10).px(8).py(6).mx(-8).rounded(6).cursor_pointer()
+      .text_color(on ? t.foreground : "#ececefb3").hover((s) => s.bg("#ececef0a"))
+      .on_click((_e, cx) => view.askPick(i, cx))
+      .child(mark)
+      .child(v_flex().flex_1().min_w(0).child(div().text_size(14).font_weight(500).child(o.label))
+        .when(Boolean(o.description) && o.description !== o.label, (v) => v.child(div().text_size(11).text_color(t.dim).child(o.description))))
+      .child(kbd(t, `Alt+${i + 1}`));
+  });
+  const body = v_flex().px(14).pb(2)
+    .child(div().pt(2).pb(6).child(TextView.markdown(`askq-${tool.id}-${st.q}`, q.question).w_full().text_size(14).line_height("22.4px").text_color("#ececefd9")))
+    .children(opts)
+    .when(q.multiSelect, (v) => v.child(div().pt(4).text_size(11).text_color(t.dim).child("Choose any; type below to add your own.")));
+  return drawerFrame(view, t, "ask", st.closed ? [head] : [head, body]);
+}
+
+const attachRow = (view, t) => h_flex().px(14).pt(10).gap(6).flex_wrap().children(view.images.map((p, i) => h_flex().id(`img-${i}`).gap(4).h(24).px(8).rounded(6)
+  .border_1().border_color(t.input).text_size(12).text_color(t.muted).child(icon("image", 12))
+  .child(div().max_w(180).truncate().child(p.split(/[\\/]/).pop()))
+  .child(div().id(`img-x-${i}`).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { view.images.splice(i, 1); cx.notify(); }).child(icon("x", 12)))));
+
+/** The composer: the text, then the chips (attach, model, effort, permission mode, context)
+ *  and on the right Stop (while Claude works) and Send, which queues while it works. */
+export function composer(view, t, w) {
+  const working = view.status === "working";
+  const empty = !view.text().trim() && !view.images.length;
+  const line = view.line ?? {};
+  const model = line.model ?? (view.model ? modelLabel(view.model) : null);
+  const mode = view.modeNow();
+  const [modeLabel, modeIcon] = MODES[mode] ?? MODES.default;
+  const chip = (id, kids, action, tip, color) => h_flex().id(id).h(28).px(8).gap(6).items_center().rounded(6).text_size(13).text_color(color ?? t.muted)
+    .cursor_pointer().hover((s) => s.bg(t.raised).text_color(color ?? t.foreground)).when(Boolean(tip), (h) => h.tooltip(tip)).on_click(action).children(kids);
+  const sendIcon = working ? (view.steerDefault ? "corner-up-right" : "list-plus") : "arrow-up";
+  const send = div().id("send").size(32).flex_none().rounded(16).flex().items_center().justify_center()
+    .bg(empty ? "#ececef1f" : t.accent).text_color(empty ? t.dim : "#ffffff")
+    .when(!empty, (b) => b.cursor_pointer().hover((s) => s.opacity(0.9)))
+    .tooltip(working ? "Queue: sent when this turn ends (Ctrl+Enter: steer now)" : view.status === "blocked" ? "Send" : "Send (Enter)")
+    .on_click((e, cx) => view.submit(cx, { steer: Boolean(e?.modifiers?.control || e?.modifiers?.platform) }))
+    .child(view.sending ? spinnerIcon(14, empty ? t.dim : "#ffffff") : icon(sendIcon, 14, empty ? t.dim : "#ffffff"));
+  const stop = div().id("stop").size(32).flex_none().mr(6).rounded(16).bg(t.blocked).flex().items_center().justify_center().cursor_pointer()
+    .tooltip("Stop (Esc)").on_click((_e, cx) => view.stopTurn(cx)).child(div().size(8).rounded(1.5).bg("#ffffff"));
+  const editor = view.slash
+    ? Input.new(view.single).w_full().text_size(14).text_color(t.foreground)
+    : Textarea.new(view.input).w_full().text_size(14).text_color(t.foreground);
+  const ctx = line.context != null ? `${line.context}%` : view.usage ? `${Math.round(view.usage / 1000)}k` : null;
+  return v_flex().w_full().rounded(16).bg(t.surface).border_1().border_color("#ffffff12").relative()
+    .when(view.images.length > 0, (v) => v.child(attachRow(view, t)))
+    .when(Boolean(view.editing), (v) => v.child(h_flex().px(16).pt(10).gap(6).text_size(12).text_color(t.dim)
+      .child(icon("pencil", 12)).child("Editing a queued message ·")
+      .child(div().id("edit-cancel").text_color(t.muted).underline().cursor_pointer().on_click((_e, cx) => view.cancelEdit(cx)).child("Cancel"))))
+    .child(div().relative().w_full().px(16).pt(14).pb(6).min_h(62).text_size(14).line_height("22.75px")
+      .when(empty && !view.slash, (d) => d.child(div().absolute().top(14).left(16).right(16).truncate().text_color("#6c6c75").child(view.placeholder ?? "")))
+      .child(editor))
+    .child(h_flex().h(44).px(8).pb(8).gap(2).items_center()
+      .child(chip("attach", [icon("image", 14, t.dim)], (_e, cx) => view.attach(cx), "Attach pictures or files"))
+      .when(Boolean(model), (h) => h.child(chip("model", [icon("bot", 14, t.dim), div().child(model), icon("chevron-down", 12, t.dim)], (_e, cx) => view.openPick("model", cx), "Model")))
+      .when(Boolean(line.effort), (h) => h.child(chip("effort", [icon("brain", 14, t.dim), div().child(line.effort), icon("chevron-down", 12, t.dim)], (_e, cx) => view.openPick("effort", cx), "Effort")))
+      .child(chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.cycleMode(cx),
+        "Permission mode: click for the next one (Shift+Tab in the terminal)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working))
+      .child(div().flex_1())
+      .when(Boolean(ctx), (h) => h.child(chip("ctx", [div().text_size(12).child(ctx)], () => {}, "Context used")))
+      .when(working, (h) => h.child(stop))
+      .child(send));
+}
+
+/** The permission waiting on a tool, as that tool's line in the timeline (T3): what it will
+ *  run or change, why, and the options Claude Code offers (read from its screen), with keys. */
+export function approval(view, t, w) {
+  const x = view.pendingTool, d = view.dialog;
+  if (!d) return null;
+  const known = Boolean(x) && view.dialogKind === "permission";
+  const verb = !known ? (d.title ?? "Claude asks") : x.kind === "command" ? "Run a command" : x.kind === "edit" ? `${x.verb === "Wrote" ? "Create" : "Edit"} ${x.target}` : `${x.verb} ${x.target ?? ""}`;
+  const text = known ? (x.kind === "command" ? String(x.input.command ?? "") : "") : d.detail;
+  const why = known ? (x.input.description ?? d.description ?? "") : d.description || d.question || "";
+  const ready = Date.now() - view.dialogAt >= 400;
+  const btn = (o, i) => h_flex().id(`ap-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(12)
+    .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "transparent").text_color(i === 0 ? "#ffffff" : t.foreground)
+    .when(ready, (b) => b.cursor_pointer().hover((s) => s.opacity(0.88))).when(!ready, (b) => b.opacity(0.6))
+    .tooltip(o.label).on_click((_e, cx) => view.answerOption(o.n, cx))
+    .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(11).child(String(o.n))).child(optionLabel(o));
+  const diff = known && x.kind === "edit" && x.diff?.total ? x.diff.lines.slice(0, 14) : null;
+  return v_flex().w(w).pt(2).pb(14)
+    .child(h_flex().min_h(24).gap(6).items_center().text_size(14)
+      .child(div().w(24).flex().justify_center().child(icon(known ? x.icon : "shield-alert", 16, t.working)))
+      .child(div().min_w(0).truncate().text_color(t.foreground).child(verb)))
+    .when(Boolean(text), (v) => v.child(div().ml(30).mt(4).px(10).py(8).rounded(8).border_1().border_color(t.border).bg(C.code)
+      .font_family(MONO()).text_size(12.5).line_height("20px").text_color(t.foreground).child(String(text).split("\n").slice(0, 8).join("\n"))))
+    .when(Boolean(diff), (v) => v.child(v_flex().ml(30).mt(4).rounded(8).border_1().border_color(t.border).overflow_hidden()
+      .children(diff.map((l) => div().px(10).font_family(MONO()).text_size(12.5).line_height("20px").whitespace_nowrap()
+        .when(l[0] === "+", (e) => e.bg(C.addBg).text_color(C.addFg)).when(l[0] === "-", (e) => e.bg(C.delBg).text_color(C.delFg))
+        .when(l[0] !== "+" && l[0] !== "-", (e) => e.text_color(C.diffFg)).child(l || " ")))))
+    .when(Boolean(why), (v) => v.child(div().ml(30).mt(6).text_size(12).text_color(t.muted).child(why)))
+    .child(h_flex().ml(30).mt(8).gap(8).flex_wrap().items_center().text_size(12)
+      .child(h_flex().gap(5).items_center().mr(4).text_color(t.working).child(icon("shield-alert", 12, t.working)).child("Waiting for approval"))
+      .children(d.options.map(btn))
+      .child(div().id("ap-term").size(28).rounded(7).border_1().border_color(t.input).flex().items_center().justify_center().cursor_pointer()
+        .hover((s) => s.bg(t.raised)).tooltip("Answer in the terminal").on_click((_e, cx) => view.toTerminal(cx)).child(icon("terminal", 12, t.foreground))));
+}
+
+/** The plan Claude proposes (ExitPlanMode): a card, folded when long, then the choices. */
+export function planCard(view, t, w) {
+  const x = view.pendingTool, d = view.dialog;
+  if (!x || !d) return null;
+  const lines = String(x.input.plan ?? "").split("\n");
+  const open = view.open.has(`plan:${x.id}`);
+  const long = lines.length > 14;
+  const shown = open || !long ? lines.slice(0, 200) : lines.slice(0, 12);
+  const btn = (o, i) => h_flex().id(`pl-${o.n}`).h(28).px(10).gap(6).items_center().rounded(7).border_1().text_size(12)
+    .border_color(i === 0 ? t.accent : t.input).bg(i === 0 ? t.accent : "transparent").text_color(i === 0 ? "#ffffff" : t.foreground)
+    .cursor_pointer().hover((s) => s.opacity(0.88)).tooltip(o.label).on_click((_e, cx) => view.answerOption(o.n, cx))
+    .child(div().px(4).rounded(4).border_1().border_color("#ffffff40").text_size(11).child(String(o.n))).child(o.label.length > 48 ? o.label.slice(0, 47) + "…" : o.label);
+  return v_flex().w(w).pb(14).gap(4)
+    .child(v_flex().w_full().rounded(16).border_1().border_color("#ffffff1a").bg(t.surface).px(20).py(18)
+      .child(h_flex().gap(8).items_center().text_size(14).font_weight(500).child(icon("list-todo", 14, t.muted)).child("Plan"))
+      .child(div().id("plan-body").mt(12).max_h(open ? 420 : 300).overflow_y_scroll()
+        .child(TextView.markdown(`plan-${x.id}-${open ? 1 : 0}`, shown.join("\n")).w_full().text_size(14).line_height("22.75px").text_color(C.prose)))
+      .when(long, (v) => v.child(h_flex().mt(8).justify_center().child(h_flex().id("plan-more").h(28).px(10).gap(6).items_center().rounded(7)
+        .border_1().border_color(t.input).text_size(12).cursor_pointer().hover((s) => s.bg(t.raised))
+        .on_click((_e, cx) => { if (open) view.open.delete(`plan:${x.id}`); else view.open.add(`plan:${x.id}`); cx.notify(); })
+        .child(open ? "Fold plan" : "Expand plan").child(icon(open ? "chevron-up" : "chevron-down", 12))))))
+    .child(h_flex().mt(4).gap(8).flex_wrap().items_center().text_size(12)
+      .child(h_flex().gap(5).items_center().mr(4).text_color(t.working).child(icon("shield-alert", 12, t.working)).child(d.question ?? "Go ahead with this plan?"))
+      .children(d.options.map(btn)));
+}
+
+/** Messages queued while Claude works (T3: dashed, no fill), each with Steer / Edit / Remove. */
+export function queued(view, t, w) {
+  const q = view.queue();
+  if (!q.length) return null;
+  const all = view.open.has("queue:all");
+  const shown = all || q.length <= 2 ? q : q.slice(0, 2);
+  const link = (id, kids, f, pri) => h_flex().id(id).gap(4).items_center().text_color(pri ? t.accent : t.muted).cursor_pointer()
+    .hover((s) => s.text_color(t.foreground).underline()).on_click(f).children(kids);
+  return v_flex().w(w).items_end().gap(12).pt(4).pb(16)
+    .children(shown.map((m, i) => v_flex().id(`q-${i}`).w_full().items_end().gap(4)
+      .child(v_flex().max_w(Math.floor(w * 0.8)).border_1().border_dashed().border_color("#ececef47").rounded(16).px(12).py(10).gap(6)
+        .text_size(14).line_height("22.4px").text_color(t.foreground)
+        .when((m.images ?? []).length > 0, (v) => v.child(h_flex().gap(4).text_size(12).text_color(t.muted).child(icon("image", 12)).child(`${m.images.length} picture${m.images.length > 1 ? "s" : ""}`)))
+        .child(div().child(m.text.length > 400 ? m.text.slice(0, 399) + "…" : m.text)))
+      .child(h_flex().pr(4).gap(10).items_center().text_size(12).text_color(t.dim)
+        .child(h_flex().gap(4).items_center().child(icon("clock", 12, t.dim)).child(i === 0 ? "Queued · next" : `#${i + 1}`))
+        .when(i === 0, (h) => h.child(link(`q-steer-${i}`, [icon("corner-up-right", 12), div().child("Steer now")], (_e, cx) => view.steerQueued(i, cx), true)))
+        .child(link(`q-edit-${i}`, [div().child("Edit")], (_e, cx) => view.editQueued(i, cx)))
+        .child(link(`q-x-${i}`, [div().child("Remove")], (_e, cx) => view.removeQueued(i, cx))))))
+    .when(q.length > 2, (v) => v.child(h_flex().id("q-all").pr(4).gap(4).items_center().text_size(12).text_color(t.muted).cursor_pointer()
+      .on_click((_e, cx) => { if (all) view.open.delete("queue:all"); else view.open.add("queue:all"); cx.notify(); })
+      .child(all ? "Show fewer" : `Show all ${q.length} queued`).child(icon(all ? "chevron-up" : "chevron-down", 12))));
+}
+
+/** A question Claude Code asks that the chat doesn't know (trust, an update…): to the terminal. */
+export function otherDialog(view, t, w) {
+  const d = view.dialog;
+  return h_flex().w(w).pb(14).gap(8).items_center().text_size(13).text_color(t.muted)
+    .child(icon("shield-alert", 14, t.working)).child(div().flex_1().min_w(0).truncate().child(d?.title ?? "Claude is waiting for an answer in the terminal"))
+    .child(h_flex().id("other-term").h(28).px(10).gap(6).items_center().rounded(7).border_1().border_color(t.input).text_color(t.foreground)
+      .cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => view.toTerminal(cx)).child(icon("terminal", 12)).child("Answer in the terminal"));
+}
+
+export { shortPath };

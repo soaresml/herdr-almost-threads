@@ -1,0 +1,358 @@
+// Chat mode's timeline: the log's rows (parse.js) as the virtual list's items, and how each is
+// drawn, after T3 Code's chat (its sizes and colours, as in the approved mock-up: a 736 px
+// column, 14 px text, 24 px work lines). A virtual list's items take no handlers: each item has
+// one key, and the list's on_item_click (main.js `clicked`) acts on it ("kind|id|state").
+import { div, svg, image } from "gpui-kit";
+import { v_flex, h_flex, TextView } from "gpui-base";
+import { settings } from "herdr";
+import { icon, ICON } from "./model.js";
+import { duration, colorLine, splitMarkdown, askQuestions, askAnswers, shortPath, baseName } from "./parse.js";
+
+export const COL = 736;                       // the column, at most (T3's --chat-content-max-width)
+export const MONO = () => settings().font_family ?? "JetBrains Mono";
+export const C = {
+  add: "#34d399", del: "#f87171", addBg: "#34d3991a", delBg: "#f871711a", addFg: "#c6f3df", delFg: "#f8d0d0", diffFg: "#c9c9cf",
+  code: "#0c0c0e", prose: "#e3e3e6", line: "#ffffff0d", bubble: null,
+  syntax: { keyword: "#c792ea", string: "#a5d6a7", comment: "#6f7480", function: "#82aaff", number: "#f78c6c" },
+};
+const TEXT = 14, LH = "22.75px";              // 14 px, line height 1.625
+const OUT_LINES = 12;                         // a tool's output shown when opened
+const CODE_LINES = 80;                        // a code block's lines drawn
+
+const clock = (ms) => { if (!ms) return ""; const d = new Date(ms); return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+
+/**
+ * The rows flattened into items, oldest first: { key, kind, ... , gap (space above), last }.
+ * `view`: open (Set of opened keys), shut (running turns closed), status, born (new keys).
+ */
+export function items(view) {
+  const out = [];
+  const rows = view.rows;
+  if (view.log?.start > 0) out.push({ key: "more", kind: "more", gap: 0 });
+  const blocked = view.status === "blocked";
+  const lastTurn = rows.findLastIndex((r) => r.kind === "turn");
+  rows.forEach((r, ri) => {
+    switch (r.kind) {
+      case "user": out.push({ key: `user|${r.key}`, kind: "user", r }); break;
+      case "hc": { const open = view.open.has(r.key); out.push({ key: `hc|${r.key}|${open ? 1 : 0}`, kind: "hc", r, open }); break; }
+      case "command": {
+        out.push({ key: `cmdu|${r.key}`, kind: "cmd-user", r });
+        if (r.output) { const open = view.open.has(r.key); out.push({ key: `cmd|${r.key}|${open ? 1 : 0}`, kind: "cmd", r, open }); }
+        break;
+      }
+      case "bash": out.push({ key: `bash|${r.key}|${r.output ? 1 : 0}`, kind: "bash", r }); break;
+      case "divider": out.push({ key: `div|${r.key}`, kind: "divider", r }); break;
+      case "note": out.push({ key: `note|${r.key}`, kind: "note", r }); break;
+      case "reply": {
+        const parts = r.parts.length ? r.parts : splitMarkdown(r.text);
+        const final = rows[ri + 1]?.kind !== "reply";
+        parts.forEach((p, i) => out.push(p.code != null
+          ? { key: `code|${r.key}:${i}`, kind: "code", p, r, i }
+          : { key: `md|${r.key}:${i}`, kind: "md", md: p.md, r, i }));
+        if (final) out.push({ key: `acts|${r.key}`, kind: "acts", r });
+        break;
+      }
+      case "turn": {
+        const running = r.running;
+        const open = running ? !view.shut.has(r.key) : view.open.has(r.key);
+        out.push({ key: `fold|${r.key}|${open ? 1 : 0}|${running ? 1 : 0}`, kind: "fold", r, open, blocked: running && blocked });
+        if (!open) break;
+        workItems(view, r.items, out, running && ri === lastTurn ? view.pendingTool : null);
+        break;
+      }
+      default: break;
+    }
+  });
+  for (const p of view.pending_sends ?? []) out.push({ key: `p|${p.at}`, kind: "pending", r: p });
+  out.push({ key: "end", kind: "end" });
+  return out;
+}
+
+/** A fold's items (its tools, groups, texts) and what is opened under them. */
+function workItems(view, list, out, pending) {
+  const tool = (t, inGroup) => {
+    if (pending && t.id === pending.id && view.status === "blocked") return;   // drawn under the list as the approval
+    const open = view.open.has(t.id);
+    out.push({ key: `tool|${t.id}|${open ? 1 : 0}|${t.status}`, kind: "tool", t, open, inGroup });
+    if (open) out.push({ key: `det|${t.id}|${t.status}`, kind: "detail", t });
+  };
+  for (const it of list) {
+    if (it.kind === "text") out.push({ key: `step|${it.key}`, kind: "step", text: it.text });
+    else if (it.kind === "thinking") out.push({ key: `think|${it.key}`, kind: "thinking" });
+    else if (it.kind === "group") {
+      const open = view.open.has(it.key);
+      out.push({ key: `group|${it.key}|${open ? 1 : 0}`, kind: "group", g: it, open });
+      if (open) for (const t of it.tools) tool(t, true);
+    } else tool(it.tool, false);
+  }
+  const todos = view.todos;
+  if (view.status === "working" && todos?.length && list.some((i) => i.tool?.name === "TodoWrite")) out.push({ key: `todos|${todos.map((t) => t.status[0]).join("")}`, kind: "todos", todos });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drawing one item (no handlers here)
+
+/** The space above an item (T3's spacing between rows). */
+export function gapOf(it, prev) {
+  if (!prev) return 0;
+  switch (it.kind) {
+    case "md": case "code": return it.i ? 10 : prev.kind === "fold" || prev.kind === "tool" || prev.kind === "group" || prev.kind === "detail" ? 8 : 2;
+    case "tool": case "group": case "thinking": return prev.kind === "fold" ? 0 : prev.kind === "step" ? 4 : 0;
+    case "detail": return 2;
+    case "step": return 4;
+    case "todos": return 2;
+    case "acts": return 6;
+    case "cmd": return 8;
+    default: return 0;
+  }
+}
+
+/** The bottom space after an item: 16 under a person's message or a final answer. */
+export function padOf(it, next) {
+  switch (it.kind) {
+    case "user": case "pending": case "hc": case "bash": return 16;
+    case "cmd-user": return it.r.output ? 0 : 16;
+    case "cmd": return 16;
+    case "acts": return 16;
+    case "fold": return it.open ? 6 : 14;
+    case "detail": return 6;
+    case "divider": return 20;
+    case "note": return 12;
+    case "tool": case "group": case "thinking": case "step": case "todos":
+      return next && !["tool", "group", "thinking", "detail", "step", "todos"].includes(next.kind) ? 8 : 0;
+    default: return 0;
+  }
+}
+
+/** One item at width `w`; `it.above` / `it.below`: its space above and below (gapOf, padOf). */
+export function draw(view, it, t, w) {
+  const body = drawBody(view, it, t, w);
+  const el = div().w(w).pt(it.above ?? 0).pb(it.below ?? 0).child(body);
+  // A new item fades in (and a reply's parts one after another), as T3's 600 ms ease-out.
+  const born = view.born.get(it.key);
+  if (born == null) return el;
+  return div().id(`in-${it.key}`).w(w).opacity(born.on ? 1 : 0)
+    .transition("opacity", { duration: born.ms ?? 600, delay: born.delay ?? 0, easing: "ease-out" }).child(el);
+}
+
+const bubble = (t, w) => v_flex().max_w(Math.floor(w * 0.8)).bg(t.popover).rounded(16).p(12).gap(8)
+  .text_size(TEXT).line_height(LH).text_color(t.foreground);
+const mdView = (id, text, t, size = TEXT, lh = LH, color = null) => TextView.markdown(id, text).w_full().text_size(size).line_height(lh).text_color(color ?? t.foreground);
+const userText = (s) => String(s ?? "").replace(/\n/g, "  \n");
+const chevron = (open, size = 12, color) => icon(open ? "chevron-down" : "chevron-right", size, color);
+const spinnerIcon = (size, color) => svg(ICON("spinner")).size(size).flex_none().text_color(color).spin(900);
+
+function drawBody(view, it, t, w) {
+  switch (it.kind) {
+    case "more":
+      return h_flex().w_full().h(28).justify_center().text_size(12).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .child(view.older ? "Loading…" : "Load earlier messages");
+    case "user": case "pending": {
+      const r = it.r;
+      const imgs = (r.images ?? []).map((p) => view.thumb(p)).filter((x) => x !== undefined);
+      const b = bubble(t, w).when(it.kind === "pending", (x) => x.opacity(0.6))
+        .when(imgs.length > 0, (x) => x.child(h_flex().gap(6).flex_wrap().children(imgs.map((rel) => rel
+          ? image(rel).w(96).h(64).rounded(10).flex_none()
+          : h_flex().w(96).h(64).rounded(10).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim))))))
+        .when(Boolean(r.text), (x) => x.child(mdView(`u-${it.key}`, userText(r.text), t).raw_html(false)));
+      return v_flex().w_full().items_end().gap(4).child(b)
+        .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(12).text_color(t.dim).child(spinnerIcon(11, t.dim)).child("Sending…")));
+    }
+    case "hc": {
+      const r = it.r;
+      const who = r.from?.name ?? r.from?.address ?? "Another agent";
+      const first = r.text.split("\n").find((l) => l.trim()) ?? "";
+      return v_flex().w_full().items_end().child(v_flex().w(Math.min(420, Math.floor(w * 0.8))).when(it.open, (v) => v.w(Math.floor(w * 0.8)))
+        .bg(t.popover).rounded(16).px(12).py(8).gap(8).cursor_pointer().hover((s) => s.bg(t.raised))
+        .child(h_flex().gap(6).items_center().min_w(0).text_size(TEXT)
+          .child(icon("message-circle", 14, t.dim)).child(div().flex_none().text_color(t.foreground).child(who))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(it.open ? "" : first))
+          .child(chevron(it.open, 14, t.dim)))
+        .when(it.open, (v) => v.child(mdView(`hc-${it.key}`, r.text, t).raw_html(false))));
+    }
+    case "cmd-user": {
+      const r = it.r;
+      return v_flex().w_full().items_end().gap(4).child(bubble(t, w).child(h_flex().gap(6).items_center()
+        .when(r.skill, (h) => h.child(icon("sparkles", 14, t.muted)))
+        .child(div().font_family(MONO()).text_size(13).child(`${r.name}${r.args ? " " + r.args : ""}`))));
+    }
+    case "cmd": {
+      const r = it.r, o = r.output;
+      const lines = String(o.md ?? o.text ?? "").split("\n");
+      const long = lines.length > 10;
+      const shown = it.open || !long ? lines : lines.slice(0, 8);
+      return v_flex().w_full().gap(6).rounded(12).border_1().border_color(t.border).bg(t.surface).px(12).py(10).text_size(13)
+        .child(h_flex().gap(8).items_center().text_color(t.muted)
+          .child(icon("terminal", 14, t.dim)).child(div().font_family(MONO()).text_size(12.5).text_color(t.foreground).child(r.name))
+          .child("· Local command").child(div().flex_1())
+          .when(long, (h) => h.child(h_flex().gap(4).text_size(12).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+            .child(it.open ? "Show less" : `Show all ${lines.length} lines`).child(chevron(it.open, 12)))))
+        .child(o.md != null
+          ? mdView(`cmd-${r.key}-${it.open ? 1 : 0}`, shown.join("\n"), t, 13, "20px").raw_html(false)
+          : v_flex().font_family(MONO()).text_size(12.5).line_height("20px").text_color(t.muted).children(shown.map((l) => div().whitespace_nowrap().child(l || " "))));
+    }
+    case "bash": {
+      const r = it.r;
+      return v_flex().w_full().gap(6)
+        .child(v_flex().w_full().items_end().child(bubble(t, w).child(div().font_family(MONO()).text_size(13).child(`!${r.command}`))))
+        .when(Boolean(r.output), (v) => v.child(v_flex().w_full().rounded(8).border_1().border_color(t.border).bg(C.code).px(10).py(8)
+          .font_family(MONO()).text_size(12.5).line_height("20px").text_color(r.error ? C.del : t.muted)
+          .children(r.output.lines.slice(0, 20).map((l) => div().whitespace_nowrap().child(l || " ")))
+          .when(r.output.total > 20, (x) => x.child(div().text_color(t.dim).child(`… ${r.output.total - 20} more lines`)))));
+    }
+    case "divider":
+      return h_flex().w_full().gap(10).items_center().text_size(12).text_color(t.dim)
+        .child(div().flex_1().h(1).bg(t.border)).child(it.r.text).child(div().flex_1().h(1).bg(t.border));
+    case "note":
+      return h_flex().w_full().gap(6).items_center().text_size(12).text_color(t.dim).child(icon("circle-x", 12, t.dim)).child(it.r.text);
+    case "md":
+      return div().w_full().px(4).child(mdView(`md-${it.key}`, it.md, t, TEXT, LH, C.prose));
+    case "code": return codeBlock(view, it, t);
+    case "acts": {
+      const r = it.r;
+      return h_flex().w_full().px(4).gap(8).items_center().text_size(12).text_color(t.dim).opacity(0.75).hover((s) => s.opacity(1))
+        .when(r.interrupted, (h) => h.child(div().px(6).h(18).rounded(9).bg(t.raised).text_size(11).text_color(t.muted).flex().items_center().child("Interrupted")))
+        .child(h_flex().size(24).rounded(6).items_center().justify_center().hover((s) => s.bg(t.raised).text_color(t.foreground))
+          .child(icon(view.copied === r.key ? "check" : "copy", 14)))
+        .child(clock(r.at));
+    }
+    case "fold": return foldRow(view, it, t);
+    case "tool": return toolRow(view, it, t);
+    case "group": {
+      const g = it.g;
+      const running = g.tools.some((x) => x.status === "running");
+      return workLine(t, { icon: g.icon, children: [div().text_color(t.muted).child(g.label)], open: it.open, expandable: true, running, at: g.tools[0].at });
+    }
+    case "detail": return detail(view, it.t, t);
+    case "step": return div().w_full().pl(30).pr(4).child(mdView(`st-${it.key}`, it.text, t, 13.5, "21px", t.muted));
+    case "thinking": return workLine(t, { icon: "brain", children: [div().text_color(t.muted).child("Thinking")], running: true, pulse: true, key: it.key });
+    case "todos":
+      return v_flex().w_full().pl(30).text_size(13).line_height("24px").text_color(t.muted)
+        .children(it.todos.slice(0, 12).map((x) => div().truncate()
+          .text_color(x.status === "completed" ? t.dim : x.status === "in_progress" ? t.foreground : t.muted)
+          .when(x.status === "completed", (d) => d.line_through())
+          .child(`${x.status === "completed" ? "✓" : x.status === "in_progress" ? "◌" : "○"} ${x.status === "in_progress" && x.activeForm ? x.activeForm : x.content}`)));
+    case "end": return div().w_full().h(8);
+    default: return div();
+  }
+}
+
+/** "Worked for 1m 12s ›" (a finished turn), or the running one: "Working for 0:42". */
+function foldRow(view, it, t) {
+  const r = it.r;
+  if (r.running) {
+    const ms = r.started ? Date.now() - r.started : r.ms;
+    const sp = view.spin;
+    const label = it.blocked ? `${view.askPending ? "Waiting for your answer" : "Waiting for approval"} · ${duration(ms, true)}` : `Working for ${duration(ms, true)}`;
+    return h_flex().w_full().gap(6).items_center().pt(4).pb(8).border_b_1().border_color(C.line).text_size(TEXT).text_color(t.muted)
+      .cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .child(chevron(it.open, 14))
+      .when(!it.blocked, (h) => h.child(spinnerIcon(14, t.muted)))
+      .child(div().id(`pulse-${r.key}`).when(!it.blocked, (d) => d.loop("opacity", { from: 1, to: 0.45, period: 1200 })).child(label))
+      .when(Boolean(sp?.tokens) && !it.blocked, (h) => h.child(div().text_size(12).text_color(t.dim).child(`↓ ${sp.tokens} tokens`)))
+      .child(div().flex_1()).child(div().text_size(12).text_color(t.dim).child(clock(r.started)));
+  }
+  const label = r.interrupted ? `You stopped after ${duration(r.ms)}` : `Worked for ${duration(r.ms)}`;
+  return h_flex().w_full().gap(4).items_center().pt(4).pb(8).border_b_1().border_color(C.line).text_size(TEXT).text_color(t.muted)
+    .cursor_pointer().hover((s) => s.text_color(t.foreground))
+    .child(chevron(it.open, 14)).child(label)
+    .child(div().flex_1()).child(div().text_size(12).text_color(t.dim).child(clock(r.started)));
+}
+
+/** One work line: a 24 px icon column, the sentence, then time, a failure mark, a chevron. */
+function workLine(t, { icon: name, children, open = false, expandable = false, running = false, failed = false, pulse = false, at = null, warn = false, key = null }) {
+  return h_flex().w_full().min_h(24).gap(6).items_center().px(2).rounded(6).text_size(TEXT).line_height(LH)
+    .when(expandable, (h) => h.cursor_pointer().hover((s) => s.bg(t.hover)))
+    .child(div().w(24).flex_none().flex().justify_center()
+      .when(pulse && Boolean(key), (d) => d.id(`ip-${key}`).loop("opacity", { from: 1, to: 0.45, period: 1200 }))
+      .child(icon(name, 16, warn ? t.working : t.dim)))
+    .child(h_flex().flex_1().min_w(0).gap(5).items_center().overflow_hidden().children(children))
+    .when(running, (h) => h.child(spinnerIcon(12, t.dim)))
+    .when(failed, (h) => h.child(icon("x", 12, C.del)))
+    .when(expandable, (h) => h.child(div().opacity(0.7).child(chevron(open, 12, t.dim))));
+}
+
+function toolRow(view, it, t) {
+  const x = it.t;
+  const running = x.status === "running";
+  const parts = [div().flex_none().text_color(t.muted).child(x.verb)];
+  if (x.target) parts.push(div().min_w(0).truncate().text_color(t.foreground).when(Boolean(x.mono), (d) => d.font_family(MONO()).text_size(12.5)).child(x.target));
+  if (x.diff && (x.diff.add || x.diff.del)) parts.push(h_flex().flex_none().gap(4).font_family(MONO()).text_size(12)
+    .child(div().text_color(C.add).child(`+${x.diff.add}`)).child(div().text_color(C.del).child(`−${x.diff.del}`)));
+  if (x.status === "denied") parts.push(div().flex_none().text_size(12).text_color(t.dim).child("· declined"));
+  return div().when(it.inGroup, (d) => d.pl(18)).child(workLine(t, {
+    icon: x.status === "error" ? "circle-alert" : x.icon, children: parts, open: it.open, expandable: true,
+    running, failed: x.status === "error", pulse: running, key: x.id, at: x.at,
+  }));
+}
+
+/** What a tool shows when opened: a diff, a command and its output, a question's answers, a plan. */
+function detail(view, x, t) {
+  const box = () => v_flex().w_full().rounded(8).border_1().border_color(t.border).overflow_hidden();
+  const mono = (lines, color = t.muted) => v_flex().font_family(MONO()).text_size(12.5).line_height("20px").text_color(color)
+    .children(lines.map((l) => div().whitespace_nowrap().child(l || " ")));
+  const outLines = (o) => {
+    if (!o || !o.total) return null;
+    const lines = o.lines.slice(0, OUT_LINES);
+    return v_flex().gap(0).child(mono(lines, x.status === "error" ? C.del : t.muted))
+      .when(o.total > lines.length, (v) => v.child(div().pt(2).text_size(12).text_color(t.dim).child(`… ${o.total - lines.length} more lines`)));
+  };
+  let el;
+  if (x.kind === "edit" && x.diff?.total) {
+    const lines = x.diff.lines.slice(0, 60);
+    el = box().child(h_flex().px(10).py(5).bg(t.surface).border_b_1().border_color(t.border).text_size(12).text_color(t.muted)
+      .child(div().flex_1().min_w(0).truncate().child(x.target))
+      .child(h_flex().gap(4).font_family(MONO()).child(div().text_color(C.add).child(`+${x.diff.add}`)).child(div().text_color(C.del).child(`−${x.diff.del}`))))
+      .children(lines.map((l) => div().w_full().px(10).font_family(MONO()).text_size(12.5).line_height("20px").whitespace_nowrap()
+        .when(l[0] === "+", (d) => d.bg(C.addBg).text_color(C.addFg)).when(l[0] === "-", (d) => d.bg(C.delBg).text_color(C.delFg))
+        .when(l[0] !== "+" && l[0] !== "-", (d) => d.text_color(l === "@@" ? t.dim : C.diffFg)).child(l === "@@" ? "⋯" : l || " ")))
+      .when(x.diff.total > lines.length, (v) => v.child(div().px(10).py(4).text_size(12).text_color(t.dim).child(`… ${x.diff.total - lines.length} more lines`)));
+  } else if (x.kind === "command") {
+    const cmd = String(x.input.command ?? x.input.code ?? "").split("\n").slice(0, 6);
+    el = v_flex().w_full().gap(6)
+      .when(cmd.some((l) => l.trim()), (v) => v.child(box().bg(C.code).px(10).py(8).child(mono(cmd, t.foreground))))
+      .child(outLines(x.output) ?? div().text_size(12).text_color(t.dim).child(x.status === "running" ? "Running…" : "No output"));
+  } else if (x.kind === "ask") {
+    const qs = askQuestions(x), ans = askAnswers(x) ?? {};
+    el = v_flex().w_full().gap(4).text_size(13).children(qs.map((q) => h_flex().gap(6).min_w(0)
+      .child(div().flex_none().text_color(t.muted).child(q.question)).child(div().text_color(t.dim).child("→"))
+      .child(div().min_w(0).truncate().text_color(t.foreground).child(ans[q.question] ?? (x.status === "running" ? "…" : "—")))));
+  } else if (x.kind === "plan" && x.input.plan) {
+    el = mdView(`plan-${x.id}`, String(x.input.plan).split("\n").slice(0, 60).join("\n"), t, 13.5, "21px").raw_html(false);
+  } else if (x.kind === "agent") {
+    el = v_flex().w_full().gap(6)
+      .child(div().text_size(13).text_color(t.muted).child(String(x.input.prompt ?? "").split("\n").slice(0, 4).join(" ").slice(0, 400)))
+      .child(outLines(x.output) ?? div().text_size(12).text_color(t.dim).child("Working…"));
+  } else if (x.kind === "read") {
+    el = v_flex().w_full().gap(4).child(div().text_size(12).text_color(t.dim).child(shortPath(x.input.file_path, view.cwd)))
+      .child(outLines(x.output) ?? div());
+  } else {
+    const input = Object.entries(x.input ?? {}).filter(([, v]) => v != null && v !== "").slice(0, 6)
+      .map(([k, v]) => `${k}: ${typeof v === "string" ? v.split("\n")[0] : JSON.stringify(v)}`.slice(0, 200));
+    el = v_flex().w_full().gap(6).when(input.length > 0, (v) => v.child(mono(input, t.dim))).child(outLines(x.output) ?? div());
+  }
+  return div().w_full().pl(30).pr(2).child(el);
+}
+
+/** A fenced code block: its language and Copy, then the lines coloured (colorLine). */
+function codeBlock(view, it, t) {
+  const p = it.p;
+  const all = p.code.replace(/\t/g, "  ").split("\n");
+  const lines = all.slice(0, CODE_LINES);
+  const id = `${it.r.key}:${it.i}`;
+  return v_flex().w_full().rounded(8).border_1().border_color(t.border).bg(C.code).overflow_hidden()
+    .child(h_flex().h(28).px(12).items_center().border_b_1().border_color(t.border).text_size(12).text_color(t.dim)
+      .child(div().flex_1().child(p.lang || "code"))
+      .child(h_flex().gap(4).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .child(icon(view.copied === id ? "check" : "copy", 12)).child(view.copied === id ? "Copied" : "Copy")))
+    .child(v_flex().px(14).py(12).font_family(MONO()).text_size(13).line_height("20.8px").text_color("#d6d6dc")
+      .children(lines.map((l) => {
+        const runs = colorLine(l, p.lang);
+        return runs.length > 1 || runs[0]?.kind
+          ? h_flex().whitespace_nowrap().children(runs.map((r) => div().flex_none().text_color(r.kind ? C.syntax[r.kind] : "#d6d6dc").child(r.text)))
+          : div().whitespace_nowrap().child(l || " ");
+      }))
+      .when(all.length > lines.length, (v) => v.child(div().pt(4).text_size(12).text_color(t.dim).child(`… ${all.length - lines.length} more lines (Copy takes them all)`))));
+}
+
+export { clock, baseName };

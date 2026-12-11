@@ -166,7 +166,7 @@ export default class Header extends View {
         .child(icon("x", 12))));
   }
 
-  /** 聊天｜終端: a tab with a Claude agent shows as a chat or as its terminals (threads-chat).
+  /** Chat | Terminal: a tab with a Claude agent shows as a chat or as its terminals (threads-chat).
    *  With more than one Claude agent in the tab, a chevron picks which one the chat shows. */
   chatSwitch(t, th) {
     const claude = th.agents.filter((a) => a.app === "claude-code" || a.program?.key === "claude");
@@ -178,11 +178,11 @@ export default class Header extends View {
       .on_mouse_down("left", stop).on_click(action).child(label);
     const focused = claude.find((a) => a.focused) ?? claude[0];
     return h_flex().flex_none().gap(2).items_center()
-      .child(h_flex().gap(2).p(2).rounded(8).bg(t.surface).border_1().border_color(t.input).tooltip("聊天或終端 (Ctrl+Shift+K)")
-        .child(seg("chat-on", "聊天", Boolean(on), () => showChat(focused.address, th.id)))
-        .child(seg("chat-off", "終端", !on, () => showTerminal(th.id))))
+      .child(h_flex().gap(2).p(2).rounded(8).bg(t.surface).border_1().border_color(t.input).tooltip("Chat or terminal (Ctrl+Shift+K)")
+        .child(seg("chat-on", "Chat", Boolean(on), () => showChat(focused.address, th.id)))
+        .child(seg("chat-off", "Terminal", !on, () => showTerminal(th.id))))
       .when(claude.length > 1 && Boolean(on), (el) => el.child(div().id("chat-pick").size(22).flex_none().flex().items_center().justify_center().rounded(6)
-        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("換成這個 tab 的其他 agent")
+        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Chat with another agent of this tab")
         .on_mouse_down("left", stop)
         .on_click(() => openOverlay({ mod: "threads-chat", kind: "popup", width: 240, height: 8 + 32 * claude.length, props: { part: "pick", tab: th.id } }))
         .child(icon("chevron-down", 14))));
