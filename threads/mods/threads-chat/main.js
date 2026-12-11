@@ -14,7 +14,7 @@ import { find, mentionText, showTerminal, showChat } from "./actions.js";
 import { buildTimeline, isClaude, askQuestions, modelLabel } from "./parse.js";
 import { parseDialog, spinner, statusLine, dialogKind } from "./live.js";
 import * as S from "./send.js";
-import { parseCatalog, fallbackCatalog, frontmatter, menuItems, menuOf, fileItems, opensInTerminal } from "./catalog.js";
+import { parseCatalog, fallbackCatalog, withFound, frontmatter, menuItems, menuOf, fileItems, opensInTerminal } from "./catalog.js";
 import { Log, findSession } from "./reader.js";
 import { COL, items as listItems, draw, gapOf, padOf } from "./timeline.js";
 import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
@@ -43,6 +43,7 @@ function shownNow() {
 
 // Kept for the module's life (a copy per window may run; each reads for itself).
 const catalogs = new Map();     // cwd -> { at, catalog }
+const onDisk = new Map();       // cwd -> { at, found }: the skill folders, looked at when the / menu opens
 const fileLists = new Map();    // cwd -> { at, files }
 const thumbs = new Map();       // picture path -> app-relative copy, or null while copying
 
@@ -206,7 +207,8 @@ export default class Chat extends View {
     // A message sent from here shows at once, and gives way to its row in the log.
     const users = this.rows.filter((r) => r.kind === "user" || r.kind === "command" || r.kind === "bash").slice(-12)
       .map((r) => squash(r.kind === "command" ? `${r.name}${r.args ? " " + r.args : ""}` : r.kind === "bash" ? `!${r.command}` : r.text));
-    this.pending_sends = this.pending_sends.filter((p) => !users.includes(squash(p.text)) && Date.now() - p.at < 120000);
+    // A steer waits for Claude's next step (a long command first): kept while Claude works.
+    this.pending_sends = this.pending_sends.filter((p) => !users.includes(squash(p.text)) && (Date.now() - p.at < 120000 || (p.steer && this.status === "working")));
     // What arrived since the last look fades in (not what the first read finds).
     const keys = this.items().map((it) => it.key);
     if (this.seen) {
@@ -279,15 +281,27 @@ export default class Chat extends View {
     for (const [root, source] of [[`${home().replace(/\\/g, "/")}/.claude`, "Personal"], [`${String(cwd).replace(/\\/g, "/")}/.claude`, "Project"]]) {
       for (const name of (await readdir(`${root}/skills`).catch(() => null)) ?? []) {
         const fm = frontmatter(await readTextFile(`${root}/skills/${name}/SKILL.md`).catch(() => null));
-        if (fm.name || fm.description) found.push({ name: fm.name || name, description: fm.description ?? "", source });
+        if (fm.name || fm.description) found.push({ name: fm.name || name, description: fm.description ?? "", hint: fm["argument-hint"] ?? "", source, skill: true });
       }
       for (const name of (await readdir(`${root}/commands`).catch(() => null)) ?? []) {
         if (!/\.md$/i.test(name)) continue;
         const fm = frontmatter(await readTextFile(`${root}/commands/${name}`).catch(() => null));
-        found.push({ name: name.replace(/\.md$/i, ""), description: fm.description ?? "", source });
+        found.push({ name: name.replace(/\.md$/i, ""), description: fm.description ?? "", hint: fm["argument-hint"] ?? "", source });
       }
     }
     return found;
+  }
+
+  /** The skill folders again when the / menu opens (a few small reads, at most every 20 s). */
+  scanDisk(cx) {
+    const cwd = this.sess?.cwd;
+    if (!cwd || Date.now() - (onDisk.get(cwd)?.at ?? 0) < 20000) return;
+    onDisk.set(cwd, { at: Date.now(), found: onDisk.get(cwd)?.found ?? [] });
+    cx.spawn(async (cx) => {
+      onDisk.set(cwd, { at: Date.now(), found: await this.scanSkills(cwd) });
+      if (this.menu?.kind === "slash") this.updateMenu();
+      cx.notify();
+    });
   }
 
   /** The folder's files for the @ menu (git's list, else the top two levels), kept a minute. */
@@ -338,7 +352,9 @@ export default class Chat extends View {
       cx.timer.after(0, () => this.single.focus());
     } else if (this.slash && !v.startsWith("/")) this.leaveSlash(cx, "");
     this.histAt = -1;
+    if (this.slash) this.scanDisk(cx);
     this.updateMenu();
+    if (this.menu?.kind === "at") this.loadFiles(cx);
     cx.notify();
   }
 
@@ -357,7 +373,7 @@ export default class Chat extends View {
     if (!m) { this.menu = null; this.drawerOn = null; this.drawerWant = null; return; }
     const cwd = this.sess?.cwd;
     if (m.kind === "slash") {
-      const cat = catalogs.get(cwd)?.catalog;
+      const cat = withFound(catalogs.get(cwd)?.catalog, onDisk.get(cwd)?.found);
       const list = menuItems(cat, m.query, 60);
       this.menu = { kind: "slash", query: m.query, items: list, at: Math.min(this.menu?.kind === "slash" ? this.menu.at : 0, Math.max(0, list.length - 1)), total: cat?.commands.length ?? 0 };
     } else {
@@ -469,7 +485,7 @@ export default class Chat extends View {
   }
 
   sendNow(m, cx, steer) {
-    this.pending_sends.push({ text: m.text, images: m.images, at: Date.now() });
+    this.pending_sends.push({ text: m.text, images: m.images, at: Date.now(), steer });
     this.pinned = true;
     cx.notify();
     this.busy(cx, async (io) => {
@@ -492,19 +508,26 @@ export default class Chat extends View {
     const term = opensInTerminal(name, args);
     if (!term) this.pending_sends.push({ text: command, images: [], at: Date.now() });
     this.busy(cx, async (io) => {
-      const r = await S.sendText(io, this.addr, command);
-      if (r.ok && term) showTerminal();
+      // One that draws in the terminal switches at once; the others are watched for "Unknown command".
+      const r = term ? await S.sendText(io, this.addr, command) : await S.sendCommand(io, this.addr, command);
+      if (r.reason === "unknown") this.pending_sends = this.pending_sends.filter((p) => p.text !== command);
       return r;
-    });
+    }, { started: () => { if (term) showTerminal(); } });
   }
 
-  /** Runs one step that types into the terminal, showing "sending" meanwhile and its note after. */
-  busy(cx, step) {
+  /** Runs one step that types into the terminal, showing "sending" meanwhile and its note after.
+   *  `started`: called once the step is past its checks. hc send waits up to 5 s for the turn it
+   *  starts, which a command (/context, /resume) never does: past 0.7 s it counts as sent. */
+  busy(cx, step, { started } = {}) {
     this.sending = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      let r = null;
-      try { r = await step(ioOf(cx)); } catch (e) { r = { ok: false, note: String(e?.message ?? e) }; }
+      const run = (async () => { try { return await step(ioOf(cx)); } catch (e) { return { ok: false, note: String(e?.message ?? e) }; } })();
+      if (started) {
+        const first = await Promise.race([run, cx.sleep(700).then(() => null)]);
+        if (!first || first.ok) { started(); this.sending = false; cx.notify(); }
+      }
+      const r = await run;
       this.sending = false;
       if (r && !r.ok && r.note) this.note = r.note;
       this.dirty = true; this.screenAt = 0;

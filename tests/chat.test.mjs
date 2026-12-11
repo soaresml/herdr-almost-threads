@@ -8,8 +8,8 @@ import {
   duration, colorLine, editDiff, groupLabel, askQuestions, askAnswers, shortPath,
 } from "../threads/mods/threads-chat/parse.js";
 import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
-import { sendText, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/threads-chat/send.js";
-import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog } from "../threads/mods/threads-chat/catalog.js";
+import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/threads-chat/send.js";
+import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog, withFound } from "../threads/mods/threads-chat/catalog.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -139,6 +139,10 @@ check("pending tool", running.pending?.id, "t3");
 check("nothing pending once answered", buildTimeline(turn, { live: true }).pending, null);
 check("live: the turn runs on after its text", buildTimeline(turn, { live: true }).rows.map((r) => r.kind), ["user", "turn"]);
 check("sidechain ignored", buildTimeline([...turn, { ...A([{ type: "text", text: "sub" }], null, "s1"), isSidechain: true }]).rows.length, 3);
+const steered = buildTimeline([...turn.slice(0, 4), { type: "attachment", uuid: "q1", timestamp: "2026-12-11T00:00:03Z", attachment: { type: "queued_command", prompt: "also say kiwi", commandMode: "prompt" } }, ...turn.slice(4)]);
+check("steer shows where it landed", steered.rows.map((r) => r.kind), ["user", "turn", "user", "turn", "reply"]);
+check("steer text", [steered.rows[2].text, steered.history.at(-1)], ["also say kiwi", "also say kiwi"]);
+check("other attachments ignored", buildTimeline([...turn.slice(0, 4), { type: "attachment", attachment: { type: "queued_command", prompt: "x", commandMode: "task-notification" } }, ...turn.slice(4)]).rows.length, 3);
 const stopped = buildTimeline([...turn.slice(0, 7), R("t3", "2026-12-11T00:00:09Z", true, "[Request interrupted by user for tool use]"), { type: "user", timestamp: "2026-12-11T00:00:09Z", message: { content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } }]);
 check("stopped turn", [stopped.rows[1].interrupted, stopped.rows[1].items.at(-1).tool.status], [true, "denied"]);
 const plain = buildTimeline([turn[0], A([{ type: "thinking", thinking: "" }], "2026-12-11T00:00:01Z", "k"), A([{ type: "text", text: "Hi." }], "2026-12-11T00:00:02Z", "a")]);
@@ -201,6 +205,15 @@ const keysAndSends = (f) => f.calls.filter((c) => c.startsWith("keys") || c.star
   const f = fake();
   await sendText(f.io, "t5", "what is this?", { images: ["C:\\a\\pic.png", "C:\\a\\b.png"] });
   check("pictures first, a line each", keysAndSends(f), ["send t5 C:\\a\\pic.png\nC:\\a\\b.png\nwhat is this?"]);
+}
+{
+  const unknown = typed("") + "\n∷ Unknown command: /say-hello";
+  const f = fake({ screens: [typed(""), typed(""), unknown] });
+  check("unknown command said on screen", (await sendCommand(f.io, "t5", "/say-hello World")).reason, "unknown");
+  const g = fake({ screens: [unknown, unknown, unknown + "\n❯ /say-hello-two"] });
+  check("an old unknown line doesn't count", await sendCommand(g.io, "t5", "/say-hello"), { ok: true, aside: false });
+  const h = fake({ screens: [typed(""), typed(""), typed("") + "\n∷ Unknown command: /say-hello-two"] });
+  check("another command's line doesn't count", (await sendCommand(h.io, "t5", "/say-hello")).ok, true);
 }
 check("message text", messageText("  hi\r\n there ", []), "hi\n there");
 {
@@ -293,6 +306,10 @@ check("models", cat.models.map((m) => m.value).slice(0, 2), ["default", "opus"])
 check("opens in the terminal", [opensInTerminal("/resume"), opensInTerminal("model"), opensInTerminal("model", "sonnet"), opensInTerminal("compact")], [true, true, false, false]);
 check("menu: prefix first", menuItems(cat, "co").map((c) => c.name).slice(0, 4), ["code-review", "compact", "config", "context"]);
 check("menu: alias", menuItems(cat, "tdd")[0].name, "mattpocock-skills:tdd");
+check("menu: name matches before description matches", menuItems(cat, "con").findIndex((c) => c.loose) > menuItems(cat, "con").findLastIndex((c) => !c.loose), true);
+check("menu: description matches marked", menuItems(cat, "con").some((c) => c.loose && !c.name.includes("con")), true);
+check("found: new skill added", withFound(cat, [{ name: "say-hello", description: "Greets", hint: "<name>", source: "Project", skill: true }, { name: "compact", source: "Project" }]).commands.filter((c) => c.name === "say-hello" || c.name === "compact").map((c) => `${c.name}:${c.source}`), ["compact:Built-in", "say-hello:Project"]);
+check("found: nothing new keeps the catalog", withFound(cat, []) === cat, true);
 check("menu: commands before skills", menuItems(cat, "").findIndex((c) => c.skill) > menuItems(cat, "").findIndex((c) => !c.skill), true);
 check("menu of text", [menuOf("/mo"), menuOf("/model x"), menuOf("look at @src/a"), menuOf("hi")], [{ kind: "slash", query: "mo" }, null, { kind: "at", query: "src/a", start: 8 }, null]);
 check("files", fileItems(["src/app.ts", "lib/x/app.test.ts", "README.md", "docs/apple.md"], "app"), ["src/app.ts", "docs/apple.md", "lib/x/app.test.ts"]);

@@ -82,6 +82,20 @@ export async function sendText(io, terminal, raw, { images = [], steer = false }
   return { ok: true, aside };
 }
 
+/** A slash command, sent like a message; then a look at the screen, since a command Claude Code
+ *  doesn't know is only said there (never in the log): a skill added after it started, a typo. */
+export async function sendCommand(io, terminal, command) {
+  const name = String(command).slice(1).split(/\s/)[0];
+  const said = new RegExp(`Unknown (?:command|skill): /${name.replace(/[^\w:-]/g, "")}(?![\\w:-])`, "g");
+  const count = (screen) => (screen.match(said) ?? []).length;
+  const before = count(await readScreen(io, terminal));
+  const r = await sendText(io, terminal, command);
+  if (!r.ok) return r;
+  await io.pause(900);
+  if (count(await readScreen(io, terminal)) > before) return { ok: false, reason: "unknown", note: `Claude Code doesn't know /${name}. A skill added after Claude started shows once it restarts.` };
+  return r;
+}
+
 /** Stops the running turn (the stop key, as Esc in the terminal). Never into a question. */
 export async function interrupt(io, terminal) {
   const now = await stateOf(io, terminal);

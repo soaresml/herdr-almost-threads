@@ -156,7 +156,7 @@ function drawBody(view, it, t, w) {
           : h_flex().w(96).h(64).rounded(10).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim))))))
         .when(Boolean(r.text), (x) => x.child(mdView(`u-${it.key}`, userText(r.text), t).raw_html(false)));
       return v_flex().w_full().items_end().gap(4).child(b)
-        .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(12).text_color(t.dim).child(spinnerIcon(11, t.dim)).child("Sending…")));
+        .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(12).text_color(t.dim).child(spinnerIcon(11, t.dim)).child(it.r.steer ? "Steered · Claude reads it at its next step" : "Sending…")));
     }
     case "hc": {
       const r = it.r;
@@ -177,10 +177,12 @@ function drawBody(view, it, t, w) {
         .child(div().font_family(MONO()).text_size(13).child(`${r.name}${r.args ? " " + r.args : ""}`))));
     }
     case "cmd": {
+      // A cut markdown preview ends before a table it would split (half a table shows as raw pipes).
+      const mdCut = (ls, n) => { let k = n; if (/^\s*\|/.test(ls[k] ?? "")) while (k > 0 && /^\s*\|/.test(ls[k - 1])) k--; return k || n; };
       const r = it.r, o = r.output;
       const lines = String(o.md ?? o.text ?? "").split("\n");
       const long = lines.length > 10;
-      const shown = it.open || !long ? lines : lines.slice(0, 8);
+      const shown = it.open || !long ? lines : lines.slice(0, o.md != null ? mdCut(lines, 8) : 8);
       return v_flex().w_full().gap(6).rounded(12).border_1().border_color(t.border).bg(t.surface).px(12).py(10).text_size(13)
         .child(h_flex().gap(8).items_center().text_color(t.muted)
           .child(icon("terminal", 14, t.dim)).child(div().font_family(MONO()).text_size(12.5).text_color(t.foreground).child(r.name))

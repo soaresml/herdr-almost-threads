@@ -32,7 +32,7 @@ export function slashMenu(view, t) {
   const rows = [];
   let lastGroup = null;
   m.items.forEach((c, i) => {
-    const group = c.skill ? "Skills" : "Commands";
+    const group = c.loose ? "Mentioned in the description" : c.skill ? "Skills" : "Commands";
     if (group !== lastGroup) { rows.push(div().px(12).pt(lastGroup ? 8 : 6).pb(4).text_size(12).text_color(t.dim).child(group)); lastGroup = group; }
     const on = i === m.at;
     const q = m.query.toLowerCase();

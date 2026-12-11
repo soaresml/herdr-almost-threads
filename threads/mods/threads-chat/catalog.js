@@ -85,6 +85,16 @@ export function parseCatalog(answer) {
   return { commands, models, agents: (a.agents ?? []).map((x) => ({ name: x.name, description: x.description ?? "" })), version: a.claude_code_version ?? null, mode: a.current_permission_mode ?? null };
 }
 
+/** The catalog with skills and commands found on disk that it lacks: one added since Claude Code
+ *  was last asked shows at once (the answer is kept 6 hours). */
+export function withFound(catalog, found = []) {
+  if (!catalog) return catalog;
+  const have = new Set(catalog.commands.map((c) => c.name));
+  const add = found.filter((f) => f.name && !have.has(f.name))
+    .map((f) => ({ name: f.name, description: String(f.description ?? ""), hint: f.hint ?? "", source: f.source, skill: Boolean(f.skill), terminal: false, aliases: [] }));
+  return add.length ? { ...catalog, commands: [...catalog.commands, ...add] } : catalog;
+}
+
 /** A SKILL.md's or command file's name and description from its frontmatter (the folder scan). */
 export function frontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text ?? ""));
@@ -131,9 +141,9 @@ export function menuItems(catalog, query, limit = 50) {
   return (catalog?.commands ?? [])
     .map((c) => ({ c, s: score(c) }))
     .filter((x) => x.s >= 0)
-    .sort((a, b) => a.s - b.s || Number(a.c.skill) - Number(b.c.skill) || a.c.name.localeCompare(b.c.name))
+    .sort((a, b) => Number(a.s > 3) - Number(b.s > 3) || Number(a.c.skill) - Number(b.c.skill) || a.s - b.s || a.c.name.localeCompare(b.c.name))
     .slice(0, limit)
-    .map((x) => x.c);
+    .map((x) => (x.s > 3 ? { ...x.c, loose: true } : x.c));
 }
 
 /** What the composer's text means for the menus: the / menu while it is one line starting with

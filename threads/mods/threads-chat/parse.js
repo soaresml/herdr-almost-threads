@@ -362,7 +362,12 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
   };
   const open = (rec) => { turn = { key: key("t", rec), steps: [], start: time(rec), end: time(rec), ms: null, interrupted: false }; };
 
-  for (const rec of records) {
+  for (let rec of records) {
+    // A message typed while Claude worked (a steer) is logged as an attachment when Claude takes it
+    // in: shown where it landed, as the person's message, splitting the turn there.
+    if (rec.type === "attachment" && rec.attachment?.type === "queued_command" && rec.attachment.commandMode === "prompt" && rec.attachment.prompt != null) {
+      rec = { ...rec, type: "user", message: { role: "user", content: rec.attachment.prompt } };
+    }
     const type = rec.type;
     if (type === "ai-title" && rec.aiTitle) { title = rec.aiTitle; continue; }
     if (type === "custom-title" && rec.customTitle) { title = rec.customTitle; continue; }
