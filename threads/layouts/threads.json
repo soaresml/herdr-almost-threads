@@ -10,6 +10,14 @@
   "terminal_padding": [10, 14],
   "preview": "layouts/threads.svg",
   "link_handlers": ["threads-files"],
+  "options": {
+    "usage_limits": {
+      "kind": "switch",
+      "label": "Usage limits in chat",
+      "description": "Shows Claude's 5-hour and 7-day limits in chat mode. This changes Claude Code's status line setting (statusLine in ~/.claude/settings.json): Threads saves what Claude sends there, then runs your own status line as before. Turning it off puts your setting back.",
+      "default": false
+    }
+  },
   "children": [
     {
       "id": "sidebar",

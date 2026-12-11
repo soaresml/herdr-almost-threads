@@ -42,7 +42,11 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   calls between them folded into lines you can open (diffs, commands and their output), code
   blocks with Copy, local command output as cards, other agents' messages folded. Type in the box
   below: `/` lists Claude Code's commands and skills, `@` the folder's files; chips show and pick
-  the model, effort and permission mode; a pasted or dropped picture sits where the cursor was, and
+  the model, effort and permission mode, and how full the context is (a click shows how far auto-compact
+  is). Turn on **Usage limits in chat** in Settings > Look to see the 5-hour and 7-day limits there
+  too: it puts a small relay in front of the status line command in Claude Code's settings.json
+  (your status line looks the same), and turning it off puts your setting back. Turn it off before
+  removing Threads. A pasted or dropped picture sits where the cursor was, and
   a click on one shows it large; Esc right after sending takes the message back into the box, as in
   the terminal. Messages sent while Claude works wait in a queue you can
   edit, steer in now or remove. Permission questions, Claude's multiple-choice questions and plans

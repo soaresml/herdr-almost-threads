@@ -2,13 +2,18 @@
 // no Herdr needed): node tests/chat.test.mjs
 // Fixtures in tests/fixtures/chat: real (trimmed) Claude Code session logs, screens read with hc
 // read, and an `initialize` answer, with paths and names replaced.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, splitMarkdown, buildTimeline, textLines, hcSender,
   duration, colorLine, editDiff, groupLabel, askQuestions, askAnswers, shortPath, isClaude,
 } from "../threads/mods/threads-chat/parse.js";
 import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
 import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey, contentToMessage, messageToContent, imageParts } from "../threads/mods/threads-chat/send.js";
+import { level, tokens, contextWindow, contextInfo, clock, countdown, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/threads-chat/usage.js";
 import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog, withFound } from "../threads/mods/threads-chat/catalog.js";
 
 let failed = 0;
@@ -402,6 +407,90 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
   check("a taken-back message is left out", tl.rows.filter((r) => r.kind === "user").map((r) => r.text), ["first", "sent again"]);
   check("and not in the history", tl.history, ["first", "sent again"]);
   check("a reply in between keeps both", buildTimeline([recs[0], recs[1], recs[2], { ...A([{ type: "text", text: "Two." }], "2026-12-11T00:00:03Z", "a1"), parentUuid: "u1" }, recs[4]]).rows.filter((r) => r.kind === "user").length, 3);
+}
+
+// Usage: the context, the limits, and the status line relay (usage.js, usage-relay.*)
+{
+  check("usage colours", [0, 69, 70, 89, 90, 100, NaN].map(level), ["", "", "warn", "warn", "bad", "bad", ""]);
+  check("token counts", [840, 1000, 197000, 199600, 999999, 1000000, 1250000, 12000000].map(tokens), ["840", "1K", "197K", "200K", "1M", "1M", "1.3M", "12M"]);
+  check("window from the status line", contextWindow({ saved: { context_window: { context_window_size: 1000000 } }, used: 5000 }), 1000000);
+  check("window from [1m]", contextWindow({ model: "claude-opus-5-5[1m]", used: 5000 }), 1000000);
+  check("window from what's used", contextWindow({ used: 250000 }), 1000000);
+  check("window from the screen's share", [contextWindow({ used: 197000, screenPct: 20 }), contextWindow({ used: 40000, screenPct: 20 })], [1000000, 200000]);
+  check("window by default", contextWindow({ used: 50000 }), 200000);
+  check("window by model", [contextWindow({ model: "claude-haiku-5-5", used: 5000 }), contextWindow({ model: "claude-sonnet-4-5-20250929", used: 5000 })], [1000000, 200000]);
+  check("context numbers", contextInfo(197000, 1000000), { used: 197000, window: 1000000, pct: 20, compactAt: 967000, left: 770000 });
+  check("context past auto-compact", contextInfo(180000, 200000), { used: 180000, window: 200000, pct: 90, compactAt: 167000, left: 0 });
+  const now = Date.UTC(2026, 11, 11, 15, 28, 0);
+  check("countdown", [countdown(now + (4 * 60 + 2) * 60000, now), countdown(now + 3 * 3600000, now), countdown(now + 18 * 60000 - 5000, now),
+    countdown(now + 30000, now), countdown(now - 1000, now), countdown(now + (26 * 60) * 60000, now)],
+  ["in 4 h 2 min", "in 3 h", "in 18 min", "in under a minute", null, "in 1 d 2 h"]);
+  const at = new Date(2026, 11, 10, 9, 5).getTime();
+  check("reset clock", [clock(at), clock(at, true)], ["09:05", "Thu 09:05"]);
+  check("limit from the status line", limitOf({ used_percentage: 23.6, resets_at: 1797000000 }, 1797000000 * 1000 - 1), { pct: 24, level: "", resetsAt: 1797000000000, passed: false });
+  check("a limit past its reset", limitOf({ used_percentage: 93, resets_at: 100 }, 200000).passed, true);
+  check("no limit", [limitOf(null), limitOf({ resets_at: 5 })], [null, null]);
+  const saved = readSaved(JSON.stringify({ at: 5, session_id: "s1", rate_limits: { five_hour: { used_percentage: 72, resets_at: 2e9 }, seven_day: { used_percentage: 91, resets_at: 2e9 } }, context_window: { context_window_size: 200000 } }), 0);
+  check("saved file", [saved.session, saved.five.level, saved.seven.level, saved.context_window.context_window_size], ["s1", "warn", "bad", 200000]);
+  check("saved file, broken", [readSaved("{"), readSaved(""), readSaved(null)], [null, null, null]);
+
+  const relay = 'node "C:/h/mods/threads-chat/usage-relay.cjs" "C:/h/data/threads-chat/usage"';
+  check("relay command", [relayCommand(relay, 'node "C:/x/hud.js"'), relayCommand(relay, "a && b"), relayCommand(relay, "")],
+    [`${relay} | node "C:/x/hud.js"`, `${relay} | (a && b)`, `${relay} --quiet`]);
+  check("own command back", [ownCommand(relayCommand(relay, 'node "C:/x/hud.js"')), ownCommand(relayCommand(relay, "a && b")), ownCommand(`${relay} --quiet`), ownCommand("node hud.js")],
+    ['node "C:/x/hud.js"', "a && b", null, null]);
+  check("relay known", [isRelay(relay), isRelay("python3 \"/home/me/.config/herdr-app/mods/threads-chat/usage-relay.py\" x"), isRelay("node hud.js")], [true, true, false]);
+
+  // Claude's settings.json: only statusLine changes, and off gives the text back as it was.
+  const lf = '{\n  "model": "opus",\n  "statusLine": {\n    "type": "command",\n    "command": "node \\"C:/x/hud.js\\"",\n    "padding": 0\n  },\n  "env": { "A": "1" }\n}\n';
+  const w1 = wrapSettings(lf, relay);
+  check("wrap: the command goes behind the relay", JSON.parse(w1.text).statusLine, { type: "command", command: `${relay} | node "C:/x/hud.js"`, padding: 0 });
+  check("wrap: the rest stays", [w1.text.startsWith('{\n  "model": "opus",\n  "statusLine": {\n    "type"'), w1.text.endsWith('\n  },\n  "env": { "A": "1" }\n}\n'), w1.text.includes("\r")], [true, true, false]);
+  check("wrap: the old value kept as written", w1.original, '{\n    "type": "command",\n    "command": "node \\"C:/x/hud.js\\"",\n    "padding": 0\n  }');
+  check("wrap twice: nothing to do", wrapSettings(w1.text, relay), { same: true });
+  check("unwrap: byte for byte", unwrapSettings(w1.text, w1.original).text, lf);
+  const later = w1.text.replace('"opus"', '"sonnet"');
+  check("unwrap after other changes: only statusLine", unwrapSettings(later, w1.original).text, lf.replace('"opus"', '"sonnet"'));
+  check("unwrap without the saved value", unwrapSettings(w1.text, undefined).text, lf);
+  const theirs = w1.text.replace(/"command": "[^\n]*"/, '"command": "my-new-line"');
+  check("unwrap leaves a status line they changed since", unwrapSettings(theirs, w1.original), { same: true });
+  const crlf = '\ufeff{\r\n    "theme": "dark",\r\n    "hooks": { "Stop": [] }\r\n}';
+  const w2 = wrapSettings(crlf, relay);
+  check("wrap without a status line: added in the file's way", [w2.original, w2.text.startsWith('\ufeff{\r\n    "theme": "dark",\r\n    "hooks": { "Stop": [] },\r\n    "statusLine": {\r\n        "type": "command",'), w2.text.replace(/\r\n/g, "").includes("\n")], [null, true, false]);
+  check("wrap without a status line: the relay alone", JSON.parse(w2.text.slice(1)).statusLine.command, `${relay} --quiet`);
+  check("unwrap: the added member goes", unwrapSettings(w2.text, null).text, crlf);
+  check("nested statusLine isn't the setting", JSON.parse(wrapSettings('{"x":{"statusLine":1}}', relay).text).x, { statusLine: 1 });
+  check("only statusLine, then none", unwrapSettings(wrapSettings('{}', relay).text, null).text, "{}");
+  check("not JSON: left alone", [Boolean(wrapSettings('{ // c\n}', relay).error), Boolean(unwrapSettings("[1]", null).error)], [true, true]);
+  check("no file: made", JSON.parse(wrapSettings(null, relay).text).statusLine.command, `${relay} --quiet`);
+  check("members", members('{ "a": "x\\"}", "b": [1, {"c": 2}], "d": true }').list.map((m) => m.key), ["a", "b", "d"]);
+
+  // The relay itself: passes the text on unchanged (the next command reads it), keeps one file.
+  const tmp = mkdtempSync(join(tmpdir(), "relay-"));
+  const input = JSON.stringify({ session_id: "abc-123", model: { id: "claude-opus-5-5" }, cwd: "C:/secret", rate_limits: { five_hour: { used_percentage: 24, resets_at: 1797000000 } }, context_window: { context_window_size: 1000000, used_percentage: 20 } });
+  const cjs = fileURLToPath(new URL("../threads/mods/threads-chat/usage-relay.cjs", import.meta.url));
+  const out = spawnSync("node", [cjs, tmp], { input });
+  const kept = JSON.parse(readFileSync(join(tmp, "abc-123.json"), "utf8"));
+  check("relay passes it on", out.stdout.toString(), input);
+  check("relay keeps the limits and the window, not the rest", [kept.session_id, kept.rate_limits.five_hour.used_percentage, kept.context_window.context_window_size, "cwd" in kept], ["abc-123", 24, 1000000, false]);
+  check("relay --quiet prints nothing", spawnSync("node", [cjs, tmp, "--quiet"], { input }).stdout.toString(), "");
+  check("relay with no JSON still passes it on", spawnSync("node", [cjs, tmp], { input: "hello" }).stdout.toString(), "hello");
+  // Piped to their command in a shell, as Claude Code runs it: their output is the output.
+  writeFileSync(join(tmp, "hud.cjs"), 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>process.stdout.write("HUD "+JSON.parse(s).model.id));');
+  const piped = spawnSync(relayCommand(`node "${cjs}" "${tmp}"`, `node "${join(tmp, "hud.cjs")}"`), { input, shell: true });
+  check("relay, then their status line", piped.stdout.toString(), "HUD claude-opus-5-5");
+  const py = ["python3", "python"].find((p) => spawnSync(p, ["-c", "print('ok')"]).stdout?.toString().trim() === "ok");
+  if (py) {
+    rmSync(join(tmp, "abc-123.json"));
+    const r = spawnSync(py, [fileURLToPath(new URL("../threads/mods/threads-chat/usage-relay.py", import.meta.url)), tmp], { input });
+    check("python relay", [r.stdout.toString(), JSON.parse(readFileSync(join(tmp, "abc-123.json"), "utf8")).rate_limits.five_hour.used_percentage], [input, 24]);
+  }
+  if (process.platform === "win32") {
+    rmSync(join(tmp, "abc-123.json"), { force: true });
+    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("../threads/mods/threads-chat/usage-relay.ps1", import.meta.url)), tmp], { input });
+    check("powershell relay", [r.stdout.toString(), JSON.parse(readFileSync(join(tmp, "abc-123.json"), "utf8")).rate_limits.five_hour.used_percentage], [input, 24]);
+  }
+  rmSync(tmp, { recursive: true, force: true });
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

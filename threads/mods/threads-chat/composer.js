@@ -3,13 +3,14 @@
 // question), and what stands at the end of the timeline with buttons on it, so outside the
 // virtual list: the permission waiting on a tool, the plan to approve, the queued messages.
 // Drawing only: every handler calls back into the view (main.js).
-import { div, svg } from "gpui-kit";
+import { div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, Textarea, Input, TextView } from "gpui-base";
 import { icon, ICON } from "./model.js";
 import { optionLabel } from "./live.js";
 import { modelLabel, askQuestions, shortPath } from "./parse.js";
 import { opensInTerminal } from "./catalog.js";
 import { MONO, C } from "./timeline.js";
+import { level, tokens, contextWindow, contextInfo, clock, countdown } from "./usage.js";
 
 const kbd = (t, s) => div().flex_none().px(4).min_w(18).h(16).rounded(4).border_1().border_b_2().border_color(t.input)
   .text_size(11).text_color(t.muted).flex().items_center().justify_center().child(s);
@@ -159,6 +160,84 @@ const imageToken = (view, t) => (tok) => h_flex().h(Math.max(16, (tok.line_heigh
   .bg(tok.selected ? t.selected : t.raised).text_size(12).text_color(t.foreground)
   .child(icon("image", 11, t.muted)).child(tok.token.label || "Image");
 
+// Usage colours: 70% amber, 90% red (chip text, numbers, bars); the ring's own blue below that.
+const TONE = { "": null, warn: "#e5b34f", bad: "#ff7b73" };
+const BAR = { "": "#5b7cf6", warn: "#e5b34f", bad: "#e5534b" };
+const RING = { "": "#8fa6ff", warn: "#e5b34f", bad: "#e5534b" };
+
+/** What the chips and the card show: the context (from the log, its window from the status line
+ *  when saved), and the limits when "Usage limits in chat" is on and Claude has sent them. */
+function usageOf(view) {
+  const line = view.line ?? {};
+  const saved = view.limitsOn ? view.limits : null;
+  const size = contextWindow({ saved, model: view.model, used: view.usage, screenPct: line.context });
+  const info = view.usage ? contextInfo(view.usage, size) : null;
+  return { ctx: info && { ...info, level: level(info.pct) }, five: saved?.five ?? null, seven: saved?.seven ?? null, saved };
+}
+
+/** The context ring: 18 px, a 2.4 px stroke, filled clockwise from the top. */
+function ring(pct, lvl) {
+  const r = 7, c = 9, sw = 2.4;
+  const full = () => PathBuilder.stroke(sw).move_to(c, c - r).arc_to(r, r, 0, false, true, c, c + r).arc_to(r, r, 0, false, true, c, c - r);
+  const a = Math.max(0, Math.min(100, pct)) / 100 * Math.PI * 2;
+  const arc = pct >= 100 ? full() : PathBuilder.stroke(sw).move_to(c, c - r).arc_to(r, r, 0, pct > 50, true, c + r * Math.sin(a), c - r * Math.cos(a));
+  return div().size(18).flex_none().relative()
+    .child(div().absolute().inset_0().child(globalThis.window.paint_path(full().build(), "#34343a")))
+    .when(pct > 0, (d) => d.child(div().absolute().inset_0().child(globalThis.window.paint_path(arc.build(), RING[lvl]))));
+}
+
+/** A usage bar: 6 px, its fill in the share's colour; `tick` marks a share (auto-compact). */
+function meter(pct, lvl, tick = null) {
+  return div().relative().w_full().h(10).my(3)
+    .child(div().absolute().left(0).right(0).top(2).h(6).rounded(3).bg("#2c2c31").overflow_hidden()
+      .child(div().h_full().rounded(3).bg(BAR[lvl]).w(`${Math.max(0, Math.min(100, pct))}%`)))
+    .when(tick != null, (d) => d.child(div().absolute().top(0).h(10).w(2).bg("#ffffff8c").left(`${Math.max(0, Math.min(99.5, tick))}%`)));
+}
+
+/** The usage card (A): above the chips, fading in with a 4 px rise; Esc or a press outside closes. */
+function usageCard(view, t, w, u) {
+  const on = Boolean(view.usageOn);
+  const head = (s) => div().text_size(13).font_weight(500).text_color(t.dim).child(s);
+  const kv = (k, v) => h_flex().w_full().gap(10).justify_between().text_size(13.5).text_color(t.muted)
+    .child(div().child(k)).child(div().flex_none().font_weight(500).text_color(t.foreground).child(v));
+  const big = (s, lvl, sub) => h_flex().gap(6).items_baseline()
+    .child(div().text_size(20).font_weight(600).text_color(TONE[lvl] ?? t.foreground).child(s))
+    .when(Boolean(sub), (h) => h.child(div().text_size(13).text_color(t.dim).child(sub)));
+  const section = (first, kids) => v_flex().w_full().when(!first, (v) => v.mt(12).pt(12).border_t_1().border_color(t.border)).children(kids);
+  const now = Date.now();
+  const limit = (name, x, withCountdown) => {
+    const lvl = x.passed ? "" : x.level, pct = x.passed ? 0 : x.pct;
+    const when = x.resetsAt == null ? "—" : !withCountdown ? clock(x.resetsAt, true)
+      : x.passed ? `${clock(x.resetsAt)} (reset)` : `${clock(x.resetsAt)} (${countdown(x.resetsAt, now)})`;
+    return [head(name), big(`${pct}%`, lvl), meter(pct, lvl), kv("Resets", when)];
+  };
+  const parts = [];
+  const c = u.ctx;
+  if (c) parts.push(section(true, [head("Context"), big(tokens(c.used), c.level, `/ ${tokens(c.window)} · ${c.pct}%`),
+    meter(c.pct, c.level, c.compactAt / c.window * 100), kv("Until auto-compact", c.left > 0 ? tokens(c.left) : "Next reply")]));
+  const r = view.relay;
+  const note = (s) => div().mt(2).text_size(12.5).text_color(t.muted).child(s);
+  if (!view.limitsOn) {
+    parts.push(section(!c, [head("5-hour and 7-day limits"),
+      h_flex().id("usage-turn-on").mt(4).gap(6).items_center().text_size(13.5).text_color(t.accent).cursor_pointer().hover((s) => s.underline())
+        .on_click((_e, cx) => view.openUsageSettings(cx)).child(icon("settings", 13, t.accent)).child("Turn on usage limits"),
+      div().mt(2).text_size(12).text_color(t.dim).child("In Settings > Look. It changes Claude's status line setting.")]));
+  } else if (r?.error && r.on) {
+    parts.push(section(!c, [head("5-hour and 7-day limits"), note(r.error)]));
+  } else if (!u.five && !u.seven) {
+    parts.push(section(!c, [head("5-hour and 7-day limits"), note(u.saved ? "Claude doesn't report limits for this account" : "Shown after Claude's next reply")]));
+  } else {
+    if (u.five) parts.push(section(parts.length === 0, limit("5-hour limit", u.five, true)));
+    if (u.seven) parts.push(section(parts.length === 0, limit("7-day limit", u.seven, false)));
+  }
+  return div().absolute().right(10).bottom_full().pb(8)
+    .child(v_flex().id("usage-card").relative().top(on ? 0 : 4).opacity(on ? 1 : 0)
+      .transition("opacity", { duration: 150, easing: "ease-out" }).transition("top", { duration: 150, easing: "ease-out" })
+      .w(Math.min(340, w - 20)).px(16).py(14).rounded(14).bg(t.popover).border_1().border_color("#ffffff26").shadow_lg()
+      .on_mouse_down_out((_e, cx) => view.closeUsage(cx, true))
+      .children(parts));
+}
+
 /** The composer: the text, then the chips (attach, model, effort, permission mode, context)
  *  and on the right Stop (while Claude works) and Send, which queues while it works. */
 export function composer(view, t, w) {
@@ -183,8 +262,9 @@ export function composer(view, t, w) {
     ? Input.new(view.single).w_full().text_size(14).text_color(t.foreground)
     : Textarea.new(view.input).w_full().text_size(14).text_color(t.foreground).token(imageToken(view, t))
       .on_token_click((e, cx) => { const i = view.images.indexOf(e.token.text); if (i >= 0) view.openPreview(view.images, i, cx); });
-  const ctx = line.context != null ? `${line.context}%` : view.usage ? `${Math.round(view.usage / 1000)}k` : null;
+  const u = usageOf(view);
   return v_flex().w_full().rounded(16).bg(t.surface).border_1().border_color("#ffffff12").relative()
+    .when(Boolean(view.usageOpen), (v) => v.child(usageCard(view, t, w, u)))
     .when(view.images.length > 0, (v) => v.child(attachRow(view, t)))
     .when(Boolean(view.editing), (v) => v.child(h_flex().px(16).pt(10).gap(6).text_size(12).text_color(t.dim)
       .child(icon("pencil", 12)).child("Editing a queued message ·")
@@ -198,7 +278,11 @@ export function composer(view, t, w) {
       .child(chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.cycleMode(cx),
         "Permission mode: click for the next one (Shift+Tab in the terminal)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working))
       .child(div().flex_1())
-      .when(Boolean(ctx), (h) => h.child(chip("ctx", [div().text_size(12).child(ctx)], () => {}, "Context used")))
+      .when(Boolean(u.ctx), (h) => h.child(chip("ctx", [ring(u.ctx.pct, u.ctx.level), div().child(tokens(u.ctx.used))], (_e, cx) => view.toggleUsage(cx),
+        `Context: ${tokens(u.ctx.used)} of ${tokens(u.ctx.window)}`, TONE[u.ctx.level])))
+      .when(!u.ctx && line.context != null, (h) => h.child(chip("ctx", [div().text_size(12).child(`${line.context}%`)], (_e, cx) => view.toggleUsage(cx), "Context used")))
+      .when(Boolean(u.five), (h) => h.child(chip("five", [div().child(`5h ${u.five.passed ? 0 : u.five.pct}%`)], (_e, cx) => view.toggleUsage(cx),
+        "5-hour limit", TONE[u.five.passed ? "" : u.five.level])))
       .when(working, (h) => h.child(stop))
       .child(send));
 }

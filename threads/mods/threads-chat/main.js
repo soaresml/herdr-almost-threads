@@ -7,7 +7,7 @@
 // while the window can't be seen. props.part "pick": the popup that picks which agent of the tab.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, InputState, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
-import { theme, layout, shared, setShared, props, terminals, agents, window, hc, exec, appHome, home, watchFolder, closeOverlay, pickFiles, checking, settings, readTextFile, writeTextFile } from "herdr";
+import { theme, layout, shared, setShared, props, terminals, agents, window, hc, exec, run, appHome, home, watchFolder, closeOverlay, pickFiles, checking, settings, readTextFile, writeTextFile } from "herdr";
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { threads, currentThread, icon, programIcon, agentTitle, folderLabel } from "./model.js";
 import { find, mentionText, showTerminal, showChat } from "./actions.js";
@@ -17,6 +17,8 @@ import * as S from "./send.js";
 import { parseCatalog, fallbackCatalog, withFound, frontmatter, menuItems, menuOf, fileItems, opensInTerminal } from "./catalog.js";
 import { Log, findSession } from "./reader.js";
 import { COL, items as listItems, draw, gapOf, padOf, idOf } from "./timeline.js";
+import { syncRelay, relayResult, limitsOn, usageDir } from "./relay.js";
+import { readSaved } from "./usage.js";
 import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
 const QUEUE = "threads.chat.queue";
@@ -54,6 +56,8 @@ export default class Chat extends View {
     if (this.part === "pick") return;
     this.addr = null;
     this.reset(null);
+    // "Usage limits in chat": Claude's status line follows the switch even while chat is hidden.
+    if (!checking()) syncRelay();
     this.list = VirtualListScrollHandle.new();
     this.menuScroll = ScrollHandle.new();   // the / and @ menus: kept on the chosen row
     // The textarea's own placeholder: drawn inside it, so it gives way to text being composed with
@@ -88,6 +92,7 @@ export default class Chat extends View {
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0;
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
     this.preview = null; this.withdrawn = new Set(); this.takingBack = false;
+    this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
     this.watchHandle?.cancel(); this.watchHandle = null;
   }
@@ -194,8 +199,11 @@ export default class Chat extends View {
       const line = statusLine(screen);
       if (line.model || line.mode) this.line = { ...this.line, ...Object.fromEntries(Object.entries(line).filter(([, v]) => v != null)) };
       if (status !== "working" && status !== "blocked") this.takeBack(screen, cx);
+      await this.readLimits();
       changed = true;
     }
+    // The switch's change landed (or failed): its result shows in the usage card.
+    if (relayResult() !== this.relay) { this.relay = relayResult(); changed = true; }
     // The queue: the next message once Claude is free.
     const q = this.queue();
     if (q.length && !gone && !this.sending && status !== "working" && status !== "blocked" && this.editing == null) {
@@ -498,6 +506,7 @@ export default class Chat extends View {
       else this.preview.at = (this.preview.at + (k === "right" ? 1 : this.preview.paths.length - 1)) % this.preview.paths.length;
       cx.stop_propagation(); cx.notify(); return true;
     }
+    if (this.usageOpen && k === "escape") { this.closeUsage(cx); cx.stop_propagation(); return true; }
     const m = this.menu;
     if (m && m.items.length && (k === "up" || k === "down")) {
       m.at = (m.at + (k === "down" ? 1 : m.items.length - 1)) % m.items.length; this.menuJump = true; cx.stop_propagation(); cx.notify(); return true;
@@ -632,6 +641,39 @@ export default class Chat extends View {
     const d = this.dialog;
     if (!d || Date.now() - this.dialogAt < 400) return;
     this.busy(cx, async (io) => { const r = await S.answer(io, this.addr, d.sig, n); this.dialog = null; return r; });
+  }
+
+  /** The limits Claude's status line last sent for this session (the relay's file): read with the
+   *  screen, so as often as that (2 s while Claude works, 20 s otherwise), and when the card opens. */
+  async readLimits() {
+    if (!limitsOn() || !this.sess?.id) return false;
+    const text = await readTextFile(`${usageDir()}/${this.sess.id}.json`).catch(() => null);
+    if (text === this.limitsText) return false;
+    this.limitsText = text; this.limits = readSaved(text);
+    return true;
+  }
+
+  /** The usage card, from either chip: open it (fading in), or close it. A press outside closes it
+   *  first, so the chip's own click right after doesn't open it again. */
+  toggleUsage(cx) {
+    if (this.usageOpen) return this.closeUsage(cx);
+    if (Date.now() - this.usageClosedAt < 300) return;
+    this.usageOpen = true; this.usageOn = false; cx.notify();
+    cx.timer.after(16, (cx) => { if (this.usageOpen) { this.usageOn = true; cx.notify(); } });
+    cx.spawn(async (cx) => { if (await this.readLimits()) cx.notify(); });
+  }
+
+  closeUsage(cx, outside = false) {
+    if (!this.usageOpen) return;
+    this.usageOpen = false; this.usageOn = false;
+    if (outside) this.usageClosedAt = Date.now();
+    cx.notify();
+  }
+
+  /** "Turn on usage limits": Settings > Look, where the layout's switch is. */
+  openUsageSettings(cx) {
+    this.closeUsage(cx);
+    run("app.settings", { section: "look" });
   }
 
   stopTurn(cx) {
@@ -886,6 +928,8 @@ export default class Chat extends View {
   render(cx) {
     if (this.part === "pick") return this.picker(cx);
     const t = theme();
+    this.limitsOn = limitsOn();
+    if (!checking()) syncRelay();
     const shown = shownNow();
     if (shown && !this.loop && !checking()) this.start(cx);
     if (!shown && this.loop) this.stop();

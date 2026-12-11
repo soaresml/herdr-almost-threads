@@ -555,7 +555,7 @@ English.
     under the box), each picture a token in it where it was pasted or dropped ("Image k" on
     `raised`, radius 5; ✕ on a chip takes its token out, deleting a token takes its chip); a 44 px row of 28 px chips (13 px `muted`, radius 6): `image` (attach),
     the model and effort (picks), the permission mode (Ask first, Accept edits, Auto in `working`,
-    Plan in #9fb4ff, Full access; a click is Shift+Tab), the context used on the right; then Stop
+    Plan in #9fb4ff, Full access; a click is Shift+Tab), the usage chips on the right; then Stop
     (32 px round `blocked`, a white square) while it works, and Send (32 px round, `accent` when
     there is something to send: `arrow-up`, `list-plus` while it works). Enter sends, Shift+Enter
     is a new line; while Claude works Enter queues and Ctrl+Enter steers (a hint under the box says
@@ -570,6 +570,30 @@ English.
     Another dropped file goes in as @path. The textarea takes ↑ ↓ Tab Esc as its own actions, so
     in the composer (key context ThreadsChat) they are bound to the chat's, which hand a key back
     when the menus and the history don't want it.
+  - Usage (usage.js): on the right of the chip row, the context (an 18 px ring, 2.4 px stroke on
+    #34343a, filled clockwise from the top in #8fa6ff, then the tokens used: 197K) and, with
+    "Usage limits in chat" on, the 5-hour limit (5h 24%). 70% turns a chip, number or bar amber
+    (#e5b34f; text), 90% red (#ff7b73 text, #e5534b bars). Either chip opens a card above them (10
+    px from the right, 8 px up, at most 340 px, `popover`, 1 px #ffffff26, radius 14, padding 14 /
+    16; 150 ms fade and 4 px rise; Esc or a press outside closes it): Context (197K / 1M · 20%, a
+    6 px bar on #2c2c31 in #5b7cf6, a 2 px tick where auto-compact starts, Until auto-compact), then
+    5-hour limit (%, bar, Resets 19:30 (in 4 h 2 min)) and 7-day limit (%, bar, Resets Thu 09:00);
+    sections 12 px apart with a `border` line, titles 13 px `dim`, numbers 20 px semibold. The
+    tokens are the last reply's; the window is the status line's when saved, else 1M for Claude 5
+    models, [1m] or more than 200K used, else 200K; auto-compact starts 33K before the end (20K
+    for the summary, a 13K buffer, as /context's Autocompact buffer). With the switch off the card
+    says Turn on usage limits (opens Settings > Look) and guesses no limits.
+  - "Usage limits in chat" (the layout's `usage_limits` switch, off by default; relay.js): Claude
+    Code hands the limits only to its status line command, so on puts Threads' relay in front of
+    that command in Claude's settings.json (CLAUDE_CONFIG_DIR's, else ~/.claude's):
+    `node ".../usage-relay.cjs" "<data>/threads-chat/usage" | <their command>` (`--quiet` alone
+    when they had none; Python or PowerShell when there is no node). The relay passes the text on
+    unchanged, so their status line prints as before, and keeps rate_limits and the window in
+    `<session>.json`. Only statusLine changes; the file is backed up first; off writes the old
+    value back as it was (the whole file byte for byte when nothing else changed since) and leaves
+    a status line they changed since alone. Claude Code reloads its settings, so running sessions
+    follow. The chat reads the session's file with the screen (2 s while Claude works, 20 s
+    otherwise) and when the card opens.
   - Drawers grow from the box's top edge (22 px in, top corners 16, `popover`, 1 px `input`, 17 px
     behind the box; 150 ms fade and 4 px rise): the / menu (Commands, Skills, then those only
     mentioned in the description; each a 32 px row: name with the match in `accent`, argument hint
