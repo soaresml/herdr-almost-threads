@@ -74,7 +74,7 @@ export default class Chat extends View {
     this.sess = null; this.sessAt = 0; this.log = null; this.loading = false;
     this.rows = []; this.tl = null; this.dirty = true; this.readAt = 0;
     this.screenAt = 0; this.dialog = null; this.dialogAt = 0; this.dialogKind = null; this.line = {}; this.spin = null;
-    this.status = null; this.pending_sends = []; this.note = null; this.sending = false;
+    this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0;
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
@@ -139,6 +139,9 @@ export default class Chat extends View {
     const moved = status !== this.status;
     this.status = status;
     let changed = moved;
+    // Claude left its terminal (the shell is still there): nothing is read off it or sent to it.
+    const gone = Boolean(k) && !isClaude(k) && !isClaude(a);
+    if (gone !== Boolean(this.gone)) { this.gone = gone; changed = true; }
     // Which session: again every few seconds (/clear and /resume start another).
     if (!this.sess || now - this.sessAt > 5000) {
       this.sessAt = now;
@@ -169,7 +172,7 @@ export default class Chat extends View {
     }
     // The screen: the question while it asks, the spinner while it works, the status lines.
     const every = status === "working" ? 2000 : status === "blocked" ? 1500 : 20000;
-    if (moved || now - this.screenAt > every) {
+    if (!gone && (moved || now - this.screenAt > every)) {
       this.screenAt = now;
       const screen = await S.readScreen(ioOf(cx), addr);
       const d = status === "blocked" ? parseDialog(screen) : null;
@@ -183,7 +186,7 @@ export default class Chat extends View {
     }
     // The queue: the next message once Claude is free.
     const q = this.queue();
-    if (q.length && !this.sending && status !== "working" && status !== "blocked" && this.editing == null) {
+    if (q.length && !gone && !this.sending && status !== "working" && status !== "blocked" && this.editing == null) {
       const m = asMessage(q[0]);
       this.sending = true;
       const r = await S.sendText(ioOf(cx), addr, m.text, { images: m.images });
@@ -808,6 +811,10 @@ export default class Chat extends View {
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
       .when(Boolean(tail), (v) => v.child(tail))
       .when(Boolean(queued(this, t, w)), (v) => v.child(queued(this, t, w)))
+      .when(Boolean(this.gone), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(12).text_color(t.muted).child(icon("circle-x", 12)).child("Claude has exited in this terminal")
+        .child(div().id("gone-term").text_color(t.foreground).underline().cursor_pointer().on_click((_e, cx) => this.toTerminal(cx)).child("Show the terminal"))))
+      .when(Boolean(this.readError) && hasRows, (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(12).text_color(t.muted).child(icon("circle-alert", 12))
+        .child(div().flex_1().min_w(0).truncate().child(`Can't read new messages: ${this.readError} · trying again`))))
       .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(12).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
         .child(div().id("note-x").cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.note = null; cx.notify(); }).child(icon("x", 12)))))
       .child(v_flex().id("composer-keys").w(w).on_key_down((e, cx) => this.keyDown(e, cx))

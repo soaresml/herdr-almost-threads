@@ -335,7 +335,7 @@ export function showTerminal(tab = activeTab()) {
   if (pane) run("pane.focus", { pane: pane.pane });
 }
 
-/** The 聊天｜終端 switch and its key: chat with the focused Claude agent, or back. */
+/** The Chat | Terminal switch and its key: chat with the focused Claude agent, or back. */
 export function toggleChat() {
   const tab = activeTab();
   if (chatOf(tab)) { showTerminal(tab); return; }

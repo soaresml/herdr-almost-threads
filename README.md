@@ -38,12 +38,16 @@ Made for Windows. macOS and Linux should mostly work but are untested.
 - **Header.** The space and its tabs as Herdr's tab bar (switch, rename, drag to reorder, close,
   +), the shown tab's state and the panel toggles.
 - **Chat mode** (`Ctrl+Shift+K`). A Claude Code tab can show as a conversation instead of its
-  terminal: your messages and Claude's replies, each turn's tool calls folded into one line you can
-  open, code blocks with Copy, other agents' messages folded. Type and send from a box; messages
-  sent while Claude works wait in a queue you can edit; a permission question becomes buttons in
-  place of the box. Claude keeps running in its terminal the whole time, so switching back and
-  forth costs nothing, and each tab remembers which it shows. It reads Claude Code's session log
-  (with `node`, Python or PowerShell) only while the chat shows.
+  terminal, laid out like T3 Code's chat: your messages and Claude's replies, each turn's tool
+  calls folded into one "Worked for…" line you can open (diffs, commands and their output), code
+  blocks with Copy, local command output as cards, other agents' messages folded. Type in the box
+  below: `/` lists Claude Code's commands and skills, `@` the folder's files; chips show and pick
+  the model, effort and permission mode. Messages sent while Claude works wait in a queue you can
+  edit, steer in now or remove. Permission questions, Claude's multiple-choice questions and plans
+  to approve show as buttons, and typing a reply declines with your own words. Commands that draw
+  in the terminal (`/resume`) switch to it. Claude keeps running in its terminal the whole time, so
+  switching back and forth costs nothing, and each tab remembers which it shows. It reads Claude
+  Code's session log (with `node`, Python or PowerShell) and screen only while the chat shows.
 - **Details card.** Machine, folder, branch ↑↓, changed lines, the pull request, sub-agents and
   time, with Open in VS Code and × at the top right.
 - **Sub-agents side panel.** The tab's agents as a tree: each sub-agent a two-line card on a

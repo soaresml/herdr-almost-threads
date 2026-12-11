@@ -205,7 +205,7 @@ Right of that:
   view. The sidebar still lists every space's tabs with their details; the strip is the quick
   way between the tabs at hand, and the only one with the sidebar hidden. On the right, the
   shown tab's state spelled out (Working 2m / Needs approval / Done; sub-agents are the
-  details card's and the sidebar's to show), then, for a tab with a Claude Code agent, the 聊天｜終端
+  details card's and the sidebar's to show), then, for a tab with a Claude Code agent, the Chat｜Terminal
   switch (see "Chat mode"), then two 30 px toggles, as in T3 Code: details card
   (`square-menu`) and side panel (`panel-right`), lit while open (a split stays Herdr's own,
   Ctrl+Shift+E). Then, on Windows and Linux, a divider and the window buttons (close
@@ -463,82 +463,125 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 ### Chat mode
 
 A tab whose agent runs Claude Code can show as a conversation in place of its terminals. Claude
-keeps running in its terminal; the chat reads its session log and types into it, so switching back
-and forth never restarts or interrupts it. Peek and the side panel stay terminals.
+keeps running in its terminal; the chat reads its session log and its screen and types into it, so
+switching back and forth never restarts or interrupts it. Peek and the side panel stay terminals.
+The look follows T3 Code's chat (the approved mock-up: a 736 px column, 14 px text); its words are
+English.
 
 - **The switch**, in the header before the two toggles: a pill (`surface`, 1 px `input`, radius 8,
-  2 px padding and gap) of two 12 px segments, 聊天 and 終端, the shown one on `raised` in
+  2 px padding and gap) of two 12 px segments, Chat and Terminal, the shown one on `raised` in
   `foreground`, the other `dim`. Only for a tab with a Claude agent. With more than one Claude agent
   in the tab and the chat shown, a 22 px `chevron-down` after it lists them (a 240 px popup,
   `threads-chat` `{part: "pick"}`); the chat first shows the focused one. Ctrl+Shift+K
   (`threads-header.chat`) switches too. Each tab keeps its choice (shared `threads.chat`, `{tab:
-  address}`), across restarts; a chat whose agent ended goes back to the terminals. A click that
+  address}`), across restarts; a chat whose terminal ended goes back to the terminals. A click that
   looks at an agent in such a tab (`jumpTo`) moves the chat to it if it runs Claude, else shows the
   terminals.
 - **How**: the layout's `view` stack holds `main` (the tab's panes) and `chat` (`threads-chat`,
   padding [6, 8]); threads-header's 300 ms timer (`actions.js` `guardChat`) selects the one the
-  shown tab chose. Files expanded (F11) hides the stack whichever shows.
-- **The chat**: `surface`, radius 8. A column 600 px wide at most (40 px less than the pane),
-  centred; the list under it spans the pane, its scrollbar at the pane's edge. 18 px from the top:
-  - Your messages: right, a bubble at most 80% wide, `popover`, 1 px `border`, radius 12, 12×8 px
-    padding, 13.5 px on 22 px lines; a pasted image is a chip (`image` 圖片 ×n) in it. A message
-    sent from here shows at once at 60% until the log has it (2 minutes at most).
-  - Another agent's message (`hc send`): left, at most 85% wide, 1 px `working` at 40%, radius 12,
-    12×6 px, 12.5 px `muted`: 來自 <its name> in `working`, its first line, ›; a click opens it.
-  - Claude's reply: Markdown, 13.5 px on 22 px lines. A code block: a 26 px `popover` band (the
-    language, 11 px `dim`; on the right `copy` 複製, 已複製 for 1.5 s after a click) over the code
-    (12 px mono on 18 px lines, 10×8 px in), 1 px `border`, radius 8.
-  - A turn's work: the tool calls before its reply (and the text between them) fold into one
-    12.5 px `dim` line, `chevron-right` 用了 n 個工具 · the first three names · how long. The
-    running turn's is open (with a 12 px `working` spinner) unless closed; finished ones open on a
-    click. Open, each call is a 12 px mono line on a 1 px `input` guide line (5 px in, 12 px to the
-    text): ✓ in #5fc27e, ✗ in `blocked`, or a spinner; the tool's name in `foreground`, what it
-    acted on, +/- lines for an edit. A click shows its input and first 12 output lines in a
-    `popover` box (11.5 px mono, …共 n 行).
-  - Quiet 12 px `dim` lines: 已中斷, 對話已壓縮, a command's output.
-  - Over the top, 載入更早的對話 while the log has more; scrolling near the top loads it too. The
-    list stays at the newest unless scrolled up; then a 28 px round `chevron-down` at the bottom
-    right goes back.
-- **Under the list**, 20 px from the sides, 14 px from the bottom:
-  - Sub-agents the agent started: 派出 n 個 sub-agent · k 個進行中 › (12.5 px `muted`, a spinner
-    while any works); a click looks at the one (`jumpTo`), or lists them when there are several.
-  - While it works, the last lines above its prompt (`hc read`): 11.5 px mono `dim`, a 2 px
-    `working` line on the left, 10 px in.
-  - Messages sent while it works or asks are queued here, not sent: one row each (`popover`, 1 px
-    `border`, radius 9, 10×5 px, 12 px `muted`): 排隊中：<first line>, then 編輯 (back into the box),
-    立即送出 (stops the turn, waits for it to stop, then sends) and ✕. The first goes once Claude
-    is free. Leaving the chat with a queue hands it to Claude Code's own queue.
-  - While Claude asks (a permission, a choice), the question takes the box's place: 1 px `blocked`,
-    radius 12, 14×12 px, on `canvas`: `shield-alert` and a 13 px title (Claude 想執行 <tool> for a
-    command), what it says, the command in a `popover` box (12 px mono), the question, then one
-    button per option (12 px, radius 7, 10×3 px; the first on `foreground` with dark text, the
-    others `raised`; Yes 允許一次, No 拒絕, others as Claude says them) and 在終端回答 (back to the
-    terminals) on the right. Its words are read off the screen; a press works 400 ms after it
-    shows, and only if the screen still asks the same question. A digit typed into the empty box
-    presses that option. A question it can't read shows the title and 在終端回答 only.
-  - The box: 1 px `input`, `canvas`, radius 12, 11 px in (9 top, 7 bottom). Images waiting to go
-    as 22 px chips with ✕; the text (13 px, 1 to 8 rows, 回覆 Claude…); a row of `at-sign` (pick
-    files to mention, as @path), the model chip (11.5 px `dim`, 1 px `input`, radius 6: what the
-    status line shows, else the log's model; display only) and a 26 px round `foreground` send
-    button with a dark `arrow-up`. While it works and the box is empty, a 26 px `blocked` stop
-    button (radius 7, a white square) stops the turn. Enter sends, Shift+Enter is a new line;
-    pasting an image (Windows) or dropping one attaches it, sent as its path on a line of its own;
-    another dropped file goes in as @path. While Claude asks, the box folds to one line at 55%,
-    with 等你回答上面的問題.
-  - A send it refused says why above the box (12 px `muted`, `circle-alert`, ✕), and the text
-    goes back into the box.
-- **Sending** (`chat.js` `sendText`): only while Claude is free; a half-typed line in the terminal
-  is set aside with Ctrl+S first (Claude Code puts it back after the send), but not a second
-  one. Claude Code's grey suggestion in an empty prompt is typed over.
+  shown tab chose. Files expanded (F11) hides the stack whichever shows. The log becomes rows in
+  `parse.js` (`buildTimeline`), the rows the list's items and their drawing in `timeline.js`, the
+  foot in `composer.js`, the screen's question and status lines in `live.js`, typing in `send.js`,
+  the command list in `catalog.js`.
+- **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
+  centred, 24 px from the top; the list spans the pane, its scrollbar at the pane's edge.
+  - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, 14 px on
+    22.75 px lines; pictures as 96×64 thumbnails (radius 10) over the text. A message sent from
+    here shows at once at 60% with Sending… until the log has it (2 minutes at most); a steered one
+    says "Steered · Claude reads it at its next step" and stays while Claude works. Once Claude
+    reads a steer, it shows where it landed, splitting that turn.
+  - A slash command: a bubble with the command in 13 px mono (`sparkles` before a skill); a local
+    command's output (/context, /cost…) under it as a card (`surface`, 1 px `border`, radius 12,
+    12×10 px): `terminal`, its name, · Local command, then the output (Markdown at 13 px), cut to 8
+    lines (never inside a table) with "Show all n lines". A `!command`: its bubble, then its output
+    in a `#0c0c0e` box (20 lines at most).
+  - Another agent's message (`hc send`): right, 420 px, `popover`, radius 16: `message-circle`, its
+    name, its first line in `muted`, a chevron; a click opens the whole text.
+  - Claude's reply: Markdown in `#e3e3e6`, 4 px in, each paragraph block an item; under the final
+    one, at 75% until hovered, Interrupted (when stopped), copy (`check` for 1.5 s) and its time. A
+    code block: a 28 px band (the language, 12 px `dim`; Copy on the right, Copied for 1.5 s) over
+    the code on `#0c0c0e` (13 px mono on 20.8 px lines, 14×12 px in, keywords, strings, comments,
+    functions and numbers coloured; 80 lines drawn, Copy takes all), 1 px `border`, radius 8.
+  - A turn's work folds into one 14 px `muted` line over a 1 px `#ffffff0d` rule: `chevron-right`
+    Worked for 1m 12s (You stopped after…, Declined after… when a permission was declined), its
+    start time on the right. The running turn's is open (closed on a click): a spinner and Working
+    for 0:42 pulsing (1.2 s), ↓ n tokens, or Waiting for approval / Waiting for your answer while
+    Claude asks. Open, a 24 px line each: a 24 px icon column (16 px `dim` icon, a pulse while it
+    runs), the verb in `muted` and what it acted on in `foreground` (paths in mono), +n −n for an
+    edit, a spinner while it runs, ✗ in red when it failed, · declined; a chevron. Calls of one
+    kind in a row group into one line ("Read 4 files"). The text between calls is 13.5 px `muted`,
+    30 px in; Thinking pulses; while it works, its todo list (○ ◌ ✓). A click on a call opens it,
+    30 px in: an edit's diff (1 px `border`, radius 8, a `surface` band with the path and +n −n,
+    lines on green or red at 10%, 60 at most), a command and its first 12 output lines, a
+    question's answers, a plan, a sub-agent's task and result.
+  - Quiet 12 px `dim` lines: dividers between rules (Conversation compacted…), notes with
+    `circle-x`.
+  - What arrived since the last read fades in (600 ms, a reply's blocks 140 ms apart); not what
+    the first read finds.
+  - Over the top, Load earlier messages while the log has more; scrolling near the top loads it
+    too. The list stays at the newest unless scrolled up; then a 28 px pill at the bottom centre,
+    Scroll to end (· n new), goes back.
+- **Under the list**, the column's width, 16 px from the bottom:
+  - While Claude asks for a permission: the tool's line as in the list (its icon in `working`),
+    what it will run in a `#0c0c0e` box or the edit's first 14 diff lines, why, then
+    `shield-alert` Waiting for approval and one 28 px button per option Claude Code offers (radius
+    7, 1 px `input`, the first `accent` with white text; each with its number: Allow once, Allow
+    all edits, Decline, others as Claude says them) and a 28 px `terminal` button (Answer in the
+    terminal). The options are read off the screen; a press works 400 ms after it shows, and only
+    if the screen still asks the same question; Alt+digit presses one. Sending a message declines
+    and tells Claude what to do instead.
+  - A plan to approve (ExitPlanMode): a card (`surface`, 1 px `#ffffff1a`, radius 16, 20×18 px),
+    `list-todo` Plan, the plan's Markdown (folded past 14 lines, Expand plan), then the options.
+    Sending a message picks "Tell Claude what to change" and types it there.
+  - A question Claude Code asks that the chat can't read (trust, an update): its title and Answer
+    in the terminal.
+  - Messages queued while Claude works: right-aligned bubbles, 1 px dashed `#ececef47`, no fill,
+    radius 16; under each a clock and "Queued · next" (#n), Steer now (the first), Edit (back into
+    the box) and Remove; past two, "Show all n queued". The first goes once Claude is free. Leaving
+    the chat with a queue hands it to Claude Code's own queue.
+  - Above the box, 12 px `muted`: Claude has exited in this terminal (Show the terminal), Can't
+    read new messages… (trying again), and a note (why a send was refused, `circle-alert`, ✕).
+  - The box (composer): `surface`, 1 px `#ffffff12`, radius 16. Pictures waiting to go as 24 px
+    chips with ✕; Editing a queued message · Cancel; the text (14 px, 2 to 8 rows, its placeholder
+    by what Claude does); a 44 px row of 28 px chips (13 px `muted`, radius 6): `image` (attach),
+    the model and effort (picks), the permission mode (Ask first, Accept edits, Auto in `working`,
+    Plan in #9fb4ff, Full access; a click is Shift+Tab), the context used on the right; then Stop
+    (32 px round `blocked`, a white square) while it works, and Send (32 px round, `accent` when
+    there is something to send: `arrow-up`, `list-plus` while it works). Enter sends, Shift+Enter
+    is a new line; while Claude works Enter queues and Ctrl+Enter steers (a hint under the box says
+    so); Esc stops; ↑ ↓ in an empty box bring back the messages sent before; pasting a picture
+    (Windows) or dropping one attaches it, sent as its path on a line of its own; another dropped
+    file goes in as @path.
+  - Drawers grow from the box's top edge (22 px in, top corners 16, `popover`, 1 px `input`, 17 px
+    behind the box; 150 ms fade and 4 px rise): the / menu (Commands, Skills, then those only
+    mentioned in the description; each a 32 px row: name with the match in `accent`, argument hint
+    in mono, what it does, its source, or Opens in terminal in `working`; ↑ ↓ choose, Tab
+    completes, Enter runs, Esc closes), the @ menu (the folder's files), a model or effort pick
+    ("it also becomes the default for new sessions"), and Claude's question (AskUserQuestion: its
+    header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
+    the own-words field).
+- **Commands**: the / menu lists what Claude Code offers in that folder (one short `claude -p`,
+  kept 6 hours in `data/threads-chat`), with the skill folders looked at again (20 s at most) so a
+  new skill shows at once. One that draws a screen in the terminal (/resume, /model with nothing
+  after it…) switches the tab there 0.7 s after it is sent; one Claude Code doesn't know (a skill
+  added after it started) says so.
+- **Sending** (`send.js` `sendText`): only while Claude is free, or steered; refused while it asks
+  (but an answer or a decline goes). A half-typed line in the terminal is set aside with Ctrl+S
+  first (Claude Code puts it back after the send), but not a second one. Claude Code's grey
+  suggestion in an empty prompt is typed over. A /clear or /resume that starts another session
+  shows it, with a note.
 - **Cost**: nothing until the chat shows: no reads, timers or watches, only the switch. While it
-  shows (and the window does): the log is read when its folder's watch says it changed (and every
-  4 s while Claude works), only what was added, by a small helper (node, Python, else
-  PowerShell) that returns whole lines with pasted images emptied; the newest 1 MiB first, 1 MiB
-  more each time you scroll to the top. The screen is read every 2 s while Claude works, 1.5 s
-  while it asks, 20 s otherwise. Hidden or the window asleep, it stops. The list is virtual, each
-  item measured once at the column's width.
-- **Empty**: the agent's icon, name and folder in the middle (正在讀取對話… while reading; 找不到這個
-  Claude 的對話紀錄 when Claude Code saves none, as one started from another).
+  shows (and the window does): a 500 ms tick; the log is read when its folder's watch says it
+  changed (and every 3 s while Claude works or asks), only what was added, by a small helper (node,
+  Python, else PowerShell: `read.cjs`, `read.py`, `read.ps1`) that returns whole lines with pasted
+  images emptied; the newest 1 MiB first, 1 MiB more each time you scroll to the top. The screen is
+  read every 2 s while Claude works, 1.5 s while it asks, 20 s otherwise. Hidden or the window
+  asleep, it stops. The list is virtual: each item is measured once at the column's width, 40 a
+  frame, where nothing shows (each measured under an id of letters and digits only: gpui sends
+  no size to one with `|` or `:`, and one without an id is matched by place).
+- **Empty**: the agent's icon, its name (26 px) and "Ask Claude anything in <folder>" in the
+  middle (Reading the conversation… while reading; This Claude's conversation log wasn't found when
+  Claude Code saves none; Can't read the conversation… when reading failed).
 
 ### Strays
 
