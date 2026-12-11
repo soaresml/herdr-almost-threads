@@ -625,6 +625,14 @@ ok("when the person last typed to the bot", () => {
   assert.equal(lastTyped(log), Date.parse("2026-12-07T10:00:00Z"));
   assert.equal(lastTyped(line({ type: "user", timestamp: "2026-12-07T11:00:00Z", message: { role: "user", content: [{ type: "text", text: "yes, merge" }, { type: "image" }] } })), Date.parse("2026-12-07T11:00:00Z"));
   assert.equal(lastTyped(""), 0);
+  // CRLF lines, and a typed message that only mentions "tool_result" in its text still counts.
+  assert.equal(lastTyped(line({ type: "user", timestamp: "2026-12-07T12:00:00Z", message: { role: "user", content: 'see "tool_result"' } }) + "\r\n"), Date.parse("2026-12-07T12:00:00Z"));
+  // Megabytes of tool output and pictures (a bot's day): done fast, the typed line still found.
+  const big = line({ type: "user", timestamp: "2026-12-07T13:00:00Z", message: { role: "user", content: [{ type: "tool_result", content: "x".repeat(200000) }] } });
+  const many = [...Array(40)].map(() => big).concat(line({ type: "user", timestamp: "2026-12-07T12:30:00Z", message: { role: "user", content: "ok" } })).join("\n");
+  const t0 = Date.now();
+  assert.equal(lastTyped(many), Date.parse("2026-12-07T12:30:00Z"));
+  assert.ok(Date.now() - t0 < 200);
 });
 ok("the end of the newest conversation (real program call)", () => {
   const dir = mkdtempSync(join(tmpdir(), "hcb-typed-")), d = dir.replace(/\\/g, "/");
@@ -642,6 +650,16 @@ ok("the end of the newest conversation (real program call)", () => {
     const r2 = spawnSync(windows ? c2 : "sh", a2, { encoding: "utf8" });
     assert.equal(r2.status, 0);
     assert.equal(lastTyped(r2.stdout), 0);
+    // The program leaves out tool results and what isn't the person's: only typed lines come back.
+    spawnSync(process.execPath, ["-e", "setTimeout(()=>{},1100)"]);
+    writeFileSync(join(dir, "tools.jsonl"), [
+      JSON.stringify({ type: "user", timestamp: "2026-12-07T11:00:00Z", message: { role: "user", content: [{ type: "tool_result", content: "big" }] } }),
+      JSON.stringify({ type: "assistant", timestamp: "2026-12-07T11:01:00Z", message: { role: "assistant", content: "ok" } }),
+      JSON.stringify({ type: "user", timestamp: "2026-12-07T11:02:00Z", message: { role: "user", content: "typed \"tool_result\" here" } }),
+    ].join("\n") + "\n");
+    const out = spawnSync(windows ? cmd : "sh", args, { encoding: "utf8" }).stdout;
+    assert.equal(out.includes("big") || out.includes("assistant"), false);
+    assert.equal(lastTyped(out), Date.parse("2026-12-07T11:02:00Z"));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

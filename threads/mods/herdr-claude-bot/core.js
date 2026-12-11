@@ -1036,18 +1036,28 @@ export function webOf(remote) {
 }
 
 /** The program call that prints the end of a bot's three newest conversations (Claude's .jsonl files
- *  in `dir`, ~/.claude/projects/<its folder>): its own and its chats', where an answer may be typed. */
+ *  in `dir`, ~/.claude/projects/<its folder>): its own and its chats', where an answer may be typed.
+ *  Only the person's lines ("type":"user", no tool result): the rest (tool output, pictures read)
+ *  can be megabytes, too much for the mod's script to go through in time. On Windows the last 4 MB
+ *  of each file are read directly (Get-Content -Tail took 14 s on a 26 MB conversation). */
 export function typedCall(dir, windows) {
-  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}Get-ChildItem -LiteralPath ${psQuote(native(dir, true))} -Filter *.jsonl -File -EA 0|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 3|%{Get-Content -LiteralPath $_.FullName -Tail 300 -Encoding UTF8};exit 0`]];
-  return ["sh", ["-c", `ls -t "$1"/*.jsonl 2>/dev/null | head -n 3 | while IFS= read -r f; do tail -n 300 "$f"; done; true`, "sh", dir]];
+  // No double quote in the PowerShell text (a command line mangles them): [char]34 makes them.
+  if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$q=[char]34;$u=$q+'type'+$q+':'+$q+'user'+$q;$r=$q+'tool_result'+$q;Get-ChildItem -LiteralPath ${psQuote(native(dir, true))} -Filter *.jsonl -File -EA 0|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 3|%{$s=[IO.File]::Open($_.FullName,'Open','Read','ReadWrite');try{$n=[Math]::Min($s.Length,4MB);$cut=$n -lt $s.Length;[void]$s.Seek(-$n,'End');$t=(New-Object IO.StreamReader($s,[Text.Encoding]::UTF8)).ReadToEnd()}finally{$s.Close()};$l=$t -split [char]10;if($cut){$l=$l|Select-Object -Skip 1};$l|Select-Object -Last 300}|?{$_.Contains($u) -and -not $_.Contains($r)};exit 0`]];
+  return ["sh", ["-c", `ls -t "$1"/*.jsonl 2>/dev/null | head -n 3 | while IFS= read -r f; do tail -n 300 "$f"; done | grep -F '"type":"user"' | grep -vF '"tool_result"'; true`, "sh", dir]];
 }
 /** When the person last typed to the bot, in ms, from the end of its conversation (typedCall); 0
  *  when not there. Not what reaches it otherwise: sub-agents' notes and other messages (<hc …>),
  *  tool results, commands and what Claude adds itself all start with "<" or aren't typed text. */
 export function lastTyped(stdout) {
   let at = 0;
-  for (const line of (stdout ?? "").split(/\r?\n/)) {
-    if (!line.includes('"user"')) continue;
+  const all = String(stdout ?? "");
+  // Line by line with indexOf (a regex split of megabytes runs out of the script's time).
+  for (let i = 0; i < all.length;) {
+    let j = all.indexOf("\n", i);
+    if (j < 0) j = all.length;
+    const line = all.slice(i, j);
+    i = j + 1;
+    if (!line.includes('"user"') || line.includes('"tool_result"')) continue;
     let e;
     try { e = JSON.parse(line); } catch { continue; }
     if (e?.type !== "user" || e.isMeta || e.isSidechain || e.message?.role !== "user") continue;
