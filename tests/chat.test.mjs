@@ -14,7 +14,10 @@ import {
 import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/threads-chat/live.js";
 import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey, contentToMessage, messageToContent, imageParts } from "../threads/mods/threads-chat/send.js";
 import { level, tokens, contextWindow, contextInfo, clock, countdown, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/threads-chat/usage.js";
-import { padCode, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/threads-chat/rich.js";
+import { plainMd, padCode, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/threads-chat/rich.js";
+import { stemOf, runStart, measureOrder, centerFor, ease, frameOf } from "../threads/mods/threads-chat/flow.js";
+import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt } from "../threads/mods/threads-chat/pics.js";
+import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/threads-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/threads-chat/mermaid.js";
 import { parseCatalog, opensInTerminal, menuItems, menuOf, fileItems, frontmatter, fallbackCatalog, withFound } from "../threads/mods/threads-chat/catalog.js";
 
@@ -42,7 +45,7 @@ check("output lines", textLines("a\r\nb\n\n").lines, ["a", "b"]);
 // What a person's line is
 const u = (content, extra = {}) => userEntry({ type: "user", message: { role: "user", content }, ...extra });
 check("typed prompt", u("fix the login bug"), { kind: "user", text: "fix the login bug", images: 0 });
-check("hc message", u('<hc from="t3 lead">Review x.rs</hc>'), { kind: "hc", from: { address: "t3", name: "lead" }, text: "Review x.rs" });
+check("hc message", u('<hc from="t3 lead">Review x.rs</hc>'), { kind: "hc", from: { address: "t3", name: "lead" }, text: "Review x.rs", raw: '<hc from="t3 lead">Review x.rs</hc>' });
 check("pasted wrapper dropped", u('<pasted_content id="1a">\nhello\n</pasted_content>'), { kind: "user", text: "hello", images: 0 });
 check("image counted, token dropped", u([{ type: "text", text: "[Image #2]\n\nwhat is this?" }, { type: "image", source: { type: "base64", data: "" } }]), { kind: "user", text: "what is this?", images: 1 });
 check("slash command", u("<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>"), { kind: "command", name: "/compact", args: "" });
@@ -576,6 +579,80 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   const none = new Diagrams({ ...io, exec: async () => { throw new Error("not found"); } });
   none.want("graph LR\nX", colors); await none.run();
   check("mermaid: no node, shown as text", none.peek("graph LR\nX", colors), { state: "text", error: "drawing it needs Node.js", ascii: "" });
+}
+
+{
+  check("herdr note: an error", u("<hc>t42 gl-228 hit an error: You've hit your limit. See: hc read t42</hc>"),
+    { kind: "hc", from: { address: "t42", name: "gl-228" }, text: "hit an error: You've hit your limit. See: hc read t42", raw: "<hc>t42 gl-228 hit an error: You've hit your limit. See: hc read t42</hc>" });
+  check("herdr note: unknown source keeps its text", u("<hc>Something happened.</hc>").text, "Something happened.");
+  check("herdr note: exited, on a machine", u("<hc>mini/t1zs threads-chat-research exited (exit 0). Read: hc read mini/t1zs</hc>").from, { address: "mini/t1zs", name: "threads-chat-research" });
+  check("herdr note: unknown source", u("<hc>Something happened.</hc>").from, { address: null, name: "Herdr" });
+  check("hc with from unchanged", u('<hc from="t1y2 project-agent.2">hi</hc>').from, { address: "t1y2", name: "project-agent.2" });
+  const nb = " ";
+  check("plain: a rule stays text", plainMd("上面\n---\n下面"), "上面  \n\\-\\-\\-  \n下面");
+  check("plain: marks escaped", plainMd("# h *b* `c` [l](u) $x$ a_b 1. x"), "\\# h \\*b\\* \\`c\\` \\[l\\]\\(u\\) \\$x\\$ a\\_b 1. x");
+  check("plain: a numbered line isn't a list", plainMd("1. one\n2) two"), "1\\. one  \n2\\) two");
+  check("plain: indent kept, blank lines kept", plainMd("a\n\n    b"), `a  \n${nb}  \n${nb.repeat(4)}b`);
+  check("plain: entities and html shown", plainMd("&amp; <b>"), "\\&amp; \\<b\\>");
+}
+
+{
+  const set = (...xs) => (i) => xs.includes(i);
+  check("flow: stem", stemOf("tool|t1|0|done"), "tool|t1");
+  check("flow: nothing measured, nothing shown", runStart(5, 5, set(), true), 5);
+  check("flow: the measured end shows", runStart(5, 5, set(3, 4), true), 3);
+  check("flow: a gap stops the run", runStart(5, 5, set(0, 1, 3, 4), true), 3);
+  check("flow: not growing while scrolled", runStart(5, 3, set(0, 1, 2, 3, 4), false), 3);
+  check("flow: measured newest first", measureOrder(6, 6, set(), 3), [5, 4, 3]);
+  check("flow: new ones under the run first", measureOrder(6, 3, set(3, 4), 3), [5, 2, 1]);
+  // Rows 0-9 100 high, view 400: row 5 back at y 100 wants offset 400; rows 5 and 6 centred give 350 and 450.
+  check("flow: the row to centre", centerFor(Array(10).fill(100), 5, 100, 400), 5);
+  check("flow: centring the nearest", centerFor([100, 100, 300, 100], 3, 50, 200), 3);
+  check("flow: ease ends", [ease(0), ease(1), ease(2)], [0, 1, 1]);
+  check("flow: a frame", frameOf([{ from: 0, to: 100, fade: "in" }, { from: 80, to: 0, fade: "out" }, { from: 24, to: 120, fade: null }], 1),
+    [{ h: 100, o: 1 }, { h: 0, o: 0 }, { h: 120, o: 1 }]);
+  check("flow: halfway is past half (ease-out)", frameOf([{ from: 0, to: 100, fade: "in" }], 0.5)[0].h > 50, true);
+}
+
+{
+  // A bubble 400 wide: a row of three pictures (12 padding, 168 + 6 each), then text 40 high, then one placed picture.
+  const geo = { w: 400, kids: [{ h: 230, pics: [0, 1, 2] }, { h: 40 }, { h: 112, pic: 3 }] };
+  check("pics: on the first picture", picAt(geo, 20, 20), 0);
+  check("pics: in the gap between two", picAt(geo, 12 + 170, 20), null);
+  check("pics: the second", picAt(geo, 12 + 174 + 10, 100), 1);
+  check("pics: wrapped to the next line", picAt(geo, 20, 12 + 118 + 10), 2);
+  check("pics: beside the wrapped one", picAt(geo, 12 + 174 + 10, 12 + 118 + 10), null);
+  check("pics: on the text", picAt(geo, 20, 12 + 230 + 8 + 10), null);
+  check("pics: the placed picture", picAt(geo, 30, 12 + 230 + 8 + 40 + 8 + 50), 3);
+  check("pics: right of the placed picture", picAt(geo, 300, 12 + 230 + 8 + 40 + 8 + 50), null);
+  check("pics: in the padding", picAt(geo, 5, 20), null);
+  check("pics: not measured", picAt(null, 20, 20), null);
+  check("pics: a row's top", rowTop(["a", "b", "c"], [10, 20, 30], "c"), 30);
+  check("pics: a row not shown", rowTop(["a"], [10], "z"), null);
+  const png = new Uint8Array(32); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x07, 0x80, 0, 0, 0x04, 0x38]);
+  check("pics: png size", imageSize(png), { w: 1920, h: 1080 });
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x02, 0x58, 0x03, 0x20, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  check("pics: jpeg size", imageSize(jpg), { w: 800, h: 600 });
+  check("pics: not a picture", imageSize(new Uint8Array(40)), null);
+  check("pics: fit never enlarges", fitScale({ w: 100, h: 50 }, 800, 600), 1);
+  check("pics: fit shrinks", fitScale({ w: 1600, h: 600 }, 800, 600), 0.5);
+  check("pics: steps", [stepFrom(0.5, 1), stepFrom(0.6, 1), stepFrom(0.6, -1), stepFrom(8, 1), stepFrom(0.1, -1)], [0.67, 0.67, 0.5, 8, 0.1]);
+  check("pics: pan held to the edges", clampPan(500, -500, 1000, 400, 800, 600), { dx: 100, dy: 0 });
+  check("pics: zoom keeps the point under the pointer", zoomAt({ dx: 0, dy: 0 }, 1, 2, 100, 50), { dx: -100, dy: -50 });
+}
+
+{
+  const w = (s) => [...wantedKeys(s)].sort().join(",");
+  check("keys: empty box with history takes up/down", w({ text: "", history: 2 }), "down,up");
+  check("keys: text in the box leaves up/down to the textarea", w({ text: "hello\nworld", history: 2 }), "");
+  check("keys: no history leaves up/down to the textarea", w({ text: "", history: 0 }), "");
+  check("keys: browsing history keeps up/down", w({ text: "an old message", histAt: 0, history: 2 }), "down,up");
+  check("keys: an open menu takes up/down/tab/escape", w({ text: "/c", menu: { items: [1] } }), "down,escape,tab,up");
+  check("keys: an empty menu leaves up/down", w({ text: "/zzz", menu: { items: [] }, history: 3 }), "escape,tab");
+  check("keys: escape while working", w({ text: "x", working: true }), "escape");
+  check("keys: nothing to take", w({ text: "x" }), "");
+  check("keys: context flags", keyContext(new Set(["up", "escape"])), "ThreadsChat ThreadsChatUp ThreadsChatEscape");
+  check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["ThreadsChatUp > Input", "ThreadsChatDown > Input", "ThreadsChatTab > Input", "ThreadsChatEscape > Input"]);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

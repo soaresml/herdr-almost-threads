@@ -49,8 +49,9 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   removing Threads or its chat mod (`threads-chat`): otherwise Claude Code's status line runs a file
   that is gone and stops showing. The text follows Herdr's text size and weight, as your terminal
   does. Mermaid diagrams in a reply are drawn as pictures (a click shows one large, Show source its
-  text; drawing them needs Node.js), and math shows as its TeX source. A pasted or dropped picture sits where the cursor was, and
-  a click on one shows it large; Esc right after sending takes the message back into the box, as in
+  text; drawing them needs Node.js), and math shows as its TeX source. Your own messages show as you typed them. A pasted or dropped picture sits where the cursor was, and
+  a click on one shows it large (Ctrl+wheel or − + zoom, drag to move); each agent keeps its own
+  unsent text when you switch between them; Esc right after sending takes the message back into the box, as in
   the terminal. Messages sent while Claude works wait in a queue you can
   edit, steer in now or remove. Permission questions, Claude's multiple-choice questions and plans
   to approve show as buttons, and typing a reply declines with your own words. Commands that draw

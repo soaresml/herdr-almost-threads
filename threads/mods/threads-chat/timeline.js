@@ -7,8 +7,9 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { settings, theme } from "herdr";
 import { icon, ICON } from "./model.js";
 import { imageParts } from "./send.js";
+import { THUMB } from "./pics.js";
 import { duration, colorLine, splitMarkdown, askQuestions, askAnswers, shortPath, baseName } from "./parse.js";
-import { fontFrom, scaled, padCode, mathCode, mdChunks, chunkGap } from "./rich.js";
+import { fontFrom, scaled, padCode, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
 import { isMermaid, mmdColors, fitDiagram } from "./mermaid.js";
 
 /** An element id from a key: letters, digits, - and _ only (with "|" or ":" in an id, sizes and
@@ -169,6 +170,15 @@ export function draw(view, it, t, w) {
     .transition("opacity", { duration: born.ms ?? 600, delay: born.delay ?? 0, easing: "ease-out" }).child(el);
 }
 
+/** What stands for messages not in the list yet (main.js layoutList): still bars, the shape of a
+ *  message and an answer, at a fixed height (main.js SKEL), without motion (nothing to redraw). */
+export function skeleton(t, w) {
+  const bar = (frac, h = 12) => div().w(Math.round(w * frac)).h(h).rounded(6).bg(t.raised);
+  return v_flex().w(w).h(168).pt(16).gap(10).opacity(0.7)
+    .child(h_flex().w_full().justify_end().child(bar(0.42, 36).rounded(16)))
+    .child(bar(0.92)).child(bar(0.78)).child(bar(0.86)).child(bar(0.4));
+}
+
 const bubble = (t, w) => v_flex().max_w(Math.floor(w * 0.8)).bg(t.popover).rounded(16).p(12).gap(8)
   .text_size(TEXT()).line_height(LH()).text_color(t.foreground);
 // Markdown in a TextView (its inline code is always 0.8 of `size`, in the terminal's font). `html`
@@ -182,7 +192,8 @@ function prose(id, text, t, color) {
   return v_flex().w_full().min_w(0).children(parts.map((p, j) =>
     div().w_full().pt(fs(chunkGap(p.heading, parts[j - 1] ?? null))).child(mdView(`${id}-${j}`, p.text, t, TEXT(), LH(), color))));
 }
-const userText = (s) => String(s ?? "").replace(/\n/g, "  \n");
+/** A person's words as typed (rich.js plainMd): no Markdown, still selectable. */
+const userView = (id, text, t) => TextView.markdown(id, plainMd(text)).w_full().text_size(TEXT()).line_height(LH()).text_color(t.foreground).raw_html(false);
 const chevron = (open, size = 12, color) => icon(open ? "chevron-down" : "chevron-right", size, color);
 const spinnerIcon = (size, color) => svg(ICON("spinner")).size(size).flex_none().text_color(color).spin(900);
 
@@ -197,16 +208,30 @@ function drawBody(view, it, t, w) {
       // on the message shows them large (main.js `clicked`).
       const pics = r.images ?? [];
       const thumb = (p) => { const rel = view.thumb(p); return rel === undefined ? null : rel
-        ? image(rel).w(168).h(112).rounded(10).flex_none()
-        : h_flex().w(168).h(112).rounded(10).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim)); };
+        ? image(rel).w(THUMB.w).h(THUMB.h).rounded(10).flex_none()
+        : h_flex().w(THUMB.w).h(THUMB.h).rounded(10).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim)); };
       const parts = pics.length ? imageParts(r.text, pics.length) : [];
       const placed = new Set(parts.filter((x) => x.image != null).map((x) => x.image));
-      const top = pics.filter((_, i) => !placed.has(i)).map(thumb).filter(Boolean);
+      const topAt = pics.map((_, i) => i).filter((i) => !placed.has(i) && thumb(pics[i]));
       const body = placed.size ? parts : (r.text ? [{ text: r.text }] : []);
-      const b = bubble(t, w).when(it.kind === "pending", (x) => x.opacity(0.6))
-        .when(top.length > 0, (x) => x.child(h_flex().gap(6).flex_wrap().children(top)))
-        .children(body.map((x, k) => x.image != null ? thumb(pics[x.image]) ?? div()
-          : x.text.trim() ? mdView(`u-${it.key}-${k}`, userText(x.text.trim()), t, TEXT(), LH(), null, false) : div()));
+      // Only a picture itself shows it large (main.js `clicked`, pics.js): measuring, each part's
+      // size is kept, so a click's place in the row tells which picture it is on.
+      const geo = it.measuring && it.kind === "user" ? { w: 0, kids: [] } : null;
+      const kid = (k, el, spec) => {
+        if (!geo) return el;
+        geo.kids[k] = { h: 0, ...spec };
+        return div().id(`uk-${idOf(it.key)}-${k}`).on_size_change((size) => { geo.kids[k].h = size.height / (view.z || 1); }).child(el);
+      };
+      // Text after a picture starts on its own line: the space or line break after "[Image k]" goes.
+      const lead = (s, afterPic) => afterPic ? s.replace(/^[ \t]*\n?/, "") : s.replace(/^\n+/, "");
+      const kids = [];
+      if (topAt.length) kids.push(kid(kids.length, h_flex().gap(THUMB.gap).flex_wrap().children(topAt.map((i) => thumb(pics[i]))), { pics: topAt }));
+      for (const [k, x] of body.entries()) kids.push(x.image != null
+        ? kid(kids.length, thumb(pics[x.image]) ?? div(), thumb(pics[x.image]) ? { pic: x.image } : {})
+        : kid(kids.length, x.text.trim() ? userView(`u-${it.key}-${k}`, lead(x.text, body[k - 1]?.image != null).replace(/\s+$/, ""), t) : div(), {}));
+      if (geo) view.geo.set(it.key, geo);
+      const b = bubble(t, w).when(it.kind === "pending", (x) => x.opacity(0.6)).children(kids)
+        .when(Boolean(geo), (x) => x.id(`ub-${idOf(it.key)}`).on_size_change((size) => { geo.w = size.width / (view.z || 1); }));
       return v_flex().w_full().items_end().gap(4).child(b)
         .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(fs(12)).text_color(t.dim).child(spinnerIcon(11, t.dim)).child(it.r.steer ? "Steered · Claude reads it at its next step" : "Sending…")));
     }

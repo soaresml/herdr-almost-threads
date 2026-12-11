@@ -16,16 +16,20 @@ import { parseDialog, spinner, statusLine, dialogKind, promptBody } from "./live
 import * as S from "./send.js";
 import { parseCatalog, fallbackCatalog, withFound, frontmatter, menuItems, menuOf, fileItems, opensInTerminal } from "./catalog.js";
 import { Log, findSession } from "./reader.js";
-import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors } from "./timeline.js";
+import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
 import { syncRelay, relayResult, limitsOn, usageDir } from "./relay.js";
 import { Diagrams } from "./mermaid.js";
 import { readSaved } from "./usage.js";
+import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
+import { stemOf, runStart, measureOrder, centerFor, frameOf } from "./flow.js";
+import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt } from "./pics.js";
 import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
 const QUEUE = "threads.chat.queue";
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const CATALOG_AGE = 6 * 3600 * 1000;      // the command list is asked again after this
 const MEASURE = 40;                         // items measured per frame
+const SKEL = 168;                           // the skeleton standing for what isn't in the list yet (flow.js)
 const squash = (s) => String(s ?? "").replace(/\s+/g, "");
 const zoom = () => settings().zoom ?? 1;
 const dataDir = () => `${appHome().replace(/\\/g, "/")}/data/threads-chat`;
@@ -58,6 +62,9 @@ const onDisk = new Map();       // cwd -> { at, found }: the skill folders, look
 const fileLists = new Map();    // cwd -> { at, files }
 const thumbs = new Map();       // picture path -> app-relative copy, or null while copying
 
+// Each agent's unsent message, by terminal address: the box is one, the drafts are each agent's.
+const drafts = new Map();
+
 export default class Chat extends View {
   init(p, cx) {
     this.part = p?.part ?? props()?.part ?? null;
@@ -82,11 +89,9 @@ export default class Chat extends View {
     this.single.on("change", (_e, cx) => this.typed(cx));
     this.slash = false; this.tokenN = 0;
     // The textarea takes ↑ ↓ Tab Esc as its own actions before any key handler hears them (GPUI
-    // matches bindings first), so in the composer they are bound to ours, which hand a key back
-    // (cx.propagate) when the menus and the history don't want it.
-    try {
-      cx.bind_keys(["up", "down", "tab", "escape"].map((key) => ({ keystroke: key, action: `threads-chat-${key}`, context: "ThreadsChat > Input" })));
-    } catch (e) { this.keysError = String(e?.message ?? e); }
+    // matches bindings first), so in the composer they are bound to ours, live only while render
+    // flags the key as wanted (keys.js says why it can't be handed back).
+    try { cx.bind_keys(keyBindings()); } catch (e) { this.keysError = String(e?.message ?? e); }
     this.W = 0; this.H = 0; this.footH = 140;
   }
 
@@ -99,7 +104,8 @@ export default class Chat extends View {
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0; this.diagrams = diagramsOf();
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
-    this.preview = null; this.withdrawn = new Set(); this.takingBack = false;
+    this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.geo = new Map(); this.downAt = null;
+    this.firstStem = null; this.stemH = new Map(); this.anim = null; this.atTop = false; this.lastShown = [];
     this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
     this.watchHandle?.cancel(); this.watchHandle = null;
@@ -155,7 +161,9 @@ export default class Chat extends View {
   async step(cx) {
     const now = Date.now();
     const addr = wanted();
-    if (addr !== this.addr) { this.handOver(); this.watchHandle?.cancel(); this.watching = null; this.reset(addr); this.focusInput(); cx.notify(); }
+    if (addr !== this.addr) {
+      this.keepDraft(); this.handOver(); this.watchHandle?.cancel(); this.watching = null; this.reset(addr); this.takeDraft(cx); this.focusInput(); cx.notify();
+    }
     if (!addr) return;
     const k = terminals().find((x) => x.address === addr);
     const a = agents().find((x) => x.address === addr);
@@ -173,7 +181,8 @@ export default class Chat extends View {
       if (s && (s.id !== this.sess?.id || s.path !== this.sess?.path)) {
         const had = Boolean(this.sess?.id) && this.sess.id !== s.id;
         this.sess = s; this.log = s.path ? new Log(s.path) : null; this.dirty = true;
-        this.rows = []; this.heights.clear(); this.pinned = true; this.watching = null; this.seen = null; this.born.clear(); this.watch(cx);
+        this.rows = []; this.forget(); this.pinned = true; this.watching = null; this.seen = null; this.born.clear(); this.watch(cx);
+        this.firstStem = null; this.stemH.clear(); this.anim = null;
         if (had) this.note = "A new conversation started here (/clear or /resume)";
         changed = true;
         this.loadCatalog(cx);
@@ -239,8 +248,8 @@ export default class Chat extends View {
     this.askPending = tl.pending?.name === "AskUserQuestion";
     this.dialogKind = dialogKind(this.dialog, this.pendingTool);
     // A message sent from here shows at once, and gives way to its row in the log.
-    const users = this.rows.filter((r) => r.kind === "user" || r.kind === "command" || r.kind === "bash").slice(-12)
-      .map((r) => squash(r.kind === "command" ? `${r.name}${r.args ? " " + r.args : ""}` : r.kind === "bash" ? `!${r.command}` : r.text));
+    const users = this.rows.filter((r) => r.kind === "user" || r.kind === "command" || r.kind === "bash" || (r.kind === "hc" && r.raw)).slice(-12)
+      .map((r) => squash(r.kind === "command" ? `${r.name}${r.args ? " " + r.args : ""}` : r.kind === "bash" ? `!${r.command}` : r.kind === "hc" ? r.raw : r.text));
     // A steer waits for Claude's next step (a long command first): kept while Claude works.
     this.pending_sends = this.pending_sends.filter((p) => !users.includes(squash(p.text)) && (Date.now() - p.at < 120000 || (p.steer && this.status === "working")));
     // What arrived since the last look fades in (not what the first read finds).
@@ -409,6 +418,21 @@ export default class Chat extends View {
   }
   focusInput() { (this.slash ? this.single : this.input).focus(); }
 
+  /** Leaving an agent: what is in the box is kept for it (text, picture chips where they sit, cursor). */
+  keepDraft() {
+    if (!this.addr) return;
+    const text = this.text();
+    if (!text.trim() && !this.images.length) { drafts.delete(this.addr); return; }
+    drafts.set(this.addr, { text, images: [...this.images], slash: this.slash, sel: (this.slash ? this.single : this.input).selected_range() });
+  }
+  /** Coming to an agent: its own draft back, or an empty box. */
+  takeDraft(cx) {
+    const d = this.addr ? drafts.get(this.addr) : null;
+    this.setText(d?.text ?? "", cx, d?.images ?? []);
+    if (d?.sel && d.slash === this.slash) try { (this.slash ? this.single : this.input).set_selected_range(d.sel); } catch {}
+    this.histAt = -1;
+  }
+
   /** After an edit: the pictures are the tokens left, numbered again in order. */
   syncImages() {
     const content = this.input.content();
@@ -505,6 +529,13 @@ export default class Chat extends View {
     }
     this.focusInput();
     cx.notify();
+  }
+
+  /** Which of ↑ ↓ Tab Esc keyDown would take now (keys.js). */
+  wantedKeys() {
+    return wantedKeys({ menu: this.menu, text: this.text(), histAt: this.histAt, history: this.tl?.history?.length ?? 0, preview: this.preview,
+      usageOpen: this.usageOpen, sending: Boolean(this.sendJob), working: this.status === "working",
+      justSent: this.pending_sends.some((p) => !p.steer && Date.now() - p.at < 8000) });
   }
 
   /** The composer's keys: the menus' ↑ ↓ Tab Enter Esc, Alt+digit for a question's options,
@@ -826,7 +857,7 @@ export default class Chat extends View {
       const bytes = await readFile(path);
       await mkdir(`${home}/thumbs`, { recursive: true }).catch(() => null);
       await writeFile(`${home}/thumbs/${name}`, bytes);
-      thumbs.set(p, `data/threads-chat/thumbs/${name}`); this.heights.clear(); this.redraw = true;
+      thumbs.set(p, `data/threads-chat/thumbs/${name}`); this.forget(); this.redraw = true;
     })().catch(() => null);
     return null;
   }
@@ -836,10 +867,14 @@ export default class Chat extends View {
   clicked(key, cx) {
     const [kind, id] = key.split("|");
     const flip = (set, k) => { if (set.has(k)) set.delete(k); else set.add(k); };
+    if (["hc", "cmd", "group", "tool", "fold", "mmdh"].includes(kind)) this.beginToggle(key, cx);
     if (kind === "user" || kind === "p") {
-      // A message with pictures: a click shows them large.
+      // A picture of a message, itself (not the row around it): shown large. The click that
+      // closed the large view lands here too (the layer over the list doesn't stop it).
+      if (this.preview || Date.now() - (this.previewShutAt ?? 0) < 500) return;
       const r = kind === "p" ? this.pending_sends.find((x) => `${x.at}` === id) : this.rows.find((x) => x.key === id);
-      if (r?.images?.length) this.openPreview(r.images, 0, cx);
+      const i = r?.images?.length ? this.picClicked(key) : null;
+      if (i != null) this.openPreview(r.images, i, cx);
     } else if (kind === "hc" || kind === "cmd" || kind === "group" || kind === "tool") flip(this.open, id);
     else if (kind === "fold") { const r = this.rows.find((x) => x.key === id); if (r?.running) flip(this.shut, id); else flip(this.open, id); }
     else if (kind === "acts") { const r = this.rows.find((x) => x.key === id); if (r) this.copy(r.key, r.text, cx); }
@@ -853,38 +888,103 @@ export default class Chat extends View {
       const [rk, i] = [id.slice(0, id.lastIndexOf(":")), Number(id.slice(id.lastIndexOf(":") + 1))];
       const part = this.rows.find((x) => x.key === rk)?.parts?.[i];
       const e = part ? this.diagrams.peek(part.code, diagramColors()) : null;
-      if (e?.state === "ok") this.openPreview([e.path], 0, cx, "Mermaid diagram");
+      if (e?.state === "ok") this.openPreview([e.path], 0, cx, "Mermaid diagram", { [e.path]: { w: e.w, h: e.h } });
       else if (e?.state === "text") this.copy(id, part.code, cx);
     } else if (kind === "more") this.loadOlder(cx);
     cx.notify();
   }
 
-  /** Pictures shown large over the chat (Esc, a click outside or × closes; ‹ › between them). */
-  openPreview(paths, at, cx, label = null) {
+  /** Which picture of a row the last press was on (pics.js), from where the press was in the list. */
+  picClicked(key) {
+    const d = this.downAt, geo = this.geo.get(key), z = this.z || 1;
+    if (!d || !geo || Date.now() - d.at > 3000) return null;
+    const top = rowTop(this.shownKeys ?? [], this.shownHeights ?? [], key);
+    if (top == null) return null;
+    const above = this.items().find((x) => x.key === key)?.above ?? 0;
+    const y = d.y + this.list.offset().y / z - top - above;
+    const x = d.x - (this.W - this.mw) / 2 - (this.mw - geo.w);
+    return picAt(geo, x, y);
+  }
+
+  /** Pictures shown large over the chat (Esc, a click outside or × closes; ‹ › between them;
+   *  Ctrl+wheel or − ＋ zoom, a drag or the wheel moves a zoomed one). `sizes`: known sizes by path. */
+  openPreview(paths, at, cx, label = null, sizes = null) {
     const list = (paths ?? []).filter(Boolean);
     if (!list.length) return;
-    this.preview = { paths: list, at: Math.min(at, list.length - 1), label };
+    this.preview = { paths: list, at: Math.min(at, list.length - 1), label, scale: null, dx: 0, dy: 0, sizes: new Map(Object.entries(sizes ?? {})), drag: null };
+    const pv = this.preview;
+    for (const p of list) if (!pv.sizes.has(p)) cx.spawn(async (cx) => {
+      const size = await readFile(p).then(imageSize).catch(() => null);
+      pv.sizes.set(p, size);
+      if (this.preview === pv) cx.notify();
+    });
     cx.notify();
   }
+  closePreview(cx) { this.preview = null; this.previewShutAt = Date.now(); cx.notify(); }
 
   previewLayer(t) {
     const pv = this.preview;
     const path = pv.paths[pv.at];
     const rel = this.thumb(path);
     const many = pv.paths.length > 1;
-    const go = (d) => (_e, cx) => { cx.stop_propagation(); pv.at = (pv.at + d + pv.paths.length) % pv.paths.length; cx.notify(); };
+    const go = (d) => (_e, cx) => { cx.stop_propagation(); pv.at = (pv.at + d + pv.paths.length) % pv.paths.length; pv.scale = null; pv.dx = pv.dy = 0; cx.notify(); };
     const btn = (id, name, f, tip) => div().id(id).size(32).rounded(16).bg("#1d1d22e6").border_1().border_color(t.input).flex().items_center().justify_center()
       .cursor_pointer().hover((s) => s.bg(t.raised)).tooltip(tip).on_click(f).child(icon(name, 16, t.foreground));
-    const W = Math.max(120, this.W - 120), H = Math.max(120, this.H - 140);
-    return v_flex().id("preview").absolute().top(0).left(0).size_full().bg("#000000d9").items_center().justify_center().gap(12)
-      .on_click((_e, cx) => { this.preview = null; cx.notify(); })
-      .child(rel ? image(rel).w(W).h(H) : div().w(W).h(H).flex().items_center().justify_center().text_size(fs(13)).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture"))
-      .child(h_flex().gap(10).items_center().text_size(fs(12)).text_color(t.muted)
+    // The picture fits inside a margin; zoomed in, it uses the whole layer above the buttons.
+    const BAR = 64, W = Math.max(120, this.W), H = Math.max(120, this.H - BAR), z = this.z || 1;
+    const size = pv.sizes.get(path) ?? null;
+    const fit = fitScale(size, W - 120, H - 76), s = pv.scale ?? fit;
+    const dw = size ? size.w * s : W, dh = size ? size.h * s : H;
+    const pan = clampPan(pv.dx, pv.dy, dw, dh, W, H);
+    pv.dx = pan.dx; pv.dy = pan.dy;
+    const left = (W - dw) / 2 + pan.dx, top = (H - dh) / 2 + pan.dy;
+    const zoomTo = (to, px = 0, py = 0) => { if (!size) return; const n = zoomAt(pv, s, to, px, py); pv.scale = to; pv.dx = n.dx; pv.dy = n.dy; };
+    // A click carries no place: the press before it does.
+    const onPic = (p) => { if (!p) return true; const x = p.x / z, y = p.y / z; return x >= left && x < left + dw && y >= top && y < top + dh; };
+    const big = dw > W + 0.5 || dh > H + 0.5;
+    const view = div().id("pv-view").relative().w(W).h(H).overflow_hidden().when(big, (d) => d.cursor_grab())
+      .on_scroll_wheel((e, cx) => {
+        if (!size) return;
+        cx.stop_propagation();
+        if (e.modifiers?.control) {
+          const lp = e.local_position ?? { x: W * z / 2, y: H * z / 2 };
+          if (e.delta.y) zoomTo(stepFrom(s, e.delta.y > 0 ? 1 : -1), lp.x / z - W / 2, lp.y / z - H / 2);
+        } else { pv.dx += e.delta.x / z; pv.dy += e.delta.y / z; }
+        cx.notify();
+      })
+      .on_mouse_down("left", (e) => { pv.drag = { x: e.position.x, y: e.position.y, at: e.local_position, dx: pv.dx, dy: pv.dy, moved: false }; })
+      .on_mouse_move((e, cx) => {
+        const d = pv.drag;
+        if (!d || e.pressed_button !== "left" || !big) return;
+        const mx = (e.position.x - d.x) / z, my = (e.position.y - d.y) / z;
+        if (!d.moved && Math.hypot(mx, my) < 4) return;
+        d.moved = true; pv.dx = d.dx + mx; pv.dy = d.dy + my; cx.notify();
+      })
+      .on_click((e, cx) => {
+        cx.stop_propagation();
+        const moved = pv.drag?.moved, at = pv.drag?.at; pv.drag = null;
+        // A click on the dark around the picture closes it, as anywhere else outside it.
+        if (!moved && !onPic(at)) this.closePreview(cx);
+      })
+      .child(rel && size ? image(rel).absolute().left(left).top(top).w(dw).h(dh)
+        : rel ? image(rel).w(W).h(H)
+        : div().w(W).h(H).flex().items_center().justify_center().text_size(fs(13)).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture"));
+    const zoomBtn = (id, name, dir, tip) => btn(id, name, (_e, cx) => { cx.stop_propagation(); zoomTo(stepFrom(s, dir)); cx.notify(); }, tip);
+    return v_flex().id("preview").absolute().top(0).left(0).size_full().bg("#000000d9").items_center()
+      .on_click((_e, cx) => this.closePreview(cx))
+      .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+      .child(view)
+      .child(h_flex().h(BAR).pb(16).gap(10).items_center().text_size(fs(12)).text_color(t.muted)
         .when(many, (h) => h.child(btn("pv-prev", "chevron-left", go(-1), "Previous")))
-        .child(div().max_w(420).truncate().child(`${many ? `${pv.at + 1} / ${pv.paths.length} · ` : ""}${pv.label ?? String(path).split(/[\\/]/).pop()}`))
-        .when(many, (h) => h.child(btn("pv-next", "chevron-right", go(1), "Next")))
+        .child(div().max_w(360).truncate().child(`${many ? `${pv.at + 1} / ${pv.paths.length} · ` : ""}${pv.label ?? String(path).split(/[\\/]/).pop()}`))
+        .when(Boolean(size), (h) => h.child(h_flex().gap(4).items_center()
+          .child(zoomBtn("pv-out", "minus", -1, "Zoom out (Ctrl+wheel)"))
+          .child(div().id("pv-pct").w(52).h(32).rounded(16).flex().items_center().justify_center().cursor_pointer().hover((x) => x.bg(t.raised)).text_color(t.foreground)
+            .tooltip("Actual size").on_click((_e, cx) => { cx.stop_propagation(); zoomTo(1); cx.notify(); }).child(`${Math.round(s * 100)}%`))
+          .child(zoomBtn("pv-in", "plus", 1, "Zoom in (Ctrl+wheel)"))
+          .child(btn("pv-fit", "fullscreen-off", (_e, cx) => { cx.stop_propagation(); pv.scale = null; pv.dx = pv.dy = 0; cx.notify(); }, "Fit to window"))))
         .when(window()?.platform === "windows", (h) => h.child(btn("pv-open", "external-link", (_e, cx) => { cx.stop_propagation(); exec("explorer.exe", [String(path).replace(/\//g, "\\")]).catch(() => null); }, "Open in the picture viewer")))
-        .child(btn("pv-x", "x", (_e, cx) => { cx.stop_propagation(); this.preview = null; cx.notify(); }, "Close (Esc)")));
+        .child(btn("pv-x", "x", (_e, cx) => { cx.stop_propagation(); this.closePreview(cx); }, "Close (Esc)")));
   }
 
   copy(id, text, cx) {
@@ -897,7 +997,6 @@ export default class Chat extends View {
     if (this.older || !this.log?.start) return;
     this.older = true;
     cx.spawn(async (cx) => {
-      const before = this.items().length;
       const n = await this.log.older();
       this.older = false;
       if (n) {
@@ -905,9 +1004,7 @@ export default class Chat extends View {
         const seen = this.seen, fresh = this.fresh;
         this.rebuild(cx);
         this.born.clear(); this.fresh = fresh; this.seen = new Set([...(seen ?? []), ...this.seen]);
-        const added = this.items().length - before;
-        this.pinned = false;
-        cx.timer.after(0, () => this.list.scroll_to_item(Math.max(0, added), "top"));
+        // They join the list above the skeleton when the person reaches the top (layoutList).
       }
       cx.notify();
     });
@@ -918,9 +1015,105 @@ export default class Chat extends View {
       const o = this.list.offset(), v = this.list.viewport_size(), c = this.list.content_size();
       const pinned = o.y + v.height >= c.height - 4;
       if (pinned !== this.pinned) { this.pinned = pinned; if (pinned) this.fresh = 0; cx.notify(); }
-      if (o.y < 200 && this.log?.start > 0) this.loadOlder(cx);
+      // At the top, what waits above joins the list (layoutList); a little before it, older messages are read.
+      const atTop = o.y <= 1;
+      if (atTop !== this.atTop) { this.atTop = atTop; if (atTop) cx.notify(); }
+      if (o.y < SKEL + 400 && this.log?.start > 0) this.loadOlder(cx);
     });
   }
+
+  /**
+   * What the list shows (flow.js): a run of measured items to the end, under a skeleton while
+   * anything above isn't in it; and what to measure this frame. The run grows upward while the
+   * list is held at the end, or when the person is at the top (then put back where they were).
+   */
+  layoutList(all, cx) {
+    const items = all.filter((it) => it.kind !== "more");
+    const n = items.length;
+    const hOf = (it) => this.heights.get(it.hk) ?? this.stemH.get(stemOf(it.key));
+    const showable = (i) => hOf(items[i]) != null;
+    // Where the run began: its first row, else (that row changed: older messages joined its turn)
+    // the first row shown last time that is still here.
+    const at = new Map(items.map((it, i) => [stemOf(it.key), i]));
+    let first = this.firstStem == null ? n : at.get(this.firstStem) ?? this.lastShown.map((x) => at.get(stemOf(x.it.key))).find((i) => i != null) ?? 0;
+    const was = first;
+    // Where that row was on screen, to keep it there if rows join above it.
+    const oldY = (() => { if (was >= n) return 0; let y = 0; const st = stemOf(items[was].key); for (const x of this.lastShown) { if (stemOf(x.it.key) === st) return y; y += x.slot; } return SKEL; })()
+      - this.list.offset().y / (this.z || 1);
+    first = runStart(n, first, showable, this.pinned || this.atTop);
+    const pending = measureOrder(n, first, (i) => this.heights.has(items[i].hk), MEASURE).map((i) => items[i]);
+    for (const it of items) { const h = this.heights.get(it.hk); if (h != null) this.stemH.set(stemOf(it.key), h); }
+    this.firstStem = first < n ? stemOf(items[first].key) : null;
+    const skel = first > 0 || this.log?.start > 0;
+    let shown = [];
+    if (skel) shown.push({ it: { key: "skel", kind: "skel" }, h: SKEL, slot: SKEL });
+    for (let i = first; i < n; i++) { const h = hOf(items[i]); if (h != null) shown.push({ it: items[i], h, slot: h }); }
+    this.measuring = pending.length > 0;
+    shown = this.animate(shown, cx);
+    // Rows joined above while the person is at the top: the list put back where they were, on a row's top.
+    if (first < was && !this.pinned && was < n) {
+      const at = shown.findIndex((x) => x.it === items[was]);
+      if (at > 0) { const j = centerFor(shown.map((x) => x.slot), at, oldY, this.list.viewport_size().height / (this.z || 1)); try { this.list.scroll_to_item(j, "center"); } catch { cx.timer.after(0, () => this.list.scroll_to_item(j, "center")); } }
+      this.atTop = false;
+      this.fadeIn(items.slice(first, was).map((it) => it.key), cx);
+    }
+    if (this.pinned && shown.length) { try { this.list.scroll_to_bottom(); } catch { cx.timer.after(0, () => this.list.scroll_to_bottom()); } }
+    // Little to show and older messages unread: read them (no scroll will ask).
+    if (this.log?.start > 0 && !this.older && shown.reduce((a, x) => a + x.slot, 0) < this.H) cx.timer.after(0, (cx) => this.loadOlder(cx));
+    this.lastShown = shown.filter((x) => !x.ghost);
+    return { shown, pending };
+  }
+
+  /** Rows that come in fade in (as new messages do). */
+  fadeIn(keys, cx) {
+    if (!keys.length) return;
+    for (const k of keys) this.born.set(k, { on: false, delay: 0, ms: 300 });
+    cx.timer.after(32, (cx) => { for (const b of this.born.values()) b.on = true; cx.notify(); cx.timer.after(600, (cx) => { this.born.clear(); cx.notify(); }); });
+  }
+
+  /** A click that opens or closes a row: what the list showed from that row down, to ease from. */
+  beginToggle(key, cx) {
+    const at = this.lastShown.findIndex((x) => x.it.key === key);
+    if (at < 0) return;
+    this.pinned = false;   // the row stays where it is; nothing is scrolled to the end under it
+    this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240 };
+  }
+
+  /** One frame of an open/close (flow.js frameOf): rows from the clicked one to the first that
+   *  didn't change, eased from their old heights; rows gone shrink away in place. A frame a
+   *  display tick while it runs; nothing after. */
+  animate(shown, cx) {
+    const a = this.anim;
+    if (!a) return shown;
+    const start = shown.findIndex((x) => stemOf(x.it.key) === a.clicked);
+    if (start < 0) { this.anim = null; return shown; }
+    const before = new Map(a.from.map((x) => [stemOf(x.it.key), x]));
+    // The region: up to the first row past the clicked one that was there before, unchanged.
+    let end = start + 1;
+    while (end < shown.length) { const o = before.get(stemOf(shown[end].it.key)); if (o && o.it.key === shown[end].it.key) break; end++; }
+    const endStem = end < shown.length ? stemOf(shown[end].it.key) : null;
+    const now = new Set(shown.map((x) => stemOf(x.it.key)));
+    const ghosts = [];
+    for (const o of a.from.slice(1)) { const st = stemOf(o.it.key); if (st === endStem) break; if (!now.has(st)) ghosts.push(o); }
+    const region = shown.slice(start, end);
+    const rows = [
+      ...region.map((x) => { const o = before.get(stemOf(x.it.key)); return { x, from: o ? o.h : 0, to: x.h, fade: o ? null : "in" }; }),
+      ...ghosts.map((o) => ({ x: { ...o, ghost: true }, from: o.h, to: 0, fade: "out" })),
+    ];
+    // The clock starts once every new row is measured (a frame or two), else from what was.
+    const ready = (!this.measuring && region.every((x) => this.heights.has(x.it.hk))) || Date.now() - a.made > 300;
+    if (ready && a.at == null) a.at = Date.now();
+    const p = a.at == null ? 0 : Math.min(1, (Date.now() - a.at) / a.ms);
+    const f = frameOf(rows, p);
+    const out = rows.map((r, i) => ({ ...r.x, slot: f[i].h, o: f[i].o, anim: true }));
+    if (p >= 1) this.anim = null;
+    else cx.timer.after(16, (cx) => cx.notify());
+    return [...shown.slice(0, start), ...out, ...shown.slice(end)];
+  }
+
+  /** Every drawn height measured again. The measuring wrappers get new ids: one keeping its id
+   *  and its size reports nothing, so it would never get its height back. */
+  forget() { this.heights.clear(); this.mgen = (this.mgen ?? 0) + 1; }
 
   /** The list's items, each with its spacing (`above`, `below`) and the key its height is kept under (`hk`). */
   items() {
@@ -945,21 +1138,18 @@ export default class Chat extends View {
 
   render(cx) {
     // Herdr's text settings changed: every drawn height is measured again.
-    if (setFont(settings())) this.heights.clear();
+    if (setFont(settings())) this.forget();
     if (this.part === "pick") return this.picker(cx);
     const t = theme();
     this.limitsOn = limitsOn();
     if (!checking()) syncRelay();
-    const shown = shownNow();
-    if (shown && !this.loop && !checking()) this.start(cx);
-    if (!shown && this.loop) this.stop();
+    const onScreen = shownNow();
+    if (onScreen && !this.loop && !checking()) this.start(cx);
+    if (!onScreen && this.loop) this.stop();
     const W = this.W, H = this.H;
     const w = Math.max(240, Math.min(COL, W - 48));
-    if (w !== this.mw) { this.mw = w; this.heights.clear(); }
-    const items = this.items();
-    const pending = items.filter((it) => !this.heights.has(it.hk)).slice(0, MEASURE);
-    const ready = items.filter((it) => this.heights.has(it.hk));
-    if (this.pinned && ready.length && !pending.length) cx.timer.after(0, () => this.list.scroll_to_bottom());
+    if (w !== this.mw) { this.mw = w; this.forget(); }
+    const { shown, pending } = this.layoutList(this.items(), cx);
     const TOP = 24;
     const listH = Math.max(0, H - this.footH - TOP);
     const hasRows = this.rows.length || this.pending_sends.length;
@@ -973,13 +1163,19 @@ export default class Chat extends View {
     // an id of its own (letters and digits: "|" or ":" in one and no size comes): without one a size
     // is matched by place, and an item taking the place of one as tall reports nothing, so never shows.
     const measure = div().absolute().top(0).left(0).w(w).opacity(0).children(pending.map((it) =>
-      div().id(`m-${idOf(it.hk)}`).w(w).on_size_change((size, cx) => { const h = Math.max(0, Math.ceil(size.height / z)); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
+      div().id(`m${this.mgen ?? 0}-${idOf(it.hk)}`).w(w).on_size_change((size, cx) => { const h = Math.max(0, Math.ceil(size.height / z)); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
         .child(draw(this, { ...it, measuring: true }, t, w))));
     // The list spans the pane (its scrollbar at the pane's edge); each item centres the column.
+    this.z = z; this.shownKeys = shown.map((x) => x.it.key); this.shownHeights = shown.map((x) => x.slot);
     const list = div().relative().w_full().h(listH).flex_none().mt(TOP)
       .on_scroll_wheel((_e, cx) => this.wheel(cx))
-      .child(v_virtual_list("chat-rows", ready.length, ready.map((it) => this.heights.get(it.hk)), (i) => ready[i].key,
-        (range) => ready.slice(range.start, range.end).map((it) => h_flex().w_full().justify_center().child(draw(this, it, t, w))))
+      .on_mouse_down("left", (e) => { const p = e.local_position ?? e.position; this.downAt = { x: p.x / z, y: p.y / z, at: Date.now() }; })
+      .child(v_virtual_list("chat-rows", shown.length, shown.map((x) => x.slot), (i) => shown[i].it.key,
+        (range) => shown.slice(range.start, range.end).map((x) => {
+          const row = h_flex().w_full().justify_center().child(x.it.kind === "skel" ? skeleton(t, w) : draw(this, x.it, t, w));
+          // A row that opens or closes: its height eased, what is past it clipped (flow.js).
+          return x.anim ? div().w_full().h(x.slot).overflow_hidden().opacity(x.o).child(row) : row;
+        }))
         .size_full().track_scroll(this.list).on_item_click((key, cx) => this.clicked(key, cx)))
       .child(Scrollbar.vertical("chat-rows").absolute().inset_0());
     const blocked = this.status === "blocked" && this.dialog;
@@ -1004,8 +1200,8 @@ export default class Chat extends View {
         .child(div().flex_1().min_w(0).truncate().child(`Can't read new messages: ${this.readError} · trying again`))))
       .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
         .child(div().id("note-x").cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.note = null; cx.notify(); }).child(icon("x", 12)))))
-      .child(["up", "down", "tab", "escape"].reduce((el, key) => el.on_action(`threads-chat-${key}`, (_e, cx) => { if (!this.keyDown({ keystroke: key }, cx)) cx.propagate(); }),
-        v_flex().id("composer-keys").key_context("ThreadsChat").w(w).on_key_down((e, cx) => this.keyDown(e, cx)))
+      .child(KEYS.reduce((el, key) => el.on_action(`threads-chat-${key}`, (_e, cx) => { this.keyDown({ keystroke: key }, cx); }),
+        v_flex().id("composer-keys").key_context(keyContext(this.wantedKeys())).w(w).on_key_down((e, cx) => this.keyDown(e, cx)))
         .when(Boolean(drawer), (v) => v.child(drawer))
         .child(composer(this, t, w))
         .when(Boolean(hint), (v) => v.child(h_flex().px(6).pt(6).text_size(fs(11)).text_color(t.dim)

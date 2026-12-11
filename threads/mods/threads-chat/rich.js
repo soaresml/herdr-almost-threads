@@ -179,3 +179,14 @@ export function mdChunks(text) {
 /** The space above a piece (at a 14 px body), after `prev` (null: the first). */
 export const chunkGap = (heading, prev) => (prev == null ? 0 : heading ? 20 : prev.heading ? 6 : 12);
 
+/** A person's message as Markdown that shows exactly what they typed: every mark escaped, leading
+ *  spaces kept (no-break spaces, so they don't make a code block), each line its own line and
+ *  blank lines kept. Nothing in it becomes a heading, list, rule, code, link or math. */
+export function plainMd(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").split("\n").map((line) => {
+    const lead = /^[ \t]*/.exec(line)[0];
+    const body = line.slice(lead.length).replace(/[\\`*_{}\[\]<>()#+\-!|~$=&^]/g, "\\$&").replace(/^(\d+)([.)])/, "$1\\$2");
+    const pad = lead.replace(/\t/g, "    ").replace(/ /g, "\u00a0");
+    return pad + body || "\u00a0";
+  }).join("  \n");
+}

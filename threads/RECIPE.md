@@ -503,10 +503,17 @@ English.
   the command list in `catalog.js`.
 - **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
   centred, 24 px from the top; the list spans the pane, its scrollbar at the pane's edge.
-  - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, body text; pictures as 168×112 thumbnails (radius 10), each where its "[Image k]" mark
-    is (sent from here), else over the text; a click on the message shows them large over the
-    chat (`#000000d9`, ‹ › and "1 / 2 · name", Open in the picture viewer on Windows, ✕; Esc or a
-    click outside closes). A message sent from
+  - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, body text
+    as typed (no Markdown: `rich.js` `plainMd` escapes it, keeps leading spaces and blank lines);
+    pictures as 168×112 thumbnails (radius 10), each where its "[Image k]" mark
+    is (sent from here), else over the text. A click on a picture (only on one: the list gives a
+    click no place, so the press's place, the scroll and each part's measured size tell which,
+    `pics.js` `picAt`) shows it large over the chat (`#000000d9`; the picture fits 60 px in from
+    the sides; a 64 px bar under it: ‹ › and "1 / 2 · name", − 100% + and `fullscreen-off` Fit,
+    Open in the picture viewer on Windows, ✕). Ctrl+wheel zooms at the pointer (10% to 800%, in
+    steps), the percentage goes back to 100%, Fit never enlarges; zoomed past the layer, the
+    picture uses the whole layer and moves with a drag or the wheel. Esc or a click on the dark
+    closes it (that click opens nothing under it for 0.5 s). A message sent from
     here shows at once at 60% with Sending… until the log has it (2 minutes at most); a steered one
     says "Steered · Claude reads it at its next step" and stays while Claude works. Once Claude
     reads a steer, it shows where it landed, splitting that turn.
@@ -516,7 +523,9 @@ English.
     lines (never inside a table) with "Show all n lines". A `!command`: its bubble, then its output
     in a `#0c0c0e` box (20 lines at most).
   - Another agent's message (`hc send`): right, 420 px, `popover`, radius 16: `message-circle`, its
-    name, its first line in `muted`, a chevron; a click opens the whole text.
+    name, its first line in `muted`, a chevron; a click opens the whole text. Herdr's own notes (an
+    `<hc>` with no from: "t42 gl-228 hit an error…", "… exited") are the same card, named by the
+    address and name they start with (the text goes on after them), else "Herdr".
   - Claude's reply: Markdown in `#e3e3e6`, 4 px in, each paragraph block an item; under the final
     one, at 75% until hovered, Interrupted (when stopped), copy (`check` for 1.5 s) and its time. A
     code block: a 28 px band (the language, 12 px `dim`; Copy on the right, Copied for 1.5 s) over
@@ -553,9 +562,21 @@ English.
     `circle-x`.
   - What arrived since the last read fades in (600 ms, a reply's blocks 140 ms apart); not what
     the first read finds.
-  - Over the top, Load earlier messages while the log has more; scrolling near the top loads it
-    too. The list stays at the newest unless scrolled up; then a 28 px pill at the bottom centre,
-    Scroll to end (· n new), goes back.
+  - Opening the chat shows the newest at once (Reading the conversation… until then). Items are
+    measured newest first, out of sight, and the list shows only a measured run down to the end
+    (`flow.js`); what is above it, or not read yet, stands as a still 168 px skeleton (a bubble and
+    four bars, 70%). Held at the end, the rows above join in unseen; scrolled up, they join when
+    the top is reached, and the list is put back so the row read stays where it was (within half a
+    row: the list can only centre a row), the new rows fading in. Near the top the log's older
+    part is read. The list stays at the newest unless scrolled up; then a 28 px pill at the bottom
+    centre, Scroll to end (· n new), goes back.
+  - Opening or closing a row (a fold, a tool, a group, a card, a mermaid source) leaves the
+    clicked row where it is (the list lets go of the end): rows from it down to the first
+    unchanged one ease from their old heights to their new (240 ms, ease-out cubic), new ones grow
+    from nothing and fade in, gone ones shrink and fade out. Frames are drawn only while it runs.
+    Measuring wrappers carry a generation in their id (`forget`): when every height is measured
+    again (a new width, Herdr's text settings), a wrapper keeping its id and size would report
+    nothing.
 - **Under the list**, the column's width, 16 px from the bottom:
   - While Claude asks for a permission: the tool's line as in the list (its icon in `working`),
     what it will run in a `#0c0c0e` box or the edit's first 14 diff lines, why, then
@@ -596,8 +617,12 @@ English.
     cursor; sent, the pictures go first, each path on a line of its own (Claude Code takes a
     picture only so, and puts them first anyway), and the text keeps "[Image k]" where each was.
     Another dropped file goes in as @path. The textarea takes ↑ ↓ Tab Esc as its own actions, so
-    in the composer (key context ThreadsChat) they are bound to the chat's, which hand a key back
-    when the menus and the history don't want it.
+    the chat binds them only while it wants them (`keys.js`: a menu open, the history in an empty
+    box, something for Esc to close or take back): the composer's key context gets a flag
+    (`ThreadsChat ThreadsChatUp`) and the binding's context is `ThreadsChatUp > Input`. Otherwise
+    the textarea moves its cursor; an action handed back would go on to Herdr's commands
+    ("unknown command threads-chat-up"). Each agent keeps its own draft (text, pictures and their
+    tokens, the selection) while the chat switches between them, until Herdr restarts.
   - Usage (usage.js): on the right of the chip row, the context (an 18 px ring, 2.4 px stroke on
     #34343a, filled clockwise from the top in #8fa6ff, then the tokens used: 197K) and, with
     "Usage limits in chat" on, the 5-hour limit (5h 24%). 70% turns a chip, number or bar amber

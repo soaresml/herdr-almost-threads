@@ -45,6 +45,13 @@ export function hcSender(from) {
   return { address: address || null, name: rest.join(" ") || null };
 }
 
+/** Who Herdr's own note (an <hc> with no from: "t42 gl-228 hit an error: …", "t1zs x exited …")
+ *  is about: the address and name it starts with, else Herdr itself. */
+export function noteSender(text) {
+  const m = /^\s*((?:[\w.-]+\/)?t[0-9a-z]+)\s+(\S+)\s/.exec(String(text ?? ""));
+  return m ? { address: m[1], name: m[2] } : { address: null, name: "Herdr" };
+}
+
 /** A path as the chat shows it: inside the folder, from there; else its last two parts. */
 export function shortPath(p, cwd) {
   const norm = (x) => String(x ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -268,6 +275,7 @@ const PASTED = /<\/?pasted_content\b[^>]*>/g;
 const IMAGE_TOKEN = /\[Image #\d+\]\s*/g;
 const IMAGE_SOURCE = /^\[Image: source: (.+)\]$/;
 const HC = /^\s*<hc from="([^"]*)"[^>]*>([\s\S]*?)<\/hc>\s*$/;
+const HC_NOTE = /^\s*<hc>([\s\S]*?)<\/hc>\s*$/;
 const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
 const tag = (s, name) => { const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(s); return m ? m[1].trim() : null; };
 const HIDDEN = /^<(task-notification|system-reminder|local-command-caveat|artifact-content-authored-by-others|user-prompt-submit-hook)\b/;
@@ -306,7 +314,10 @@ export function userEntry(rec) {
   text = text.replace(PASTED, "").trim();
   if (INTERRUPTED.test(text)) return { kind: "interrupted" };
   const hc = HC.exec(text);
-  if (hc) return { kind: "hc", from: hcSender(hc[1]), text: hc[2].trim() };
+  if (hc) return { kind: "hc", from: hcSender(hc[1]), text: hc[2].trim(), raw: text };
+  // Herdr's own note: its address and name show as the sender, so the text goes on after them.
+  const note = HC_NOTE.exec(text);
+  if (note) { const from = noteSender(note[1]); return { kind: "hc", from, text: (from.address ? note[1].trim().replace(/^\S+\s+\S+\s+/, "") : note[1]).trim(), raw: text }; }
   if (HIDDEN.test(text)) return null;
   const cmd = tag(text, "command-name");
   if (cmd) return { kind: "command", name: cmd.startsWith("/") ? cmd : "/" + cmd, args: tag(text, "command-args") ?? "" };
@@ -467,7 +478,7 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
       }
       lastCommand = null;
       if (e.kind === "bash") { rows.push({ kind: "bash", key: key("b", rec), command: e.command, output: null, error: false, at }); history.push(`!${e.command}`); open(rec); continue; }
-      if (e.kind === "hc") { rows.push({ kind: "hc", key: key("h", rec), from: e.from, text: e.text, at }); lastUser = null; open(rec); continue; }
+      if (e.kind === "hc") { rows.push({ kind: "hc", key: key("h", rec), from: e.from, text: e.text, raw: e.raw, at }); lastUser = null; open(rec); continue; }
       lastUser = { kind: "user", key: key("u", rec), text: e.text, images: Array.from({ length: e.images }, () => null), at };
       rows.push(lastUser);
       if (e.text) history.push(e.text);
