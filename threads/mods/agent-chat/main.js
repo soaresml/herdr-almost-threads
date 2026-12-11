@@ -175,6 +175,9 @@ export default class Chat extends View {
       this.keepDraft(); this.handOver(); this.watchHandle?.cancel(); this.watching = null; this.reset(addr); this.takeDraft(cx); this.focusInput(); cx.notify();
     }
     if (!addr) return;
+    // A chat pane is called Chat (Herdr names a mod pane after its folder). Every chat pane gets the
+    // same name, so any unnamed one of this tab can be named; one the person renamed keeps theirs.
+    if (this.where.terminal) for (const x of panes()) if (x.mod === "agent-chat" && !x.name && x.tab === activeTab()) run("pane.rename", { pane: x.pane, name: "Chat" });
     const k = terminals().find((x) => x.address === addr);
     const a = agents().find((x) => x.address === addr);
     this.p = providerOf(a, k) ?? this.p ?? FIRST;

@@ -507,7 +507,7 @@ English.
   terminal button drops the tab's entry and selects `back`. Neither (the palette's **Chat with
   agent**, `mod.open`, a 280 x 220 overlay): the shown tab's agents a provider owns, the focused
   first; one opens at once as a pane split right of its terminal (`pane.split {pane, mod, props:
-  {terminal}}`), more list as 30 px rows (program icon, title, status dot) to pick, none says
+  {terminal}}`; an unnamed chat pane is renamed Chat), more list as 30 px rows (program icon, title, status dot) to pick, none says
   "No agent in this tab to chat with". The UI says the provider's name ("Message Claude",
   "Claude has exited in this terminal"); its own names are neutral: data in `data/agent-chat`,
   shared `agent-chat.queue`, key actions `agent-chat-up`…, flags `AgentChatUp`.
