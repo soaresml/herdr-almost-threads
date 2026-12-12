@@ -24,6 +24,7 @@ import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBo
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/terminal-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/terminal-chat/mermaid.js";
 import { parseCatalog, opensInTerminal, frontmatter, fallbackCatalog, withFound } from "../threads/mods/terminal-chat/providers/claude/catalog.js";
+import { claimRows, takenBack, backInBox } from "../threads/mods/terminal-chat/sent.js";
 import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepX, stepAt, EFFORTS, modelName } from "../threads/mods/terminal-chat/menus.js";
 
 let failed = 0;
@@ -400,6 +401,32 @@ check("files", fileItems(["src/app.ts", "lib/x/app.test.ts", "README.md", "docs/
 check("frontmatter", frontmatter("---\nname: tidy\ndescription: \"Tidy up\"\n---\nbody"), { name: "tidy", description: "Tidy up" });
 check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up", source: "Project" }]).commands.find((c) => c.name === "tidy").source, "Project");
 
+
+// What became of a message sent from here: by order and the terminal, not by its words
+{
+  const T = 1_000_000;
+  const rows = [
+    { kind: "user", key: "u0", text: "old", at: T - 60000 },
+    { kind: "reply", key: "r0", at: T - 59000 },
+    { kind: "command", key: "c1", name: "/anthropic-skills:chrome-browser", args: "", at: T + 300 },
+    { kind: "user", key: "u2", text: "[Pasted text #1 +40 lines]", at: T + 5000 },
+    { kind: "hc", key: "h3", text: "from another agent", at: T + 6000 },
+  ];
+  const b1 = { id: 1, text: "/chrome-browser", at: T }, b2 = { id: 2, text: "a long paste…", at: T + 4000 };
+  const got = claimRows(rows, [b1, b2], new Set());
+  check("sent: rows take bubbles by order, not words (a skill's full name, a paste's placeholder)", got.map((x) => `${x.row.key}=${x.bubble.id}`), ["c1=1", "u2=2"]);
+  check("sent: an older row or one already given takes none", claimRows(rows, [b2], new Set(["u2"])).length, 0);
+  check("sent: typed in the terminal with nothing waiting: just shown", claimRows(rows, [], new Set()).length, 0);
+  check("sent: two sent quickly, two rows, in order", claimRows([{ kind: "user", key: "a", at: T + 100 }, { kind: "user", key: "b", at: T + 200 }], [{ id: 1, at: T }, { id: 2, at: T + 50 }], new Set()).map((x) => x.bubble.id), [1, 2]);
+  const sent = { id: 3, text: "hello", sentAt: T, at: T - 100 };
+  const tb = (o) => takenBack({ prompt: "hello", working: false, bubbles: [sent], lastSent: null, lastRowKey: "r0", now: T + 2000, ...o });
+  check("taken back: no row yet and the prompt holds text again", tb({})?.bubble?.id, 3);
+  check("taken back: not while working, nor with an empty prompt, nor too soon", [tb({ working: true }), tb({ prompt: "" }), tb({ now: T + 1000 })], [null, null, null]);
+  check("taken back: a send that set the terminal's line aside, or a steer, isn't", [tb({ bubbles: [{ ...sent, aside: true }] }), tb({ bubbles: [{ ...sent, steer: true }] })], [null, null]);
+  check("taken back: logged just before the Esc, still the last row", takenBack({ prompt: "/anthropic-skills:chrome-browser", working: false, bubbles: [], lastSent: { key: "c1", at: T }, lastRowKey: "c1", now: T + 3000 }), { row: true });
+  check("taken back: answered since (another row last), or long ago: not", [takenBack({ prompt: "x", working: false, bubbles: [], lastSent: { key: "c1", at: T }, lastRowKey: "r9", now: T + 3000 }), takenBack({ prompt: "x", working: false, bubbles: [], lastSent: { key: "c1", at: T }, lastRowKey: "c1", now: T + 40000 })], [null, null]);
+  check("back in the box: above what was typed since", [backInBox("/chrome-browser", ""), backInBox("hello", "new words")], ["/chrome-browser", "hello\nnew words"]);
+}
 // A long log: how long the timeline takes (4 MB of turns)
 {
   const many = [];

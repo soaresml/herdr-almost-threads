@@ -16,6 +16,7 @@ import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, fin
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
 import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepAt, modelName, MODE_LIST, placeholders } from "./menus.js";
 import { contentToMessage, messageToContent, isFileToken } from "./content.js";
+import { claimRows, takenBack, backInBox } from "./sent.js";
 import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, TS, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
@@ -32,7 +33,6 @@ const CATALOG_AGE = 6 * 3600 * 1000;      // the command list is asked again aft
 const CATALOG_V = 2;
 const MEASURE = 40;                         // items measured per frame
 const SKEL = 168;                           // the skeleton standing for what isn't in the list yet (flow.js)
-const squash = (s) => String(s ?? "").replace(/\s+/g, "");
 const zoom = () => settings().zoom ?? 1;
 const dataDir = () => `${appHome().replace(/\\/g, "/")}/data/terminal-chat`;
 const modDir = () => `${appHome().replace(/\\/g, "/")}/mods/terminal-chat`;
@@ -118,7 +118,7 @@ export default class Chat extends View {
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0; this.diagrams = diagramsOf();
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
-    this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.geo = new Map(); this.downAt = null;
+    this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.claimed = new Set(); this.lastSent = null; this.sendSeq = 0; this.geo = new Map(); this.downAt = null;
     this.firstStem = null; this.stemH = new Map(); this.anim = null; this.atTop = false; this.lastShown = [];
     this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
@@ -203,7 +203,7 @@ export default class Chat extends View {
       const s = await this.p.findSession(k?.foreground?.pid ?? k?.pid, this.sess, k?.cwd ?? k?.foreground?.cwd);
       if (s && (s.id !== this.sess?.id || s.path !== this.sess?.path)) {
         const had = Boolean(this.sess?.id) && this.sess.id !== s.id;
-        this.sess = s; this.log = s.path ? new this.p.Log(s.path) : null; this.dirty = true;
+        this.sess = s; this.log = s.path ? new this.p.Log(s.path) : null; this.dirty = true; this.lastSent = null;
         this.rows = []; this.forget(); this.pinned = true; this.watching = null; this.seen = null; this.born.clear(); this.watch(cx);
         this.firstStem = null; this.stemH.clear(); this.anim = null;
         if (had) this.note = "A new conversation started here (/clear or /resume)";
@@ -259,9 +259,10 @@ export default class Chat extends View {
     if (q.length && !gone && !this.sending && status !== "working" && status !== "blocked" && !this.dialog && this.editing == null) {
       const m = asMessage(q[0]);
       this.sending = true;
+      const at = Date.now();
       const r = await this.p.send.sendText(ioOf(cx), addr, m.text, { images: m.images });
       this.sending = false;
-      if (r.ok) { this.setQueue(this.queue().slice(1)); this.pending_sends.push({ text: m.text, images: m.images, at: Date.now() }); this.pinned = true; }
+      if (r.ok) { this.setQueue(this.queue().slice(1)); this.addPending(m, { at, sentAt: Date.now(), aside: r.aside }); this.pinned = true; }
       else if (r.reason !== "working" && r.reason !== "blocked") this.note = r.note;
       changed = true;
     }
@@ -276,15 +277,11 @@ export default class Chat extends View {
     if (!this.log) return;
     const live = this.status === "working" || this.status === "blocked";
     const tl = this.p.buildTimeline(this.log.records, { live, cwd: this.sess?.cwd });
-    this.tl = tl; this.rows = tl.rows.filter((r) => !(r.kind === "user" && this.withdrawn.has(r.key))); this.model = tl.model; this.usage = tl.usage; this.todos = tl.todos;
+    this.tl = tl; this.rows = tl.rows.filter((r) => !this.withdrawn.has(r.key)); this.model = tl.model; this.usage = tl.usage; this.todos = tl.todos;
     this.pendingTool = tl.pending;
     this.askPending = tl.pending?.name === "AskUserQuestion";
     this.dialogKind = this.p.screen.dialogKind(this.dialog, this.pendingTool);
-    // A message sent from here shows at once, and gives way to its row in the log.
-    const users = this.rows.filter((r) => r.kind === "user" || r.kind === "command" || r.kind === "bash" || (r.kind === "hc" && r.raw)).slice(-12)
-      .map((r) => squash(r.kind === "command" ? `${r.name}${r.args ? " " + r.args : ""}` : r.kind === "bash" ? `!${r.command}` : r.kind === "hc" ? r.raw : r.text));
-    // A steer waits for Claude's next step (a long command first): kept while Claude works.
-    this.pending_sends = this.pending_sends.filter((p) => !users.includes(squash(p.text)) && (Date.now() - p.at < 120000 || (p.steer && this.status === "working")));
+    this.claimSent();
     // What arrived since the last look fades in (not what the first read finds).
     const keys = this.items().map((it) => it.key);
     if (this.seen) {
@@ -299,28 +296,56 @@ export default class Chat extends View {
     if ([...this.born.values()].some((b) => !b.on)) cx?.timer.after(32, (cx) => { for (const b of this.born.values()) b.on = true; cx.notify(); cx.timer.after(1800, (cx) => { this.born.clear(); cx.notify(); }); });
   }
 
+  /** A message or command sent from here: a bubble until Claude Code logs the next one. */
+  addPending(m, extra = {}) {
+    const p = { id: ++this.sendSeq, text: m.text, images: m.images ?? [], at: Date.now(), ...extra };
+    this.pending_sends.push(p);
+    return p;
+  }
+  dropPending(p) { this.pending_sends = this.pending_sends.filter((x) => x !== p); }
+
   /**
-   * Esc right after a send, before Claude answers: Claude Code takes the message back and puts its
-   * text in its prompt. Seen here as the last message unanswered and its words in the terminal's
-   * prompt: it leaves the list, its text and pictures come back to the box, and the terminal's
-   * copy is cleared (one Ctrl+C, only while it still holds those words), so it can't go twice.
+   * Sent bubbles give way by order, not by their words (Claude Code logs /chrome-browser as
+   * /anthropic-skills:chrome-browser, a paste as a placeholder…): each message, command or !command
+   * logged at or after a bubble was sent, not yet given to one, takes the oldest waiting bubble and
+   * shows as Claude Code logged it. One typed in the terminal while nothing waits just shows. A
+   * bubble nothing takes goes after 2 minutes (a steer: once Claude stops).
+   */
+  claimSent() {
+    const now = Date.now();
+    for (const { row, bubble } of claimRows(this.rows, this.pending_sends, this.claimed)) {
+      this.claimed.add(row.key);
+      this.dropPending(bubble);
+      this.lastSent = { key: row.key, text: bubble.text, images: bubble.images, at: now };
+    }
+    this.pending_sends = this.pending_sends.filter((p) => now - p.at < 120000 || (p.steer && this.status === "working"));
+  }
+
+  /**
+   * Taken back: Esc right after a send (or anything else that refuses it) puts the text back in
+   * Claude Code's prompt. Seen by the terminal, not by words: Claude isn't working, its prompt holds
+   * text again, and either a bubble sent from here (over 1.5 s ago) has no row yet, or the row it
+   * became is still the last one, unanswered (logged before the Esc). The bubble or row goes, what
+   * was sent comes back to the box (ahead of anything typed since), and the terminal's copy is
+   * cleared (one Ctrl+C, only while its prompt still holds text), so it can't go twice.
    */
   takeBack(screen, cx) {
-    const last = this.rows.at(-1);
-    if (last?.kind !== "user" || this.withdrawn.has(last.key) || this.takingBack) return;
-    const words = (s) => squash(String(s ?? "").replace(/\[Image #?\d+\]/g, "").split("\n").filter((l) => !IMAGE_EXT.test(l.trim())).join("\n"));
-    const body = this.p.screen.promptBody(screen);
-    if (!body?.text || !words(last.text) || words(body.text) !== words(last.text)) return;
-    this.withdrawn.add(last.key);
-    this.rows = this.rows.filter((r) => r !== last);
-    this.pending_sends = this.pending_sends.filter((p) => words(p.text) !== words(last.text));
-    if (!this.text().trim() && !this.images.length) { this.setText(last.text, cx, (last.images ?? []).filter(Boolean)); this.focusInput(); }
-    this.note = "Taken back: the message is in the box again";
+    if (this.takingBack) return;
+    const ls = this.lastSent;
+    const got = takenBack({ prompt: this.p.screen.promptBody(screen)?.text, working: this.status === "working", bubbles: this.pending_sends, lastSent: ls, lastRowKey: this.rows.at(-1)?.key, now: Date.now() });
+    if (!got) return;
+    const back = got.bubble ?? ls;
+    if (got.bubble) this.dropPending(got.bubble);
+    else { const row = this.rows.at(-1); this.withdrawn.add(row.key); this.rows = this.rows.filter((r) => r !== row); this.lastSent = null; }
+    const typed = this.text().trim();
+    this.setText(backInBox(back.text, this.text()), cx, [...(back.images ?? []), ...(typed ? this.images : [])].filter(Boolean));
+    this.focusInput();
+    this.note = typed ? "Taken back: the message is in the box again, above what you were typing" : "Taken back: the message is in the box again";
     this.takingBack = true;
     cx.spawn(async (cx) => {
       const io = ioOf(cx);
       const again = this.p.screen.promptBody(await this.p.send.readScreen(io, this.addr));
-      if (again?.text && words(again.text) === words(last.text)) await io.hc(["keys", this.addr, "ctrl+c"]).catch(() => null);
+      if (again?.text) await io.hc(["keys", this.addr, "ctrl+c"]).catch(() => null);
       this.takingBack = false; this.screenAt = 0;
       cx.notify();
     });
@@ -729,7 +754,7 @@ export default class Chat extends View {
       clear();
       this.busy(cx, async (io) => {
         const r = await this.p.send.declineWith(io, this.addr, this.dialog.sig, text);
-        if (r.ok && text) this.pending_sends.push({ text, images: [], at: Date.now() });
+        if (r.ok && text) this.addPending({ text, images: [] }, { sentAt: Date.now() });
         return r;
       });
       return;
@@ -748,7 +773,7 @@ export default class Chat extends View {
     // terminal's Esc follows it, which takes it back as Claude Code does.
     const job = { typing: false, cancelled: false, escAfter: false };
     this.sendJob = job;
-    this.pending_sends.push({ text: m.text, images: m.images, at: Date.now(), steer });
+    const p = this.addPending(m, { steer });
     this.pinned = true;
     cx.notify();
     this.busy(cx, async (io) => {
@@ -756,9 +781,10 @@ export default class Chat extends View {
       io.typing = () => { job.typing = true; };
       const r = await this.p.send.sendText(io, this.addr, m.text, { images: m.images, steer });
       if (this.sendJob === job) this.sendJob = null;
+      if (r.ok) { p.sentAt = Date.now(); p.aside = r.aside; }
       if (r.ok && job.escAfter) { await this.p.send.pressKey(io, this.addr, "esc"); return { ok: true }; }
       if (!r.ok) {
-        this.pending_sends = this.pending_sends.filter((p) => p.text !== m.text);
+        this.dropPending(p);
         if (r.reason === "working" || r.reason === "blocked") { this.setQueue([...this.queue(), m]); return { ok: true }; }
         if (!this.text()) { this.setText(m.text, cx, m.images); this.focusInput(); }
       }
@@ -783,14 +809,15 @@ export default class Chat extends View {
     const args = rest.join(" ").trim();
     if (this.status === "working" || this.held()) { this.setQueue([...this.queue(), { text: command, images: [] }]); cx.notify(); return; }
     const term = this.p.commands.opensInTerminal(name, args);
-    if (!term) this.pending_sends.push({ text: command, images: [], at: Date.now() });
+    const p = term ? null : this.addPending({ text: command, images: [] });
     this.busy(cx, async (io) => {
       // One that draws in the terminal switches at once; the others are watched for "Unknown command".
       const r = term ? await this.p.send.sendText(io, this.addr, command) : await this.p.send.sendCommand(io, this.addr, command);
-      if (r.reason === "unknown") this.pending_sends = this.pending_sends.filter((p) => p.text !== command);
+      if (p && r.ok) { p.sentAt = Date.now(); p.aside = r.aside; }
+      if (p && r.reason === "unknown") this.dropPending(p);
       // A question came up first (or Claude started): it waits in the queue, never typed into it.
       if (r.reason === "blocked" || r.reason === "working") {
-        this.pending_sends = this.pending_sends.filter((p) => p.text !== command);
+        if (p) this.dropPending(p);
         this.setQueue([...this.queue(), { text: command, images: [] }]);
         return { ok: true };
       }

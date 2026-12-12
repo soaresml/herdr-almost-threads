@@ -536,7 +536,8 @@ English.
   interactive app has and hides those its menu hides, so the list is the terminal's; `scan`: the
   skill and command folders), `usage` (`relay.js`, `usage.js`, `usage-relay.*`). What any agent's chat uses
   is outside: `text.js` (paths, durations, Markdown parts, code colours), `menus.js` (the / and
-  @ rows), `meter.js` (shares, token counts, times), `content.js` (pictures as `[Image k]`).
+  @ rows), `meter.js` (shares, token counts, times), `content.js` (pictures as `[Image k]`),
+  `sent.js` (what became of a message sent from here: by order and the terminal).
 - **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
   centred, 24 px from the top; the list spans the pane, its scrollbar at the pane's edge.
   - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, body text
@@ -558,7 +559,10 @@ English.
     moves under the bars with a drag or the wheel. The layer takes the keyboard: Esc closes, ← →
     step (no wrapping), 0 is 100%, F fits. Esc or a click on the dark closes it (that click opens
     nothing under it for 0.5 s), and the composer has the keyboard again. A message sent from
-    here shows at once at 60% with Sending… until the log has it (2 minutes at most); a steered one
+    here shows at once at 60% with Sending… until the log has the next message, command or
+    !command logged after it, which takes its place by order as Claude Code logged it (its words
+    are never compared: a skill's short name comes back in full, a paste as a placeholder;
+    `sent.js`; 2 minutes at most); a steered one
     says "Steered · Claude reads it at its next step" and stays while Claude works. Once Claude
     reads a steer, it shows where it landed, splitting that turn.
   - A slash command: a bubble with the command in 13 px mono (`sparkles` before a skill, 8 px
@@ -689,8 +693,11 @@ English.
     there is something to send: `arrow-up`, `list-plus` while it works). Enter sends, Shift+Enter
     is a new line; while Claude works Enter queues and Ctrl+Enter steers (the placeholder and Send's
     tooltip say so); Esc stops, and right after a send takes it back as in the terminal (not typed yet: not
-    sent; typed: the terminal's Esc follows, and once Claude Code puts the words back in its
-    prompt the message leaves the list, its text and pictures return to the box and the
+    sent; typed: the terminal's Esc follows). Taken back is read off the terminal, not the words:
+    Claude not working and its prompt holding text again while the bubble has no row yet (over
+    1.5 s after it was typed; not when the send set the terminal's own half-typed line aside), or
+    while the row it became is still the last, unanswered (30 s). The bubble or row leaves the
+    list, what was sent here returns to the box (above anything typed since) and the
     terminal's copy is cleared with one Ctrl+C; a message taken back stays out of the list, as
     the log keeps it as a branch the next message doesn't grow from); ↑ ↓ in an empty box bring
     back the messages sent before. Pasting a picture (Windows) or dropping one puts it at the
