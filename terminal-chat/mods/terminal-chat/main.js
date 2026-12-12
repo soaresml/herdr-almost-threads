@@ -14,7 +14,7 @@ import { theme, layout, shared, setShared, props, terminals, agents, panes, wind
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, findNode } from "./ui.js";
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
-import { menuItems, menuOf, fileItems, effortsOf, MODE_LIST, placeholders } from "./menus.js";
+import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepAt, MODE_LIST, placeholders } from "./menus.js";
 import { contentToMessage, messageToContent, isFileToken } from "./content.js";
 import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, TS, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
@@ -22,6 +22,7 @@ import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js
 import { LOOK } from "./look.js";
 import { stemOf, runStart, measureOrder, centerFor, frameOf, atEnd, edges, snapStep, snap } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
+import { EFFORT_TRACK } from "./composer.js";
 import { composer, slashMenu, atMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
 const QUEUE = "terminal-chat.queue";
@@ -596,11 +597,13 @@ export default class Chat extends View {
       this.pickMode(item, cx);
       return;
     } else {
-      // The model stays open so its effort can be picked next, with that model's levels.
-      this.sendCommand(`/model ${item.value}`, cx);
+      // The card goes back to the slider, with that model's levels (its effort kept, or the nearest).
+      if (!item.current) this.sendCommand(`/model ${item.value}`, cx);
       m.items = m.items.map((x) => ({ ...x, current: x === item }));
       m.efforts = effortsOf(catalogs.get(this.sess?.cwd)?.catalog, item.description);
-      cx.notify();
+      m.effort = m.efforts[effortAt(m.efforts, m.effort)];
+      this.syncSlider();
+      this.modelPage("slider", cx);
       return;
     }
     this.focusInput();
@@ -624,6 +627,7 @@ export default class Chat extends View {
     if (m && m.items.length && (k === "up" || k === "down")) {
       m.at = (m.at + (k === "down" ? 1 : m.items.length - 1)) % m.items.length; this.menuJump = true; cx.stop_propagation(); cx.notify(); return true;
     }
+    if (m?.slider && (k === "left" || k === "right")) { this.stepEffort(k === "right" ? 1 : -1, cx); cx.stop_propagation(); return true; }
     if (k === "shift-tab" && !this.slash) { this.cycleMode(cx); cx.stop_propagation(); return true; }
     if (m && k === "tab") { this.pickMenu(m.at, cx, false); cx.stop_propagation(); return true; }
     if (m && k === "escape") { this.closeMenu(cx); cx.stop_propagation(); return true; }
@@ -660,6 +664,11 @@ export default class Chat extends View {
    *  in now, read at Claude's next step). A question: the answer, or for a permission, "no, do
    *  this instead". A command that draws in the terminal switches there. */
   submit(cx, { steer = false } = {}) {
+    // Enter in a chip's card: the row chosen in a list; on the slider (applied already), done.
+    if (this.menu && ["model", "mode"].includes(this.menu.kind) && !this.text().trim()) {
+      if (this.menu.slider) { this.closeMenu(cx); this.focusInput(); } else this.pickMenu(this.menu.at, cx);
+      return;
+    }
     if (this.menu && ["slash", "at"].includes(this.menu.kind) && this.menu.items.length && !/\s/.test(this.text().slice(1))) {
       const it = this.menu.items[this.menu.at];
       if (this.menu.kind === "at" || (it && `/${it.name}` !== this.text())) { this.pickMenu(this.menu.at, cx); return; }
@@ -933,19 +942,69 @@ export default class Chat extends View {
     const list = (cat?.models ?? []).map((m) => ({ value: m.value, label: m.label, description: m.description, current: Boolean(now) && m.description.startsWith(now) && m.value !== "default" }));
     if (!list.length) { this.note = "The model list isn't loaded yet"; cx.notify(); return; }
     this.menu = { kind, title: "Model", items: list, at: Math.max(0, list.findIndex((x) => x.current)),
-      efforts: effortsOf(cat, now), effort: this.line?.effort ?? null };
+      efforts: effortsOf(cat, now), effort: this.line?.effort ?? null, page: "slider", pageOn: true, slider: true };
+    this.syncSlider();
     this.drawerOn = null; this.drawerWant = null;
     this.showDrawer(kind);
     cx.notify();
   }
 
-  /** An effort from the model menu's segmented row: typed as /effort, and the menu closes. */
-  pickEffort(level, cx) {
-    if (!this.menu) return;
-    this.menu.effort = level;
+  /** The slider for the menu's model: on the current effort (or the nearest). */
+  syncSlider() {
+    const m = this.menu;
+    if (m?.efforts) m.eff = effortAt(m.efforts, m.effort);
+  }
+
+  /** The slider, drawn by us (composer.js effortSlider): a press on the track goes to the nearest
+   *  step and starts a drag; moves anywhere in the window follow it; letting go applies it once.
+   *  `x`: the pointer from the track's left edge, in the script's pixels. */
+  effortDown(x, cx) {
+    const m = this.menu;
+    if (!m?.efforts) return;
+    m.drag = true; m.eff = stepAt(x, m.efforts.length, EFFORT_TRACK); cx.notify();
+  }
+  effortMove(x, cx) {
+    const m = this.menu;
+    if (!m?.drag) return;
+    const i = stepAt(x, m.efforts.length, EFFORT_TRACK);
+    if (i !== m.eff) { m.eff = i; cx.notify(); }
+  }
+  effortUp(cx) {
+    const m = this.menu;
+    if (!m?.drag) return;
+    m.drag = false;
+    this.applyEffort(m.eff, cx);
+  }
+
+  /** The model card's two pages, the slider and the model list, faded and slid between. */
+  modelPage(page, cx) {
+    const m = this.menu;
+    if (!m || m.kind !== "model") return;
+    m.page = page; m.pageOn = false; m.slider = page === "slider";
+    if (page === "list") m.at = Math.max(0, m.items.findIndex((x) => x.current));
+    cx.notify();
+    cx.timer.after(16, (cx) => { if (this.menu === m) { m.pageOn = true; cx.notify(); } });
+  }
+
+  /** The slider let go (or ← → settled) on step `i`: typed as /effort, once; the card stays. */
+  applyEffort(i, cx) {
+    const m = this.menu;
+    const level = m?.efforts?.[i];
+    if (!level || level === m.effort) return;
+    m.effort = level;
     this.sendCommand(`/effort ${level}`, cx);
-    this.closeMenu(cx);
-    this.focusInput();
+    cx.notify();
+  }
+
+  /** ← → on the slider: a step at once on screen, applied when the keys rest (400 ms). */
+  stepEffort(d, cx) {
+    const m = this.menu;
+    if (!m?.efforts) return;
+    const i = Math.max(0, Math.min(m.efforts.length - 1, (m.eff ?? 0) + d));
+    m.eff = i;
+    const tok = (this.stepTok = (this.stepTok ?? 0) + 1);
+    cx.timer.after(400, (cx) => { if (this.stepTok === tok && this.menu === m) this.applyEffort(i, cx); });
+    cx.notify();
   }
 
   // ------------------------------------------------------------------ pictures and files

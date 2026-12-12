@@ -20,7 +20,7 @@ export const LOOK = {
   // shares of the body text (Herdr's setting), space in 4 px steps, two border whites.
   radius: { xs: 4, sm: 8, md: 12, lg: 16, full: 9999, card: 12, row: 8, menuRow: 8, seg: 8, segCell: 8, pill: 9999, cell: 9999 },
   type: { body: 1, ui: 0.93, meta: 0.86, tiny: 0.8 },
-  width: { pop: 300, popWide: 320 },   // a chip's card: as wide as its content needs
+  width: { pop: 300, popWide: 320, effort: 270 },   // a chip's card: as wide as its content needs
   size: {
     row: 32,                  // a card's row, a menu's row (at 14 px text)
     mark: 16,                 // a row's leading icon

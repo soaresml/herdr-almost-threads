@@ -733,10 +733,21 @@ English.
     the list to the choice, Tab completes, Enter runs, Esc closes), the @ menu (the folder's
     files, the same keys), and Claude's question (AskUserQuestion: its
     header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
-    the own-words field). Chip cards: the model menu (the models, the current one ticked, then Effort: one
-    segmented row of the model's levels, low | med | high | xhigh | max; a model is typed as
-    /model at once and the menu stays for its effort, an effort as /effort and the menu closes;
-    "it also becomes the default for new sessions"; the terminal steps run one at a time), the
+    the own-words field). Chip cards: the model card (270 px, 14 px inside; the mock-up's direction B): a
+    centred button (radius 8, `hover`) with the effort in `accent` 600 over "Opus 5.5 ›", which
+    turns the card to the model list (‹ Back, the models as 32 px rows, the current one ticked,
+    "it also becomes the default for new sessions"; a pick is typed as /model and the card goes
+    back, the effort kept or the nearest the model has, `menus.js` `effortAt`); then the effort
+    slider, drawn by the chat (not Herdr's Slider): a 30 px pill track in `raised`, the `accent`
+    fill up to a 24 px #ececef knob (`shadow_sm`), a 4 px dot per level the model has (from 12% to
+    88%, `stepX`), each level's name (tiny) centred under its dot, the current one lit (opacity,
+    faded). The fill's width and the knob's left spring natively (`look.js` thumb); a press on the
+    track, a drag (window-wide moves), a click on a name or ← → (Enter closes) moves it; nothing is
+    typed while it moves, /effort once when let go or 400 ms after the last arrow. The chip says
+    "Opus 5.5 · Medium". The pages fade and slide 6 px between them. Limits: a hover's fill comes
+    at once (Herdr animates no colour); during IME composition ← → move no caret on screen
+    (Herdr's Textarea draws none in the composing text and a mod can't see composition; we don't
+    take ← → then: they are ours only while the slider shows), asked of Herdr. The
     permission mode menu (Ask first, Accept edits, Plan, Auto, Full access, each with what it
     does, the current one ticked; a pick presses Shift+Tab and reads the screen after each press
     until it shows that mode; once round without it, it stops back where it was and says This

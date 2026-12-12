@@ -80,3 +80,24 @@ export function effortsOf(catalog, label) {
   const m = models.find((x) => label && String(x.description ?? "").startsWith(label)) ?? models[0];
   return m?.efforts?.length ? m.efforts : EFFORTS;
 }
+
+/** Where step `i` of `n` sits on a slider `w` wide (the mock-up's: from 12% to 88%, the middle for one). */
+export const stepX = (i, n, w) => Math.round(w * (n <= 1 ? 0.5 : 0.12 + (i * 0.76) / (n - 1)));
+/** The step nearest `x` on that slider. */
+export function stepAt(x, n, w) {
+  let best = 0;
+  for (let i = 1; i < n; i++) if (Math.abs(stepX(i, n, w) - x) < Math.abs(stepX(best, n, w) - x)) best = i;
+  return best;
+}
+
+/** Where `effort` sits among a model's `levels`: its own place, else the nearest in EFFORTS'
+ *  order (a model without it keeps the closest one), else the middle. */
+export function effortAt(levels, effort) {
+  const i = levels.indexOf(effort);
+  if (i >= 0) return i;
+  const r = EFFORTS.indexOf(effort);
+  if (r < 0) return Math.floor((levels.length - 1) / 2);
+  let best = 0;
+  levels.forEach((l, j) => { if (Math.abs(EFFORTS.indexOf(l) - r) < Math.abs(EFFORTS.indexOf(levels[best]) - r)) best = j; });
+  return best;
+}

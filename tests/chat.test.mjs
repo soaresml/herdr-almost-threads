@@ -24,7 +24,7 @@ import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBo
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/terminal-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/terminal-chat/mermaid.js";
 import { parseCatalog, opensInTerminal, frontmatter, fallbackCatalog, withFound } from "../threads/mods/terminal-chat/providers/claude/catalog.js";
-import { menuItems, menuOf, fileItems, effortsOf, EFFORTS } from "../threads/mods/terminal-chat/menus.js";
+import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepX, stepAt, EFFORTS } from "../threads/mods/terminal-chat/menus.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -645,6 +645,7 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
 {
   // Shift+Tab (the next permission mode) is wanted whenever the box isn't the / line: checked on its own.
   const w = (s) => [...wantedKeys(s)].filter((k) => k !== "shift-tab").sort().join(",");
+  check("keys: the effort slider takes ← → (not ↑ ↓)", w({ menu: { items: [1, 2], slider: true } }), "escape,left,right,tab");
   check("keys: shift-tab but on the / line", [wantedKeys({}).has("shift-tab"), wantedKeys({ slash: true }).has("shift-tab")], [true, false]);
   check("keys: empty box with history takes up/down", w({ text: "", history: 2 }), "down,up");
   check("keys: text in the box leaves up/down to the textarea", w({ text: "hello\nworld", history: 2 }), "");
@@ -655,7 +656,7 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("keys: escape while working", w({ text: "x", working: true }), "escape");
   check("keys: nothing to take", w({ text: "x" }), "");
   check("keys: context flags", keyContext(new Set(["up", "escape"])), "TerminalChat TerminalChatUp TerminalChatEscape");
-  check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["TerminalChatUp > Input", "TerminalChatDown > Input", "TerminalChatTab > Input", "TerminalChatEscape > Input", "TerminalChatShiftTab > Input"]);
+  check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["TerminalChatUp > Input", "TerminalChatDown > Input", "TerminalChatLeft > Input", "TerminalChatRight > Input", "TerminalChatTab > Input", "TerminalChatEscape > Input", "TerminalChatShiftTab > Input"]);
 }
 
 {
@@ -664,6 +665,9 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("efforts: the model's own", effortsOf(cat, "Opus 5.5"), ["low", "high", "max"]);
   check("efforts: all when the model doesn't say", effortsOf(cat, "Haiku 5.5"), EFFORTS);
   check("efforts: first model when none matches", effortsOf(cat, "Nope"), ["low", "high", "max"]);
+  check("slider steps: 12% to 88%, one in the middle", [stepX(0, 5, 240), stepX(4, 5, 240), stepX(2, 5, 240), stepX(0, 1, 240)], [29, 211, 120, 120]);
+  check("slider: the step nearest the pointer", [stepAt(0, 5, 240), stepAt(100, 5, 240), stepAt(239, 5, 240), stepAt(150, 3, 240)], [0, 2, 4, 1]);
+  check("effort kept, else the nearest", [effortAt(["low", "high", "max"], "high"), effortAt(["low", "high", "max"], "medium"), effortAt(["low", "high", "max"], "xhigh"), effortAt(["low", "medium", "high"], null)], [1, 0, 1, 1]);
   const out = (s) => ({ lines: s.split("\n"), total: 1 });
   check("tool state", [
     toolState({ status: "running" }, true).state, toolState({ status: "running" }, false).state, toolState({ status: "ok" }).state,

@@ -5,7 +5,7 @@
 // (cx.propagate) doesn't reach the textarea in Herdr: it ends at Herdr's command fallback,
 // "terminal-chat-up failed: unknown command".
 
-export const KEYS = ["up", "down", "tab", "escape", "shift-tab"];
+export const KEYS = ["up", "down", "left", "right", "tab", "escape", "shift-tab"];
 export const flagOf = (key) => `TerminalChat${key.split("-").map((p) => p[0].toUpperCase() + p.slice(1)).join("")}`;
 
 /** s: { menu (with items), text, histAt, history (count), preview, usageOpen, sending (a send
@@ -14,7 +14,8 @@ export function wantedKeys(s) {
   const out = new Set();
   const menu = s.menu ?? null;
   const items = menu?.items?.length ?? 0;
-  if (menu && items) { out.add("up"); out.add("down"); }
+  if (menu && items && !menu.slider) { out.add("up"); out.add("down"); }
+  if (menu?.slider) { out.add("left"); out.add("right"); }   // the effort slider's steps
   if (!menu && (s.history ?? 0) > 0 && (!String(s.text ?? "").trim() || (s.histAt ?? -1) >= 0)) { out.add("up"); out.add("down"); }
   if (menu) out.add("tab");
   if (!s.slash) out.add("shift-tab");          // the next permission mode, as in the terminal

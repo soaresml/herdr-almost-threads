@@ -8,7 +8,9 @@ import { v_flex, h_flex, Textarea, Input, Popup } from "gpui-base";
 import { icon, ICON } from "./ui.js";
 import { shortPath } from "./text.js";
 import { isFileToken } from "./content.js";
-import { theme } from "herdr";
+import { theme, settings } from "herdr";
+import { stepX } from "./menus.js";
+import { mix } from "./mermaid.js";
 import { LOOK } from "./look.js";
 const { color: K, radius: R, size: S, space: SP, motion: M, width: PW } = LOOK;
 import { MONO, C, fs, lh, markdown, TS } from "./timeline.js";
@@ -109,25 +111,65 @@ export function atMenu(view, t) {
     v_flex().id("at-list").max_h(288).overflow_y_scroll().track_scroll(view.menuScroll).children(rows)]);
 }
 
-/** The model chip's menu: the models Claude Code offers, then the model's effort levels as a
- *  segmented row (low | med | high | xhigh | max, only those the model has). */
+/** An effort's name as the chip and the card say it: "Medium", "Xhigh". */
+export const effortName = (l) => (l === "xhigh" ? "xHigh" : l ? l[0].toUpperCase() + l.slice(1) : "");
+export const EFFORT_TRACK = PW.effort - 2 - 2 * 14;      // the slider's width inside its card (14 px padding)
+const TRACK = EFFORT_TRACK;
+
+/** The model chip's card (ChatGPT's, the mock-up's direction B): a centred button, the effort
+ *  (accent, bold) over "Opus 5.5 ›", that turns the card to the model list; then the effort
+ *  slider, drawn here: a 30 px pill track, the accent fill up to a white 24 px knob, a 4 px dot
+ *  per level the model has, each level's name centred under its dot, the current one lit. The fill
+ *  and the knob spring natively; a press, a drag (main.js effortDown / Move / Up) or ← → moves it,
+ *  and it is typed as /effort once, when let go or when the keys rest. */
 export function pickMenu(view, t) {
   const m = view.menu;
-  const rows = m.items.map((x, i) => h_flex().id(`pk-${i}`).h(S.row).px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
-    .when(i === m.at, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
-    .on_click((_e, cx) => view.pickMenu(i, cx))
-    .child(div().w(14).flex_none().child(x.current ? icon("check", 14, t.foreground) : div()))
-    .child(div().flex_none().text_size(TS.ui()).text_color(t.foreground).child(x.label))
-    .child(div().flex_1().min_w(0).truncate().text_size(TS.meta()).text_color(t.dim).child(x.description ?? "")));
-  const seg = h_flex().mx(6).mt(2).mb(4).p(SP.cellGap).gap(SP.cellGap).rounded(R.seg).bg(t.canvas)
-    .children((m.efforts ?? []).map((l) => div().id(`ef-${l}`).flex_1().h(S.segCell).flex().items_center().justify_center().rounded(R.segCell)
-      .text_size(TS.meta()).text_color(l === m.effort ? t.foreground : t.muted).when(l === m.effort, (d) => d.bg(t.raised))
-      .when(l !== m.effort, (d) => d.cursor_pointer().hover((s) => s.text_color(t.foreground)))
-      .on_click((_e, cx) => view.pickEffort(l, cx)).child(l === "medium" ? "med" : l)));
-  return popCard(t, m.kind, view.drawerOn === m.kind, PW.pop, [div().px(12).pt(6).pb(4).text_size(TS.tiny()).text_color(t.dim).child(m.title), ...rows,
-    div().px(12).pt(8).pb(4).text_size(TS.tiny()).text_color(t.dim).child("Effort"), seg,
-    div().px(12).pt(6).pb(6).text_size(TS.tiny()).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal.")],
-    (cx) => view.closeMenu(cx, true));
+  const on = m.pageOn !== false;
+  const page = (kids) => v_flex().id(`mdl-${m.page}`).relative().left(on ? 0 : m.page === "list" ? M.rise : -M.rise).opacity(on ? 1 : 0)
+    .transition("opacity", M.fade).spring("left", M.pop).children(kids);
+  if (m.page === "list") {
+    const rows = m.items.map((x, i) => h_flex().id(`pk-${i}`).h(S.row).flex_none().px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
+      .when(i === m.at, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => view.pickMenu(i, cx))
+      .child(div().w(14).flex_none().child(x.current ? icon("check", 14, t.foreground) : div()))
+      .child(div().flex_none().text_size(TS.ui()).text_color(t.foreground).child(x.label))
+      .child(div().flex_1().min_w(0).truncate().text_size(TS.meta()).text_color(t.dim).child(x.description ?? "")));
+    return popCard(t, m.kind, view.drawerOn === m.kind, PW.effort, [page([
+      h_flex().id("mdl-back").h(S.row).flex_none().px(8).gap(4).items_center().rounded(R.sm).cursor_pointer().text_size(TS.meta()).text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => view.modelPage("slider", cx))
+        .child(icon("chevron-left", 14, t.dim)).child("Back"),
+      ...rows,
+      div().px(12).pt(6).pb(6).text_size(TS.tiny()).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal."),
+    ])], (cx) => view.closeMenu(cx, true));
+  }
+  const levels = m.efforts ?? [];
+  const n = levels.length, at = Math.max(0, Math.min(n - 1, m.eff ?? 0));
+  const cur = m.items.find((x) => x.current);
+  const model = cur?.description?.split(" · ")[0] || view.line?.model || cur?.label || "Model";
+  const head = h_flex().w_full().justify_center().mb(12).child(v_flex().id("mdl-head").items_center().px(10).py(4).rounded(R.sm).cursor_pointer()
+    .hover((s) => s.bg(t.hover)).on_click((_e, cx) => view.modelPage("list", cx))
+    .child(div().text_size(TS.body()).font_weight(600).text_color(t.accent).child(effortName(levels[at] ?? m.effort) || "Effort"))
+    .child(div().mt(2).text_size(TS.ui()).text_color(t.muted).child(`${model} ›`)));
+  const x = (i) => stepX(i, n, TRACK);
+  const z = settings().zoom || 1;
+  const lx = (e) => (e.local_position?.x ?? 0) / z;
+  const lit = mix("#ffffff", 0.6, t.accent);
+  const track = div().id("eff-track").relative().w(TRACK).h(30).flex_none().rounded(R.full).bg(t.raised).cursor_pointer()
+    .on_mouse_down("left", (e, cx) => view.effortDown(lx(e), cx))
+    .on_window_mouse_move((e, cx) => view.effortMove(lx(e), cx))
+    .on_window_mouse_up("left", (_e, cx) => view.effortUp(cx))
+    .child(div().id("eff-fill").absolute().left(0).top(0).h(30).rounded(R.full).bg(t.accent).w(x(at) + 15).spring("width", M.thumb))
+    .children(levels.map((_l, i) => div().absolute().top(13).left(x(i) - 2).size(4).rounded(R.full).bg(i <= at ? lit : t.dim)))
+    .child(div().id("eff-thumb").absolute().top(3).left(x(at) - 12).size(24).rounded(R.full).bg("#ececef").shadow_sm().spring("left", M.thumb));
+  const names = div().relative().w(TRACK).h(16).mt(6)
+    .children(levels.map((l, i) => div().id(`eff-n-${l}`).absolute().top(0).left(x(i) - 30).w(60).flex().justify_center()
+      .text_size(TS.tiny()).text_color(t.foreground).font_weight(i === at ? 600 : 400).opacity(i === at ? 1 : 0.45).transition("opacity", M.fade)
+      .cursor_pointer().on_click((_e, cx) => { m.eff = i; view.applyEffort(i, cx); }).child(effortName(l))));
+  return popCard(t, m.kind, view.drawerOn === m.kind, PW.effort, [page([
+    v_flex().px(10).py(10).child(head)
+      .when(n > 1, (v) => v.child(track).child(names))
+      .when(n <= 1, (v) => v.child(div().text_size(TS.meta()).text_color(t.dim).child("This model has one effort level"))),
+  ])], (cx) => view.closeMenu(cx, true));
 }
 
 /** The permission mode chip's menu: each mode, what it does, the current one ticked; Full access
@@ -325,7 +367,7 @@ export function composer(view, t, w) {
       .child(editor))
     .child(h_flex().h(44).px(8).pb(8).gap(6).items_center()
       .child(chip("attach", [icon("paperclip", 16, t.dim)], (_e, cx) => view.attach(cx), "Attach files or pictures"))
-      .when(Boolean(model), (h) => h.child(withCard("model", chip("model", [icon("bot", 14, t.dim), div().child(line.effort ? `${model} · ${line.effort}` : model), icon("chevron-down", 12, t.dim)],
+      .when(Boolean(model), (h) => h.child(withCard("model", chip("model", [icon("bot", 14, t.dim), div().child(line.effort ? `${model} · ${effortName(line.effort)}` : model), icon("chevron-down", 12, t.dim)],
         (_e, cx) => view.openPick("model", cx), "Model and effort"), view.menu?.kind === "model" ? pickMenu(view, t) : null)))
       .child(withCard("mode", chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.openMode(cx),
         "Permission mode (Shift+Tab: the next one)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working), view.menu?.kind === "mode" ? modeMenu(view, t) : null))
