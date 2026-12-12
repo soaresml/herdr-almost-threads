@@ -81,6 +81,13 @@ export function effortsOf(catalog, label) {
   return m?.efforts?.length ? m.efforts : EFFORTS;
 }
 
+/** A model's name as Claude Code's status line says it ("Sonnet 5.5"): from its description when
+ *  that starts with one, else its label. */
+export function modelName(item) {
+  const m = /^((?:Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)?)/.exec(String(item?.description ?? ""));
+  return m ? m[1] : String(item?.label ?? "");
+}
+
 /** Where step `i` of `n` sits on a slider `w` wide (the mock-up's: from 12% to 88%, the middle for one). */
 export const stepX = (i, n, w) => Math.round(w * (n <= 1 ? 0.5 : 0.12 + (i * 0.76) / (n - 1)));
 /** The step nearest `x` on that slider. */

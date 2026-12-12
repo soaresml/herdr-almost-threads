@@ -7,7 +7,7 @@
 // send, and a question's options are read again before a key is pressed.
 // askKeys: rewritten from stablyai/orca src/shared/native-chat/input/questions/
 // native-chat-ask-answer.ts buildAskAnswerKeys (MIT, Copyright 2026 Lovecast Inc.).
-import { promptBody, stashHeld, parseDialog, statusLine } from "./live.js";
+import { promptBody, stashHeld, parseDialog, rawDialog, statusLine, background } from "./live.js";
 import { isClaude } from "./parse.js";
 export { contentToMessage, messageToContent, imageParts } from "../../content.js";
 
@@ -43,7 +43,10 @@ export async function stateOf(io, terminal) {
   const r = await io.hc(["get", "--json", terminal]).catch(() => null);
   const k = r?.code === 0 ? parseJson(r.stdout) : null;
   if (k?.state !== "live" || !isClaude(k)) return { live: false };
-  return { live: true, status: k.status?.state ?? null };
+  // Only background work left (live.js background): Claude's turn is over, its prompt is free.
+  let status = k.status?.state ?? null;
+  if (status === "working" && background(await readScreen(io, terminal))) status = "idle";
+  return { live: true, status };
 }
 
 export const readScreen = async (io, terminal) => (await io.hc(["read", terminal, "--lines", "0"]).catch(() => null))?.stdout ?? "";
@@ -166,6 +169,15 @@ export async function answer(io, terminal, sig, n) {
   const d = parseDialog(await readScreen(io, terminal));
   if (!d || d.sig !== sig || !d.options.some((o) => o.n === n)) return refuse("changed");
   const r = await io.hc(["keys", terminal, String(n)]).catch(() => null);
+  return r?.code === 0 ? { ok: true } : refuse("failed");
+}
+
+/** Closes the question on screen with Esc, only if it is still the question `sig`. */
+export async function cancelDialog(io, terminal, sig) {
+  const screen = await readScreen(io, terminal);
+  const d = parseDialog(screen) ?? rawDialog(screen);
+  if (!d || d.sig !== sig) return refuse("changed");
+  const r = await io.hc(["keys", terminal, "esc"]).catch(() => null);
   return r?.code === 0 ? { ok: true } : refuse("failed");
 }
 

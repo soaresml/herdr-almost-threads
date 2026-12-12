@@ -67,6 +67,10 @@ const KEYWORDS = new Set(("as async await break case catch class const continue 
 const TOKEN = /(\/\/.*$|#(?![\w{[]).*$|--\s.*$|\/\*.*?\*\/|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?|\b\d[\d_.xXa-fA-F]*\b|\b[A-Za-z_$][\w$]*\b(?=\s*\()|\b[A-Za-z_$][\w$]*\b)/g;
 const HASH_COMMENT = /^(py|python|sh|bash|zsh|shell|ps1|powershell|pwsh|rb|ruby|yaml|yml|toml|r|perl|pl|make|makefile|dockerfile|conf|ini)$/i;
 /** One line of code as [{ text, kind }] runs: kind keyword | string | comment | number | function | null. */
+/** A fenced block of words, not code (no language, text, plain, markdown): its long lines wrap.
+ *  Code keeps its lines as written and scrolls sideways. */
+export const wrapsCode = (lang) => /^(|text|txt|plain|plaintext|markdown|md)$/i.test(String(lang ?? "").trim());
+
 export function colorLine(line, lang = "") {
   const out = [];
   let at = 0;

@@ -568,6 +568,8 @@ English.
     code block: a 28 px band (the language, 12 px `dim`; Copy on the right, Copied for 1.5 s) over
     the code on `#0c0c0e` (13 px mono on 20.8 px lines, 14×12 px in, keywords, strings, comments,
     functions and numbers coloured; 80 lines drawn, Copy takes all), 1 px `border`, radius 8.
+    Code keeps its lines and scrolls sideways (a thin bar); a block of words (no language, text,
+    plain, markdown) wraps instead. Nothing is cut off.
   - A mermaid block (closed; `mermaid.js`): the same card, its band saying mermaid (· drawing…, ·
     shown as text) with Show source / Show diagram on the right (a click flips it), over the
     diagram, 14 px in, at its own size or smaller (the column's width, 560 px tall at most); a
@@ -587,7 +589,9 @@ English.
     ("Ran 1 command, edited 1 file"). Thinking alone gets no line. Copy and the time sit under the
     turn's last text only. The running turn's is open (closed on a click): a spinner and Working
     for 0:42 pulsing (1.2 s), ↓ n tokens, or Waiting for approval / Waiting for your answer while
-    Claude asks. Open, calls in a row sit in one tool card drawn across their rows (2% white over the
+    Claude asks. A turn that ended with background work still running (a monitor, a shell; Herdr
+    may still say working) is over: its line says • 1 shell running (12 px `dim`) before its time,
+    and the box sends at once. Claude woken by that work is a new running turn. Open, calls in a row sit in one tool card drawn across their rows (2% white over the
     background, 1 px #ffffff17 made opaque, radius 12, 4 px padding): each row stays a list item
     of its own, drawing its piece (`flow.js` `edges`: first, mid, last), and every row's height is
     rounded up to a step that lands on whole screen pixels (4 at zoom 1, `snapStep`), so the
@@ -602,7 +606,7 @@ English.
     in the card, 32 px in: an edit's diff (1 px `border`, radius 8, a `surface` band with the path and +n −n,
     lines on green or red at 10%, 60 at most), a command and its first 12 output lines, a
     question's answers, a plan, a sub-agent's task and result. Long lines there wrap inside the
-    column; a code block in a reply scrolls sideways instead.
+    column; code in a reply scrolls sideways instead.
   - Quiet 12 px `dim` lines: dividers between rules (Conversation compacted…), notes with
     `circle-x`.
   - What arrived since the last read fades in and rises 6 px (native transitions, 600 ms, a
@@ -641,8 +645,13 @@ English.
   - A plan to approve (ExitPlanMode): a card (`surface`, 1 px 16% white, radius 12, 20×18 px),
     `list-todo` Plan, the plan's Markdown (folded past 14 lines, Expand plan), then the options.
     Sending a message picks "Tell Claude what to change" and types it there.
-  - A question Claude Code asks that the chat can't read (trust, an update): its title and Answer
-    in the terminal.
+  - Any other question on screen, reported blocked or not (Switch model?, a trust prompt; seen by
+    Claude Code's key line, enter to confirm · esc to cancel): the same card (md 12, 1 px strong
+    border), its title and words, one numbered button per option (the one under ❯ in `accent`) and
+    Cancel `Esc` (Esc in the box does it too). Options without numbers show the question's terminal
+    lines as drawn (mono, on `#0c0c0e`) with Answer in the terminal and Cancel. While any question
+    is up nothing is typed into the terminal: messages and commands (the model card's too) wait in
+    the queue and go once it closes; the screen is read every second for 8 s after a send.
   - Messages queued while Claude works: right-aligned bubbles, 1 px dashed 16% white, radius 12, no fill,
     radius 16; under each a clock and "Queued · next" (#n), Steer now (the first), Edit (back into
     the box) and Remove; past two, "Show all n queued". The first goes once Claude is free. Leaving

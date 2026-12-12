@@ -144,8 +144,7 @@ export function pickMenu(view, t) {
   }
   const levels = m.efforts ?? [];
   const n = levels.length, at = Math.max(0, Math.min(n - 1, m.eff ?? 0));
-  const cur = m.items.find((x) => x.current);
-  const model = cur?.description?.split(" · ")[0] || view.line?.model || cur?.label || "Model";
+  const model = m.picked || view.line?.model || m.items.find((x) => x.current)?.label || "Model";
   const head = h_flex().w_full().justify_center().mb(12).child(v_flex().id("mdl-head").items_center().px(10).py(4).rounded(R.sm).cursor_pointer()
     .hover((s) => s.bg(t.hover)).on_click((_e, cx) => view.modelPage("list", cx))
     .child(div().text_size(TS.body()).font_weight(600).text_color(t.accent).child(effortName(levels[at] ?? m.effort) || "Effort"))
@@ -468,10 +467,31 @@ export function queued(view, t, w) {
 /** A question Claude Code asks that the chat doesn't know (trust, an update…): to the terminal. */
 export function otherDialog(view, t, w) {
   const d = view.dialog;
-  return h_flex().w(w).pb(14).gap(8).items_center().text_size(TS.ui()).text_color(t.muted)
-    .child(icon("shield-alert", 14, t.working)).child(div().flex_1().min_w(0).truncate().child(d?.title ?? `${view.p.name} is waiting for an answer in the terminal`))
-    .child(h_flex().id("other-term").h(28).px(10).gap(6).items_center().rounded(R.sm).border_1().border_color(t.input).text_color(t.foreground)
-      .cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => view.toTerminal(cx)).child(icon("terminal", 12)).child("Answer in the terminal"));
+  if (!d) return null;
+  const ready = Date.now() - view.dialogAt >= 400;
+  const btn = (id, kids, on, main = false) => h_flex().id(id).h(28).px(10).gap(6).items_center().rounded(R.sm).border_1().text_size(TS.ui())
+    .border_color(main ? t.accent : t.input).bg(main ? t.accent : "#00000000").text_color(main ? "#ffffff" : t.foreground)
+    .when(ready, (b) => b.cursor_pointer().hover((s) => s.opacity(0.85))).on_click((_e, cx) => on(cx)).children(kids);
+  const key = (s) => div().px(4).rounded(R.xs).border_1().border_color(K.lineStrong).text_size(TS.tiny()).child(s);
+  const head = h_flex().gap(8).items_center().child(icon("shield-alert", 14, t.working))
+    .child(div().flex_1().min_w(0).text_size(TS.body()).font_weight(600).text_color(t.foreground).child(d.title ?? `${view.p.name} is asking in the terminal`));
+  const notes = [d.description, d.detail, d.question].filter((x) => x && x !== d.title).join("\n");
+  const card = v_flex().w(w).mb(14).px(16).py(14).gap(10).rounded(R.md).border_1().border_color(K.lineStrong).bg(t.surface).child(head);
+  if (d.raw) {
+    // Not one the chat can read: the terminal's own lines, as drawn.
+    return card
+      .child(v_flex().w_full().rounded(R.sm).bg(C.code).px(10).py(8).font_family(MONO()).text_size(TS.meta()).line_height(lh(19)).text_color(t.muted)
+        .children(d.raw.map((l) => div().w_full().min_w(0).child(l || " "))))
+      .child(h_flex().gap(8)
+        .child(btn("other-term", [icon("terminal", 12), div().child("Answer in the terminal")], (cx) => view.toTerminal(cx), true))
+        .child(btn("other-esc", [div().child("Cancel"), key("Esc")], (cx) => view.cancelDialog(cx))));
+  }
+  return card
+    .when(Boolean(notes), (v) => v.child(div().text_size(TS.ui()).line_height(lh(21)).text_color(t.muted).child(notes)))
+    .child(h_flex().flex_wrap().gap(8)
+      .children(d.options.map((o) => btn(`other-${o.n}`, [key(String(o.n)), div().child(o.label.length > 60 ? o.label.slice(0, 59) + "…" : o.label)],
+        (cx) => view.answerOption(o.n, cx), o.selected)))
+      .child(btn("other-esc", [div().child("Cancel"), key("Esc")], (cx) => view.cancelDialog(cx))));
 }
 
 export { shortPath };

@@ -12,9 +12,9 @@ import {
   projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, buildTimeline, textLines, hcSender,
   editDiff, groupLabel, askQuestions, askAnswers, isClaude,
 } from "../threads/mods/terminal-chat/providers/claude/parse.js";
-import { splitMarkdown, duration, colorLine, shortPath, toolState, toolTime } from "../threads/mods/terminal-chat/text.js";
-import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/terminal-chat/providers/claude/live.js";
-import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/terminal-chat/providers/claude/send.js";
+import { splitMarkdown, duration, colorLine, wrapsCode, shortPath, toolState, toolTime } from "../threads/mods/terminal-chat/text.js";
+import { promptBody, stashHeld, parseDialog, rawDialog, dialogOn, background, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/terminal-chat/providers/claude/live.js";
+import { sendText, sendCommand, answer, interrupt, cancelDialog, stateOf, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/terminal-chat/providers/claude/send.js";
 import { contentToMessage, messageToContent, imageParts, isFileToken } from "../threads/mods/terminal-chat/content.js";
 import { contextWindow, contextInfo, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/terminal-chat/providers/claude/usage.js";
 import { level, tokens, clock, countdown } from "../threads/mods/terminal-chat/meter.js";
@@ -24,7 +24,7 @@ import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBo
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/terminal-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/terminal-chat/mermaid.js";
 import { parseCatalog, opensInTerminal, frontmatter, fallbackCatalog, withFound } from "../threads/mods/terminal-chat/providers/claude/catalog.js";
-import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepX, stepAt, EFFORTS } from "../threads/mods/terminal-chat/menus.js";
+import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepX, stepAt, EFFORTS, modelName } from "../threads/mods/terminal-chat/menus.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -205,6 +205,26 @@ check("no spinner when idle", spinner(idle), null);
 check("status line", statusLine(working), { model: "Opus 5.5", effort: "medium", context: 26, mode: "auto" });
 check("status line, manual mode", statusLine(idle).mode, "default");
 
+// A question Herdr doesn't call blocked ("Switch model?"): seen by its key line.
+const switchModel = fixture("screen-switch-model.txt");
+const sm = dialogOn(switchModel, false);
+check("switch model: seen while not blocked", [sm?.title, sm?.options.map((o) => `${o.n}.${o.label}`), sm?.options.map((o) => o.selected), sm?.footer], ["Switch model?", ["1.Yes, switch to Sonnet 5.5", "2.No, go back"], [true, false], true]);
+check("switch model: its own kind", dialogKind(sm, null), "other");
+check("no question on an idle or working screen, blocked or not", [dialogOn(idle, false), dialogOn(working, false), dialogOn(idle, true)], [null, null, null]);
+check("a question without its key line counts only while blocked", [dialogOn(perm.replace(/^.*(Esc to cancel|esc to cancel).*$/gim, ""), false), dialogOn(perm.replace(/^.*(Esc to cancel|esc to cancel).*$/gim, ""), true)?.title], [null, "Bash command"]);
+const picker = ["old output", "─".repeat(40), "  Resume a conversation", "", "  ❯ fix the build      2m ago", "    write tests        1h ago", "", "  Enter to select · Esc to cancel"].join("\n");
+const raw = rawDialog(picker);
+check("picker: its lines as drawn", raw?.raw, ["Resume a conversation", "", "❯ fix the build      2m ago", "  write tests        1h ago", "", "Enter to select · Esc to cancel"]);
+check("picker: shown raw while not blocked", [dialogOn(picker, false)?.options.length, dialogOn(picker, false)?.raw?.length], [0, 6]);
+check("no picker under the prompt box", rawDialog(idle), null);
+
+// Background work left after the turn (a monitor): Herdr may still say working.
+const doneBg = idle.replace("────", "✻ Crunched for 13s · done 5:48 PM · 1 monitor still running\n\n────");
+check("background: the done line says what runs", background(doneBg), { count: 1, label: "1 monitor running" });
+check("background: the status line's count", background(idle.replace("⏸ manual mode on", "⏸ manual mode on · 2 shells · ↓ to manage")), { count: 2, label: "2 shells running" });
+check("background: none while working or idle", [background(working), background(idle), background(perm)], [null, null, null]);
+check("background: a spinner means it works", background(doneBg.replace("✻ Crunched", "✻ Orbiting… (5s · esc to interrupt)\n✻ Crunched")), null);
+
 // Sending, with a fake terminal
 function fake({ status = "idle", screens = [idle], sendCode = 0 } = {}) {
   const calls = [];
@@ -225,6 +245,19 @@ function fake({ status = "idle", screens = [idle], sendCode = 0 } = {}) {
 }
 const typed = (s) => "─".repeat(40) + `\n❯ ${s}\n` + "─".repeat(40) + "\n status";
 const keysAndSends = (f) => f.calls.filter((c) => c.startsWith("keys") || c.startsWith("send"));
+{
+  const f = fake({ status: "working", screens: [doneBg] });
+  check("working with only background left: free", (await stateOf(f.io, "t5")).status, "idle");
+  check("…and a message goes straight in", (await sendText(f.io, "t5", "hello")).ok, true);
+  const g = fake({ status: "working", screens: [working] });
+  check("working for real: queued", (await sendText(g.io, "t5", "hello")).reason, "working");
+}
+{
+  const f = fake({ screens: [switchModel] });
+  check("cancel: Esc while it's the same question", [(await cancelDialog(f.io, "t5", sm.sig)).ok, keysAndSends(f)], [true, ["keys t5 esc"]]);
+  const g = fake({ screens: [idle] });
+  check("cancel: nothing once it's gone", [(await cancelDialog(g.io, "t5", sm.sig)).reason, keysAndSends(g)], ["changed", []]);
+}
 {
   const f = fake();
   f.io.cancelled = () => true;
@@ -654,6 +687,7 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("keys: an open menu takes up/down/tab/escape", w({ text: "/c", menu: { items: [1] } }), "down,escape,tab,up");
   check("keys: an empty menu leaves up/down", w({ text: "/zzz", menu: { items: [] }, history: 3 }), "escape,tab");
   check("keys: escape while working", w({ text: "x", working: true }), "escape");
+  check("keys: escape cancels a question on screen", w({ text: "x", asking: true }), "escape");
   check("keys: nothing to take", w({ text: "x" }), "");
   check("keys: context flags", keyContext(new Set(["up", "escape"])), "TerminalChat TerminalChatUp TerminalChatEscape");
   check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["TerminalChatUp > Input", "TerminalChatDown > Input", "TerminalChatLeft > Input", "TerminalChatRight > Input", "TerminalChatTab > Input", "TerminalChatEscape > Input", "TerminalChatShiftTab > Input"]);
@@ -667,6 +701,8 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("efforts: first model when none matches", effortsOf(cat, "Nope"), ["low", "high", "max"]);
   check("slider steps: 12% to 88%, one in the middle", [stepX(0, 5, 240), stepX(4, 5, 240), stepX(2, 5, 240), stepX(0, 1, 240)], [29, 211, 120, 120]);
   check("slider: the step nearest the pointer", [stepAt(0, 5, 240), stepAt(100, 5, 240), stepAt(239, 5, 240), stepAt(150, 3, 240)], [0, 2, 4, 1]);
+  check("model name, not its description", [modelName({ label: "sonnet", description: "Sonnet 5.5 · Best for everyday tasks" }), modelName({ label: "Default (recommended)", description: "For complex work and everyday tasks" })], ["Sonnet 5.5", "Default (recommended)"]);
+  check("code blocks: words wrap, code scrolls", ["", null, "text", "Plain", "markdown", "md", "js", "python", "mermaid"].map(wrapsCode), [true, true, true, true, true, true, false, false, false]);
   check("effort kept, else the nearest", [effortAt(["low", "high", "max"], "high"), effortAt(["low", "high", "max"], "medium"), effortAt(["low", "high", "max"], "xhigh"), effortAt(["low", "medium", "high"], null)], [1, 0, 1, 1]);
   const out = (s) => ({ lines: s.split("\n"), total: 1 });
   check("tool state", [

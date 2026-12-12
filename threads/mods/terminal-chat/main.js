@@ -14,7 +14,7 @@ import { theme, layout, shared, setShared, props, terminals, agents, panes, wind
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, findNode } from "./ui.js";
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
-import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepAt, MODE_LIST, placeholders } from "./menus.js";
+import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepAt, modelName, MODE_LIST, placeholders } from "./menus.js";
 import { contentToMessage, messageToContent, isFileToken } from "./content.js";
 import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, TS, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
@@ -112,7 +112,7 @@ export default class Chat extends View {
     this.sess = null; this.sessAt = 0; this.log = null; this.loading = false;
     this.rows = []; this.tl = null; this.dirty = true; this.readAt = 0;
     this.model = null; this.usage = null; this.todos = null; this.pendingTool = null;
-    this.screenAt = 0; this.dialog = null; this.dialogAt = 0; this.dialogKind = null; this.line = {}; this.spin = null;
+    this.screenAt = 0; this.dialog = null; this.dialogAt = 0; this.dialogKind = null; this.line = {}; this.spin = null; this.bg = null;
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0; this.diagrams = diagramsOf();
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
@@ -184,7 +184,11 @@ export default class Chat extends View {
     const a = agents().find((x) => x.address === addr);
     this.p = providerOf(a, k) ?? this.p ?? FIRST;
     if (this.p.name !== this.inputsFor) this.makeInputs(this.p.name);
-    const status = a?.status ?? k?.status?.state ?? null;
+    // Herdr can say working after the turn ended while background work runs (a monitor): the
+    // screen says which (live.js background), and then the chat is free, with a quiet mark.
+    const raw = a?.status ?? k?.status?.state ?? null;
+    if (raw !== "working") this.bg = null;
+    let status = raw === "working" && this.bg ? "idle" : raw;
     const moved = status !== this.status;
     this.status = status;
     let changed = moved;
@@ -221,16 +225,26 @@ export default class Chat extends View {
       this.loading = false;
     }
     // The screen: the question while it asks, the spinner while it works, the status lines.
-    const every = status === "working" ? 2000 : status === "blocked" ? 1500 : 20000;
+    // Soon after a send too: a command can open a question ("Switch model?") Herdr doesn't report.
+    const justSent = this.pending_sends.some((p) => now - p.at < 8000);
+    const every = justSent ? 1000 : raw === "working" ? 2000 : status === "blocked" || this.dialog ? 1500 : 20000;
     if (!gone && (moved || now - this.screenAt > every)) {
       this.screenAt = now;
       const screen = await this.p.send.readScreen(ioOf(cx), addr);
-      const d = status === "blocked" ? this.p.screen.parseDialog(screen) : null;
+      if (raw === "working") {
+        const bg = this.p.screen.background(screen);
+        if ((bg?.label ?? null) !== (this.bg?.label ?? null)) { this.bg = bg; changed = true; }
+        const now2 = bg ? "idle" : "working";
+        if (now2 !== status) { status = now2; this.status = status; if (this.log) this.rebuild(cx); }
+      }
+      // A question on screen, reported blocked or not (a confirm like "Switch model?" isn't).
+      const d = status === "working" ? null : this.p.screen.dialogOn(screen, status === "blocked");
       if ((d?.sig ?? null) !== (this.dialog?.sig ?? null)) { this.dialog = d; this.dialogAt = Date.now(); this.drawerOn = null; this.drawerWant = null; }
       this.dialogKind = this.p.screen.dialogKind(this.dialog, this.pendingTool);
       this.spin = status === "working" ? this.p.screen.spinner(screen) : null;
       // A question covers the status lines: keep the last ones read.
-      const line = this.p.screen.statusLine(screen);
+      // (its own words, like "Switching to Sonnet 5.5", aren't the status line).
+      const line = d ? {} : this.p.screen.statusLine(screen);
       if (line.model || line.mode) this.line = { ...this.line, ...Object.fromEntries(Object.entries(line).filter(([, v]) => v != null)) };
       if (status !== "working" && status !== "blocked") this.takeBack(screen, cx);
       await this.readLimits();
@@ -240,7 +254,7 @@ export default class Chat extends View {
     if (this.p.usage.result() !== this.relay) { this.relay = this.p.usage.result(); changed = true; }
     // The queue: the next message once Claude is free.
     const q = this.queue();
-    if (q.length && !gone && !this.sending && status !== "working" && status !== "blocked" && this.editing == null) {
+    if (q.length && !gone && !this.sending && status !== "working" && status !== "blocked" && !this.dialog && this.editing == null) {
       const m = asMessage(q[0]);
       this.sending = true;
       const r = await this.p.send.sendText(ioOf(cx), addr, m.text, { images: m.images });
@@ -599,6 +613,8 @@ export default class Chat extends View {
     } else {
       // The card goes back to the slider, with that model's levels (its effort kept, or the nearest).
       if (!item.current) this.sendCommand(`/model ${item.value}`, cx);
+      // Its name as the chip will say it (the status line's "Sonnet 5.5"), not its description.
+      m.picked = modelName(item);
       m.items = m.items.map((x) => ({ ...x, current: x === item }));
       m.efforts = effortsOf(catalogs.get(this.sess?.cwd)?.catalog, item.description);
       m.effort = m.efforts[effortAt(m.efforts, m.effort)];
@@ -613,7 +629,7 @@ export default class Chat extends View {
   /** Which of ↑ ↓ Tab Esc keyDown would take now (keys.js). */
   wantedKeys() {
     return wantedKeys({ menu: this.menu, slash: this.slash, text: this.text(), histAt: this.histAt, history: this.tl?.history?.length ?? 0, preview: this.preview,
-      usageOpen: this.usageOpen, sending: Boolean(this.sendJob), working: this.status === "working",
+      usageOpen: this.usageOpen, sending: Boolean(this.sendJob), working: this.status === "working", asking: this.dialogKind === "other",
       justSent: this.pending_sends.some((p) => !p.steer && Date.now() - p.at < 8000) });
   }
 
@@ -631,6 +647,7 @@ export default class Chat extends View {
     if (k === "shift-tab" && !this.slash) { this.cycleMode(cx); cx.stop_propagation(); return true; }
     if (m && k === "tab") { this.pickMenu(m.at, cx, false); cx.stop_propagation(); return true; }
     if (m && k === "escape") { this.closeMenu(cx); cx.stop_propagation(); return true; }
+    if (!m && k === "escape" && this.dialog && this.dialogKind === "other") { this.cancelDialog(cx); cx.stop_propagation(); return true; }
     const digit = /^alt-([1-9])$/.exec(k);
     if (digit) {
       const n = Number(digit[1]);
@@ -699,7 +716,7 @@ export default class Chat extends View {
     }
     if (text.startsWith("/") && !images.length) { clear(); this.sendCommand(text, cx); return; }
     if (this.status === "working" && (steer || this.steerDefault)) { clear(); this.sendNow({ text, images }, cx, true); return; }
-    if (this.status === "working" || this.status === "blocked" || this.queue().length) {
+    if (this.status === "working" || this.held() || this.queue().length) {
       this.setQueue([...this.queue(), { text, images }]); clear(); this.pinned = true; cx.notify(); return;
     }
     clear();
@@ -729,18 +746,34 @@ export default class Chat extends View {
     });
   }
 
+  /** A question is on screen (reported blocked or not): what's sent waits in the queue. */
+  held() { return this.status === "blocked" || Boolean(this.dialog); }
+
+  /** Esc for the question on screen, if it's still the same one. */
+  cancelDialog(cx) {
+    const d = this.dialog;
+    if (!d || this.settling()) return;
+    this.busy(cx, async (io) => { const r = await this.p.send.cancelDialog(io, this.addr, d.sig); if (r.ok) this.dialog = null; return r; });
+  }
+
   /** A slash command: sent like a message (queued while Claude works); one that draws a screen
    *  in the terminal (/resume, /model with nothing after it) switches the tab there. */
   sendCommand(command, cx) {
     const [name, ...rest] = command.slice(1).split(" ");
     const args = rest.join(" ").trim();
-    if (this.status === "working" || this.status === "blocked") { this.setQueue([...this.queue(), { text: command, images: [] }]); cx.notify(); return; }
+    if (this.status === "working" || this.held()) { this.setQueue([...this.queue(), { text: command, images: [] }]); cx.notify(); return; }
     const term = this.p.commands.opensInTerminal(name, args);
     if (!term) this.pending_sends.push({ text: command, images: [], at: Date.now() });
     this.busy(cx, async (io) => {
       // One that draws in the terminal switches at once; the others are watched for "Unknown command".
       const r = term ? await this.p.send.sendText(io, this.addr, command) : await this.p.send.sendCommand(io, this.addr, command);
       if (r.reason === "unknown") this.pending_sends = this.pending_sends.filter((p) => p.text !== command);
+      // A question came up first (or Claude started): it waits in the queue, never typed into it.
+      if (r.reason === "blocked" || r.reason === "working") {
+        this.pending_sends = this.pending_sends.filter((p) => p.text !== command);
+        this.setQueue([...this.queue(), { text: command, images: [] }]);
+        return { ok: true };
+      }
       return r;
     }, { started: () => { if (term) this.toTerminal(); } });
   }
@@ -1426,7 +1459,7 @@ export default class Chat extends View {
         }))
         .size_full().track_scroll(this.list).on_item_click((key, cx) => this.clicked(key, cx)))
       .child(Scrollbar.vertical("chat-rows").absolute().inset_0());
-    const blocked = this.status === "blocked" && this.dialog;
+    const blocked = this.held() && this.dialog;
     const tail = blocked
       ? (this.askPending ? null : this.dialogKind === "plan" ? planCard(this, t, w) : this.dialogKind === "permission" ? approval(this, t, w) : otherDialog(this, t, w))
       : null;

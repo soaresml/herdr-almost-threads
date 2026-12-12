@@ -19,7 +19,7 @@ export function wantedKeys(s) {
   if (!menu && (s.history ?? 0) > 0 && (!String(s.text ?? "").trim() || (s.histAt ?? -1) >= 0)) { out.add("up"); out.add("down"); }
   if (menu) out.add("tab");
   if (!s.slash) out.add("shift-tab");          // the next permission mode, as in the terminal
-  if (s.preview || s.usageOpen || menu || s.sending || s.working || s.justSent) out.add("escape");
+  if (s.preview || s.usageOpen || menu || s.sending || s.working || s.justSent || s.asking) out.add("escape");
   return out;
 }
 

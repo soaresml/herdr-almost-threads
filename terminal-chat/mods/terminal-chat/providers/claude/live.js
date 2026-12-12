@@ -47,10 +47,10 @@ export function parseDialog(screen) {
   const options = [];
   let question = null, title = null, tabs = null;
   const detail = [], description = [];
-  let inDetail = false, seenDash = false;
+  let inDetail = false, seenDash = false, footer = false;
   for (let i = 0; i < body.length; i++) {
     const l = body[i];
-    if (FOOTER.test(l)) break;
+    if (FOOTER.test(l)) { footer = true; break; }
     // The boxed text (a plan, a file) is never options, though a plan has numbered steps.
     if (!options.length && DASHED.test(l)) { inDetail = !inDetail; seenDash = true; continue; }
     if (inDetail) { if (l.trim()) detail.push(l.trim()); continue; }
@@ -71,7 +71,40 @@ export function parseDialog(screen) {
   const text = (seenDash ? detail : description).join("\n");
   const desc = seenDash ? description.join("\n") : "";
   const sig = [title, desc, text, question, options.map((o) => `${o.n}.${o.label}`).join("|")].join("\n");
-  return { title, description: desc, detail: text, question, options, sig, tabs };
+  return { title, description: desc, detail: text, question, options, sig, tabs, footer };
+}
+
+/**
+ * A dialog Claude Code draws in place of its prompt box whose options aren't numbered (a picker,
+ * a list): { raw: its lines as drawn, up to and with its "Enter to confirm · Esc to cancel" line,
+ * sig, options: [], footer: true }, or null. The chat shows those lines as they are.
+ */
+export function rawDialog(screen) {
+  const ls = lines(screen);
+  if (promptBody(screen)) return null;
+  let end = -1;
+  for (let i = ls.length - 1; i >= Math.max(0, ls.length - 30); i--) if (FOOTER.test(ls[i])) { end = i; break; }
+  if (end < 0) return null;
+  const rules = rulesOf(ls).filter((i) => i < end);
+  let start = rules.length ? rules.at(-1) + 1 : Math.max(0, end - 16);
+  if (end - start > 24) start = end - 24;
+  const raw = ls.slice(start, end + 1);
+  while (raw.length && !raw[0].trim()) raw.shift();
+  if (!raw.length) return null;
+  const pad = Math.min(...raw.filter((l) => l.trim()).map((l) => /^ */.exec(l)[0].length));
+  const shown = raw.map((l) => l.slice(pad));
+  return { title: null, description: "", detail: "", question: null, options: [], raw: shown, sig: `raw\n${shown.join("\n")}`, tabs: null, footer: true };
+}
+
+/**
+ * What the chat treats as a question on screen: one with numbered options, else one drawn as a
+ * picker (rawDialog). While Herdr doesn't report the agent blocked, only one with Claude Code's
+ * key line (Enter to confirm · Esc to cancel…) counts: a confirm like "Switch model?" says nothing.
+ */
+export function dialogOn(screen, blocked) {
+  const d = parseDialog(screen) ?? rawDialog(screen);
+  if (!d) return null;
+  return blocked || d.footer ? d : null;
 }
 
 /** The spinner line while Claude works: { verb, seconds, tokens } ("Orbiting…", 5, "592"), or null. */
@@ -87,6 +120,23 @@ export function spinner(screen) {
     return { verb: m[1], seconds: s ? Number(s[1] ?? 0) * 60 + Number(s[2]) : null, tokens: tk ? tk[2] : null };
   }
   return null;
+}
+
+/**
+ * Only background work left after the turn ended (a monitor, a shell, an agent run in the
+ * background): Claude Code says "… · done 5:48 PM · 1 monitor still running" and its prompt is
+ * free, while Herdr may still call it working. { count, label: "1 monitor running" }, or null
+ * while it works (its spinner shows), a question is up, or nothing runs.
+ */
+export function background(screen) {
+  if (spinner(screen) || !promptBody(screen)) return null;
+  const ls = lines(screen);
+  const rules = rulesOf(ls);
+  const above = ls.slice(Math.max(0, rules.at(-2) - 8), rules.at(-2)).join("\n");
+  const under = ls.slice(rules.at(-1) + 1).join("\n");
+  const m = /(\d+)\s+([a-z]+(?: [a-z]+)?)\s+still running/i.exec(above)
+    ?? /(?:^|·)\s*(\d+)\s+(monitors?|shells?|background tasks?|agents?|tasks?)\b/im.exec(under);
+  return m ? { count: Number(m[1]), label: `${m[1]} ${m[2]} running` } : null;
 }
 
 /** The last lines above the prompt (what a tool prints while it runs), without tips. */

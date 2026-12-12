@@ -8,7 +8,7 @@ import { settings, theme } from "herdr";
 import { icon, ICON } from "./ui.js";
 import { imageParts } from "./content.js";
 import { THUMB } from "./pics.js";
-import { duration, colorLine, splitMarkdown, shortPath, baseName, toolState, toolTime } from "./text.js";
+import { duration, colorLine, wrapsCode, splitMarkdown, shortPath, baseName, toolState, toolTime } from "./text.js";
 import { fontFrom, scaled, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
 import { isMermaid, mmdColors, fitDiagram, mix } from "./mermaid.js";
 import { LOOK } from "./look.js";
@@ -95,7 +95,9 @@ export function items(view) {
       case "turn": {
         const running = r.running;
         const open = running ? !view.shut.has(r.key) : view.open.has(r.key);
-        out.push({ key: `fold|${r.key}|${open ? 1 : 0}|${running ? 1 : 0}`, kind: "fold", r, open, blocked: running && blocked });
+        // Background work left after the last turn (a monitor): said beside its time, not as work.
+        const bg = !running && ri === lastTurn ? view.bg?.label ?? null : null;
+        out.push({ key: `fold|${r.key}|${open ? 1 : 0}|${running ? 1 : 0}|${bg ?? ""}`, kind: "fold", r, open, blocked: running && blocked, bg });
         if (!open) break;
         workItems(view, r.items, out, running && ri === lastTurn ? view.pendingTool : null, running);
         break;
@@ -349,7 +351,10 @@ function foldRow(view, it, t) {
   return h_flex().w_full().gap(4).items_center().pt(4).pb(8).border_b_1().border_color(C.line).text_size(TEXT()).text_color(t.muted)
     .cursor_pointer().hover((s) => s.text_color(t.foreground))
     .child(chevron(it.open, 14)).child(label)
-    .child(div().flex_1()).when(!r.sub, (h) => h.child(div().text_size(TS.meta()).text_color(t.dim).child(clock(r.started))));
+    .child(div().flex_1())
+    .when(Boolean(it.bg), (h) => h.child(h_flex().gap(5).items_center().text_size(TS.meta()).text_color(t.dim)
+      .child(div().size(5).rounded(R.full).bg(t.dim)).child(it.bg)).child(div().w(8)))
+    .when(!r.sub, (h) => h.child(div().text_size(TS.meta()).text_color(t.dim).child(clock(r.started))));
 }
 
 /** One work line: a 24 px icon column, the sentence, then time, a failure mark, a chevron. */
@@ -468,21 +473,25 @@ function codeBlock(view, it, t) {
       .child(div().flex_1().child(it.under ? "Source" : p.lang || "code"))
       .child(h_flex().gap(4).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
         .child(icon(view.copied === id ? "check" : "copy", 12)).child(view.copied === id ? "Copied" : "Copy")))
-    .child(codeLines(`cb-${idOf(id)}`, p.code, it.under ? null : p.lang, t));
+    .child(codeLines(`cb-${idOf(id)}`, p.code, it.under ? null : p.lang, t, !it.under && wrapsCode(p.lang)));
 }
 
-/** Code's lines, coloured (colorLine), scrolling sideways. */
-function codeLines(id, code, lang, t) {
+/** Code's lines, coloured (colorLine), as written and scrolling sideways (with a thin bar); or,
+ *  `wrap` (words, not code: wrapsCode), wrapping. Nothing is ever cut off. */
+function codeLines(id, code, lang, t, wrap = false) {
   const all = String(code).replace(/\t/g, "  ").split("\n");
   const lines = all.slice(0, CODE_LINES);
-  return v_flex().id(id).w_full().overflow_x_scroll().px(14).py(12).font_family(MONO()).text_size(TS.ui()).line_height(lh(20.8)).text_color(CODE_FG)
+  const box = v_flex().w_full().px(14).py(12).font_family(MONO()).text_size(TS.ui()).line_height(lh(20.8)).text_color(CODE_FG);
+  const more = (v) => v.when(all.length > lines.length, (v) => v.child(div().pt(4).text_size(TS.meta()).text_color(t.dim).child(`… ${all.length - lines.length} more lines (Copy takes them all)`)));
+  if (wrap) return more(box.min_w(0).children(lines.map((l) => div().w_full().min_w(0).child(l || " "))));
+  // Each line as wide as its text (items_start), so the widest one is what scrolls.
+  return more(box.id(id).items_start().overflow_x_scrollbar()
     .children(lines.map((l) => {
       const runs = lang == null ? [] : colorLine(l, lang);
       return runs.length > 1 || runs[0]?.kind
-        ? h_flex().whitespace_nowrap().children(runs.map((r) => div().flex_none().text_color(r.kind ? C.syntax[r.kind] : CODE_FG).child(r.text)))
-        : div().whitespace_nowrap().child(l || " ");
-    }))
-    .when(all.length > lines.length, (v) => v.child(div().pt(4).text_size(TS.meta()).text_color(t.dim).child(`… ${all.length - lines.length} more lines (Copy takes them all)`)));
+        ? h_flex().flex_none().whitespace_nowrap().children(runs.map((r) => div().flex_none().text_color(r.kind ? C.syntax[r.kind] : CODE_FG).child(r.text)))
+        : div().flex_none().whitespace_nowrap().child(l || " ");
+    })));
 }
 
 // ---------------------------------------------------------------------------------------------
