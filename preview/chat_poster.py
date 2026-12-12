@@ -32,7 +32,7 @@ BASE = (31, 30, 29)                                  # #1f1e1d
 # Lights, in order: centre, radii, colour, strength (each falls off as exp(-2.6 r^2)).
 LIGHTS = [((800, 760), (900, 520), (217, 119, 87), 0.16),     # warm, low
           ((800, 40), (560, 330), (240, 226, 210), 0.10),     # the top light on the title
-          ((800, 330), (760, 300), (217, 119, 87), 0.30)]     # warm, over the window's top edge
+          ((800, 360), (720, 230), (217, 119, 87), 0.26)]     # warm, over the window's top edge
 # Shadows: a box in the page, blurred by sigma (a CSS blur of b px is sigma b/2), moved down,
 # strength. The window (chat.html .win): its wide shadow and its close one; the switch (.sw): its
 # wide one (its close one stays in the page: the switch is see-through, the shadow mustn't show in it).
