@@ -50,6 +50,18 @@ export function fileItems(paths, query, limit = 40) {
   return out.sort((a, b) => a.s - b.s || a.p.length - b.p.length || a.p.localeCompare(b.p)).slice(0, limit).map((x) => x.p);
 }
 
+/** What the empty box says in each state of the chat, for agent `name` (main.js placeholderNow). */
+export function placeholders(name) {
+  return {
+    idle: `Message ${name}`,
+    working: `Queue a message for ${name} · Ctrl+Enter to steer now`,
+    steer: `Steer ${name} · it reads this at its next step`,
+    ask: "Type your own answer, or send nothing to use the selected option",
+    permission: `Send a message to decline and tell ${name} what to do instead`,
+    plan: "Send a message to keep planning and say what to change",
+  };
+}
+
 /** Claude Code's permission modes, in its Shift+Tab order, each with what it does. */
 export const MODE_LIST = [
   { value: "default", label: "Ask first", description: "Asks before each action" },

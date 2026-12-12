@@ -309,11 +309,7 @@ export function composer(view, t, w) {
       .child(icon("pencil", 12)).child("Editing a queued message ·")
       .child(div().id("edit-cancel").text_color(t.muted).underline().cursor_pointer().on_click((_e, cx) => view.cancelEdit(cx)).child("Cancel"))))
     .child(div().relative().w_full().px(16).pt(14).pb(6).min_h(62).text_size(fs(14)).line_height(lh(22.75))
-      .child(editor)
-      // What the empty box says (main.js placeholderNow): a layer with no handlers, so a click
-      // goes through to the textarea under it.
-      .when(!view.slash && !view.text() && !view.images.length, (d) => d.child(div().absolute().top(14).left(16).right(16)
-        .truncate().text_color(t.dim).child(view.placeholderNow()))))
+      .child(editor))
     .child(h_flex().h(44).px(8).pb(8).gap(6).items_center()
       .child(chip("attach", [icon("paperclip", 16, t.dim)], (_e, cx) => view.attach(cx), "Attach files or pictures"))
       .when(Boolean(model), (h) => h.child(chip("model", [icon("bot", 14, t.dim), div().child(line.effort ? `${model} · ${line.effort}` : model), icon("chevron-down", 12, t.dim)],

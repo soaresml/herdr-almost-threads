@@ -14,7 +14,7 @@ import { theme, layout, shared, setShared, props, terminals, agents, panes, wind
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, findNode } from "./ui.js";
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
-import { menuItems, menuOf, fileItems, effortsOf, MODE_LIST } from "./menus.js";
+import { menuItems, menuOf, fileItems, effortsOf, MODE_LIST, placeholders } from "./menus.js";
 import { contentToMessage, messageToContent, isFileToken } from "./content.js";
 import { COL, items as listItems, draw, drawPart, partWidth, CARD_TOP, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
@@ -84,15 +84,13 @@ export default class Chat extends View {
     if (!checking()) this.syncUsage();
     this.list = VirtualListScrollHandle.new();
     this.menuScroll = ScrollHandle.new();   // the / and @ menus: kept on the chosen row
-    // One textarea, made here (a state can't be made during render), with no placeholder of its
-    // own: a placeholder can't change once made, and what the box says follows the chat's state
-    // (placeholderNow), so composer.js draws it as a layer over the empty box that takes no
-    // clicks. Nothing is ever said under the box: its bottom edge never moves.
-    this.input = TextareaState.new({ placeholder: "" });
-    this.input.set_auto_grow(2, 8);
-    this.input.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
-    this.input.on("change", (_e, cx) => this.typed(cx));
-    this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
+    // What the empty box says follows the chat's state (placeholderNow). It is the textarea's own
+    // placeholder, which gives way to text being composed with an input method (a mod can't see a
+    // composition). A placeholder can't change once made and a state can't be made during render,
+    // so one textarea per placeholder is made here (makeInputs, again in an event when the agent's
+    // name changes), and render only switches between them (pickInput) while the box is empty.
+    // Nothing is ever said under the box: its bottom edge never moves.
+    this.makeInputs(FIRST.name);
     // The / menu's line: one row, whose ↑ ↓ Tab Esc reach the composer's key handler.
     this.single = InputState.new({ placeholder: "" });
     this.single.on("submit", (e, cx) => { if (e.shift) this.leaveSlash(cx, "\n"); else this.submit(cx, { steer: Boolean(e.secondary) }); });
@@ -183,6 +181,7 @@ export default class Chat extends View {
     const k = terminals().find((x) => x.address === addr);
     const a = agents().find((x) => x.address === addr);
     this.p = providerOf(a, k) ?? this.p ?? FIRST;
+    if (this.p.name !== this.inputsFor) this.makeInputs(this.p.name);
     const status = a?.status ?? k?.status?.state ?? null;
     const moved = status !== this.status;
     this.status = status;
@@ -411,14 +410,49 @@ export default class Chat extends View {
 
   /** What the empty box says: what a message does now (queue, decline, answer, keep planning). */
   placeholderNow() {
-    const name = this.p.name;
     if (this.status === "blocked" && this.dialog) {
-      if (this.askPending) return "Type your own answer, or send nothing to use the selected option";
-      if (this.dialogKind === "permission") return `Send a message to decline and tell ${name} what to do instead`;
-      if (this.dialogKind === "plan") return "Send a message to keep planning and say what to change";
+      if (this.askPending) return "ask";
+      if (this.dialogKind === "permission") return "permission";
+      if (this.dialogKind === "plan") return "plan";
     }
-    if (this.status === "working") return this.steerDefault ? `Steer ${name} · it reads this at its next step` : `Queue a message for ${name} · Ctrl+Enter to steer now`;
-    return `Message ${name}`;
+    if (this.status === "working") return this.steerDefault ? "steer" : "working";
+    return "idle";
+  }
+
+  /** A textarea for each placeholder (menus.js placeholders), for agent `name`. Never from render:
+   *  init, and the event that finds the agent's name changed. What is in the box stays. */
+  makeInputs(name) {
+    const was = this.input ?? null;
+    this.inputsFor = name;
+    this.inputs = new Map(Object.entries(placeholders(name)).map(([kind, placeholder]) => {
+      const s = TextareaState.new({ placeholder });
+      s.set_auto_grow(2, 8);
+      s.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
+      s.on("change", (_e, cx) => this.typed(cx));
+      s.on("paste_other", (_e, cx) => this.pasteImage(cx));
+      s.on("focus", (_e, cx) => { this.inputFocused = true; this.switchInput(this.placeholderNow(), cx); });
+      s.on("blur", () => { this.inputFocused = false; });
+      return [kind, s];
+    }));
+    this.input = this.inputs.get(this.placeholderNow?.() ?? "idle") ?? this.inputs.get("idle");
+    if (was) { try { this.input.set_value(was.content()); } catch {} if (this.inputFocused) this.input.focus(); }
+  }
+
+  /** To the textarea for placeholder `kind`, while the box is empty; it keeps the keyboard if the
+   *  box had it. Switches only (never makes one). */
+  switchInput(kind, cx) {
+    const want = this.inputs.get(kind);
+    if (!want || want === this.input || this.slash || this.text() !== "" || this.images.length) return;
+    const focused = this.inputFocused;
+    this.input = want;
+    if (focused) cx.timer.after(0, () => { if (this.input === want) want.focus(); });
+  }
+
+  /** Render: the placeholder that fits now, but only while the box doesn't have the keyboard: an
+   *  input method may be composing in it, which a mod can't see, and a switch would drop it. With
+   *  the keyboard it switches when the box takes it (focus) and when a message is sent. */
+  pickInput(cx) {
+    if (!this.inputFocused) this.switchInput(this.placeholderNow(), cx);
   }
 
 
@@ -489,6 +523,8 @@ export default class Chat extends View {
   /** Each change: the menus follow the text; a / at the start moves to the one-row line. */
   typed(cx) {
     const v = this.slash ? this.single.value() : this.input.value();
+    // Emptied by a key (nothing is being composed then): the box says what fits now.
+    if (!this.slash && v === "") this.switchInput(this.placeholderNow(), cx);
     if (!this.slash && /^\/[^\s\n]*$/.test(v)) {
       this.slash = true; this.single.set_value(v); this.single.set_selected_range({ start: v.length, end: v.length }); this.input.set_value("");
       cx.timer.after(0, () => this.single.focus());
@@ -627,7 +663,11 @@ export default class Chat extends View {
     if (!this.addr) return;
     if (this.status === "blocked" && this.askPending) { this.askSubmit(text, cx); return; }
     if (!text && !images.length) return;
-    const clear = () => { this.setText("", cx, []); this.note = null; this.histAt = -1; this.menu = null; this.drawerOn = null; this.drawerWant = null; };
+    const clear = () => {
+      this.setText("", cx, []); this.note = null; this.histAt = -1; this.menu = null; this.drawerOn = null; this.drawerWant = null;
+      // Sent, with nothing composed yet: the box says what the next message does (Claude works now).
+      this.switchInput(this.status === "blocked" ? this.placeholderNow() : this.steerDefault ? "steer" : "working", cx);
+    };
     if (this.editing != null) {
       const q = this.queue(); q.splice(Math.min(this.editing, q.length), 0, { text, images }); this.setQueue(q); this.editing = null; clear(); cx.notify(); return;
     }
@@ -1349,6 +1389,7 @@ export default class Chat extends View {
       : this.menu?.kind === "model" ? pickMenu(this, t) : this.menu?.kind === "mode" ? modeMenu(this, t)
       : blocked && this.askPending ? askDrawer(this, t) : null;
     if (blocked && this.askPending && !this.menu) this.showDrawer("ask");
+    this.pickInput(cx);
     const foot = v_flex().w_full().items_center().px(24).pt(6).pb(16).flex_none()
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
       .when(Boolean(tail), (v) => v.child(tail))

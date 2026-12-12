@@ -642,12 +642,16 @@ English.
     read new messages… (trying again), and a note (why a send was refused, `circle-alert`, ✕).
   - The box (composer): `surface`, 1 px `#ffffff12`, radius 16. Pictures waiting to go as 24 px
     chips (Image k, the file's name, ✕; a click shows it large); Editing a queued message · Cancel;
-    the text (14 px, 2 to 8 rows; one textarea, made in init, with no placeholder of its own: a
-    textarea's can't change once made, and an editor state can't be made during render. Over the
-    empty box a `dim` layer with no handlers, so a click reaches the textarea, says what a message
-    does now: Message Claude, Queue a message for Claude · Ctrl+Enter to steer now while it works,
-    or declining / keeping planning / answering while it asks; nothing is said under the box,
-    whose bottom never moves),
+    the text (14 px, 2 to 8 rows; the textarea's own placeholder, which gives way to text being
+    composed with an input method, says what a message does now: Message Claude, Queue a message
+    for Claude · Ctrl+Enter to steer now while it works, or declining / keeping planning /
+    answering while it asks (`menus.js` `placeholders`). A placeholder can't change once made and
+    an editor state can't be made during render, so init makes one textarea per placeholder
+    (again in the timer's step when the agent's name changes) and the chat switches between them
+    while the box is empty: in render only while the box doesn't have the keyboard (an input
+    method may be composing, which a mod can't see), else when it takes the keyboard, when a
+    message is sent and when a key empties it. Nothing is said under the box, whose bottom never
+    moves),
     each picture a token in it where it was pasted or dropped ("Image k" on `raised`, radius 5;
     ✕ on a chip takes its token out, deleting a token takes its chip), each other file a token
     too (`file` icon, its name, ✕; a click takes it out; sent as its @path); a 44 px row of 28 px
