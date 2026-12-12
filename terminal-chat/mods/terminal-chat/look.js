@@ -15,11 +15,13 @@ export const LOOK = {
     line: "#ffffff17",        // a border: 9% white (a card, the box, a code block)
     lineStrong: "#ffffff29",  // a card popped over the chat (a chip's menu): 16% white
     // Inline code's fill is the theme's `hover` (Herdr's TextView takes it; no field of its own):
-    // themes/threads.json sets it to 10% white so code reads as a soft grey pill on any background.
-    codeInline: "#ffffff1a",
+    // themes/threads.json sets it to 8% white (the person picked it with a tuning panel, 2026-12-12),
+    // so code reads as a soft grey pill on any background.
+    codeInline: "#ffffff14",
     // The chosen row (the theme's `selected`) stays brighter than one under the pointer (`hover`):
-    // 17% white over 10%. The border stays 9% (`line`); nothing relies on the two being the same.
-    selected: "#ffffff2b",
+    // 11% white over 8% (picked with the same panel). The border stays 9% (`line`); nothing relies on
+    // the two being the same.
+    selected: "#ffffff1c",
   },
   // Design spec v1: five corners (xs 4 a small tag, sm 8 a chip / button / row, md 12 a card / menu /
   // code block, lg 16 the box / a message bubble, full a round button / pill), four text sizes as
