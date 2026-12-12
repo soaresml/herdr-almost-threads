@@ -21,7 +21,7 @@ import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
 import { stemOf, runStart, measureOrder, centerFor, frameOf, atEnd, edges, snapStep, snap } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
-import { composer, slashMenu, atMenu, pickMenu, modeMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
+import { composer, slashMenu, atMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
 const QUEUE = "terminal-chat.queue";
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
@@ -568,7 +568,13 @@ export default class Chat extends View {
     this.drawerWant = id;
   }
 
-  closeMenu(cx) { this.menu = null; this.drawerOn = null; this.drawerWant = null; cx.notify(); }
+  /** `outside`: a press outside a chip's card closed it, so that chip's own click right after
+   *  doesn't open it again. */
+  closeMenu(cx, outside = false) {
+    if (outside && this.menu) this.menuShut = { kind: this.menu.kind, at: Date.now() };
+    this.menu = null; this.drawerOn = null; this.drawerWant = null; cx.notify();
+  }
+  justShut(kind) { return this.menuShut?.kind === kind && Date.now() - this.menuShut.at < 300; }
 
   pickMenu(i, cx, run = true) {
     const m = this.menu;
@@ -775,9 +781,11 @@ export default class Chat extends View {
 
   /** The usage card, from either chip: open it (fading in), or close it. A press outside closes it
    *  first, so the chip's own click right after doesn't open it again. */
-  toggleUsage(cx) {
+  toggleUsage(cx, from = "ctx") {
     if (this.usageOpen) return this.closeUsage(cx);
     if (Date.now() - this.usageClosedAt < 300) return;
+    if (this.menu) this.closeMenu(cx);
+    this.usageFrom = from;
     this.usageOpen = true; this.usageOn = false; cx.notify();
     cx.timer.after(16, (cx) => { if (this.usageOpen) { this.usageOn = true; cx.notify(); } });
     cx.spawn(async (cx) => { if (await this.readLimits()) cx.notify(); });
@@ -810,6 +818,8 @@ export default class Chat extends View {
    *  Opening it changes nothing. */
   openMode(cx) {
     if (this.menu?.kind === "mode") { this.closeMenu(cx); return; }
+    if (this.justShut("mode")) return;
+    this.closeUsage(cx);
     const now = this.modeNow();
     const list = MODE_LIST.map((m) => ({ ...m, current: m.value === now }));
     this.menu = { kind: "mode", title: "Permission mode", items: list, at: Math.max(0, list.findIndex((x) => x.current)), confirm: false };
@@ -915,6 +925,8 @@ export default class Chat extends View {
    *  current model's effort levels as one segmented row. Each pick is typed as a command. */
   openPick(kind, cx) {
     if (this.menu?.kind === kind) { this.closeMenu(cx); return; }
+    if (this.justShut(kind)) return;
+    this.closeUsage(cx);
     const cat = catalogs.get(this.sess?.cwd)?.catalog;
     const now = this.line?.model ?? this.p.modelLabel(this.model ?? "");
     const list = (cat?.models ?? []).map((m) => ({ value: m.value, label: m.label, description: m.description, current: Boolean(now) && m.description.startsWith(now) && m.value !== "default" }));
@@ -1358,8 +1370,8 @@ export default class Chat extends View {
     const tail = blocked
       ? (this.askPending ? null : this.dialogKind === "plan" ? planCard(this, t, w) : this.dialogKind === "permission" ? approval(this, t, w) : otherDialog(this, t, w))
       : null;
+    // A chip's menu is its card over the chip (composer.js); the / and @ menus are drawers.
     const drawer = this.menu?.kind === "slash" ? slashMenu(this, t) : this.menu?.kind === "at" ? atMenu(this, t)
-      : this.menu?.kind === "model" ? pickMenu(this, t) : this.menu?.kind === "mode" ? modeMenu(this, t)
       : blocked && this.askPending ? askDrawer(this, t) : null;
     if (blocked && this.askPending && !this.menu) this.showDrawer("ask");
     this.pickInput(cx);

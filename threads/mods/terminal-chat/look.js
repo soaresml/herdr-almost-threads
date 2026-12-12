@@ -13,8 +13,10 @@ export const LOOK = {
   color: {
     card: 0.02,               // a tool card's fill: this much white in the chat's background (opaque)
     line: "#ffffff17",        // its 1 px border
+    lineStrong: "#ffffff29",  // a card popped over the chat (a chip's menu): 16% white
   },
   radius: { card: 12, row: 8, menuRow: 10, seg: 8, segCell: 6, pill: 15, cell: 12 },
+  width: { pop: 300, popWide: 320 },   // a chip's card: as wide as its content needs
   size: {
     row: 32,                  // a card's row, a menu's row (at 14 px text)
     mark: 16,                 // a row's leading icon

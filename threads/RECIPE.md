@@ -683,9 +683,8 @@ English.
   - Usage (usage.js): on the right of the chip row, the context (an 18 px ring, 2.4 px stroke on
     #34343a, filled clockwise from the top in #8fa6ff, then the tokens used: 197K) and, with
     "Usage limits in chat" on, the 5-hour limit (5h 24%). 70% turns a chip, number or bar amber
-    (#e5b34f; text), 90% red (#ff7b73 text, #e5534b bars). Either chip opens a card above them (10
-    px from the right, 8 px up, at most 340 px, `popover`, 1 px #ffffff26, radius 14, padding 14 /
-    16; 220 ms fade and a sprung 6 px rise; Esc or a press outside closes it): Context (197K / 1M · 20%, a
+    (#e5b34f; text), 90% red (#ff7b73 text, #e5534b bars). Either chip opens its chip card (below)
+    over that chip, its right edge on the chip's, 300 px, padding 10 / 12 inside: Context (197K / 1M · 20%, a
     6 px bar on #2c2c31 in #5b7cf6, a 2 px tick where auto-compact starts, Until auto-compact), then
     5-hour limit (%, bar, Resets 19:30 (in 4 h 2 min)) and 7-day limit (%, bar, Resets Thu 09:00);
     sections 12 px apart with a `border` line, titles 13 px `dim`, numbers 20 px semibold. The
@@ -713,13 +712,22 @@ English.
     `mods/threads-chat/usage-relay.*` into `data/threads-chat/usage`; install.ps1 keeps those
     files (terminal-chat's) while Claude's settings name them, the chat reads both folders (the
     newer file) and that state, and turning the switch off and on moves the command over.
-  - Drawers grow from the box's top edge (22 px in, top corners 16, `popover`, 1 px `input`, 17 px
-    behind the box; 220 ms fade (a mock-up's 150 ms times 1.5: Herdr's ease-out arrives sooner)
-    and a sprung 6 px rise): the / menu (Commands, Skills, then those only
+  - Chip cards (ChatGPT's): what a chip opens pops up right over it, lined up with it (left edges
+    for the model and mode chips, right edges for context and 5h), 6 px above it, as wide as it
+    needs (300 px; the mode menu 320): `popover`, 1 px 16% white (`look.js` `lineStrong`), radius
+    12, 4 px padding, `shadow_lg`, the same fade and rise as drawers. It is gpui's `Popup`
+    anchored to the chip (`bottom_left` / `bottom_right`): drawn above everything, moved inside
+    the window when it would run out. A press outside or Esc closes it (a press on its own chip
+    then doesn't open it again); ↑ ↓ and Enter pick in a menu. Only one is open at a time.
+  - Drawers grow from the box's top edge, for what typing opens (22 px in, top corners 16,
+    `popover`, 1 px `input`, 17 px behind the box; 220 ms fade (a mock-up's 150 ms times 1.5:
+    Herdr's ease-out arrives sooner) and a sprung 6 px rise): the / menu (Commands, Skills, then those only
     mentioned in the description; each a 32 px row: name with the match in `accent`, argument hint
     in mono, what it does, its source, or Opens in terminal in `working`; ↑ ↓ choose and scroll
     the list to the choice, Tab completes, Enter runs, Esc closes), the @ menu (the folder's
-    files, the same keys), the model menu (the models, the current one ticked, then Effort: one
+    files, the same keys), and Claude's question (AskUserQuestion: its
+    header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
+    the own-words field). Chip cards: the model menu (the models, the current one ticked, then Effort: one
     segmented row of the model's levels, low | med | high | xhigh | max; a model is typed as
     /model at once and the menu stays for its effort, an effort as /effort and the menu closes;
     "it also becomes the default for new sessions"; the terminal steps run one at a time), the
@@ -727,9 +735,7 @@ English.
     does, the current one ticked; a pick presses Shift+Tab and reads the screen after each press
     until it shows that mode; once round without it, it stops back where it was and says This
     session doesn't have that mode; Full access first asks "Skips every permission prompt.
-    Switch?" in the menu), and Claude's question (AskUserQuestion: its
-    header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
-    the own-words field).
+    Switch?" in the menu).
 - **Commands**: the / menu lists what Claude Code offers in that folder (one short `claude -p`,
   kept 6 hours in `data/terminal-chat`), with the skill folders looked at again (20 s at most) so a
   new skill shows at once. One that draws a screen in the terminal (/resume, /model with nothing

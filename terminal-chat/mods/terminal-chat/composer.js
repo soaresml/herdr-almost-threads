@@ -1,15 +1,15 @@
 // Chat mode's foot: the composer (T3's: 16 px corners, 28 px chips, a 32 px send button), the
-// drawers that grow from its top edge (the / and @ menus, a model or effort pick, Claude's
-// question), and what stands at the end of the timeline with buttons on it, so outside the
+// drawers that grow from its top edge (the / and @ menus, Claude's question), the cards that pop
+// up over a chip (model and effort, permission mode, usage), and what stands at the end of the timeline with buttons on it, so outside the
 // virtual list: the permission waiting on a tool, the plan to approve, the queued messages.
 // Drawing only: every handler calls back into the view (main.js).
 import { div, svg, PathBuilder } from "gpui-kit";
-import { v_flex, h_flex, Textarea, Input } from "gpui-base";
+import { v_flex, h_flex, Textarea, Input, Popup } from "gpui-base";
 import { icon, ICON } from "./ui.js";
 import { shortPath } from "./text.js";
 import { isFileToken } from "./content.js";
 import { LOOK } from "./look.js";
-const { radius: R, size: S, space: SP, motion: M } = LOOK;
+const { color: K, radius: R, size: S, space: SP, motion: M, width: PW } = LOOK;
 import { MONO, C, fs, lh, markdown } from "./timeline.js";
 import { level, tokens, clock, countdown } from "./meter.js";
 
@@ -26,6 +26,21 @@ function drawerFrame(view, t, id, children) {
     .transition("opacity", M.fade).spring("top", M.pop)
     .child(v_flex().w_full().pt(6).px(4).pb(23).rounded_t(16).border_1().border_b_0().border_color(t.input).bg(t.popover).children(children));
 }
+
+/** A chip's card (ChatGPT's): popped up right over its chip and lined up with it (gpui's Popup,
+ *  which draws it above everything and keeps it inside the window), as wide as it needs. It fades
+ *  in with a 6 px rise; a press outside it closes it (`close`), as does Esc (main.js keyDown). */
+function popCard(t, id, on, width, kids, close) {
+  return div().pb(6).child(v_flex().id(`pop-${id}`).relative().top(on ? 0 : M.rise).opacity(on ? 1 : 0)
+    .transition("opacity", M.fade).spring("top", M.pop)
+    .w(width).p(SP.cardPad).rounded(R.card).bg(t.popover).border_1().border_color(K.lineStrong).shadow_lg()
+    .on_mouse_down_out((_e, cx) => close(cx)).children(kids));
+}
+
+/** A chip with its card: `card` (or null, closed) pinned above it, its left edge on the chip's for a
+ *  chip on the left of the composer, its right edge for one on the right. */
+const withCard = (id, chipEl, card, right = false) =>
+  Popup.new(`popup-${id}`, chipEl).anchor(right ? "bottom_right" : "bottom_left").when(Boolean(card), (p) => p.content(card));
 
 /** After ↑ or ↓ moved the choice: the menu's list scrolls to its row (a child index). */
 function keepInView(view, row) {
@@ -108,9 +123,10 @@ export function pickMenu(view, t) {
       .text_size(fs(12)).text_color(l === m.effort ? t.foreground : t.muted).when(l === m.effort, (d) => d.bg(t.raised))
       .when(l !== m.effort, (d) => d.cursor_pointer().hover((s) => s.text_color(t.foreground)))
       .on_click((_e, cx) => view.pickEffort(l, cx)).child(l === "medium" ? "med" : l)));
-  return drawerFrame(view, t, m.kind, [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child(m.title), ...rows,
+  return popCard(t, m.kind, view.drawerOn === m.kind, PW.pop, [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child(m.title), ...rows,
     div().px(12).pt(8).pb(4).text_size(fs(12)).text_color(t.dim).child("Effort"), seg,
-    div().px(12).pt(6).text_size(fs(11)).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal.")]);
+    div().px(12).pt(6).pb(6).text_size(fs(11)).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal.")],
+    (cx) => view.closeMenu(cx, true));
 }
 
 /** The permission mode chip's menu: each mode, what it does, the current one ticked; Full access
@@ -131,8 +147,9 @@ export function modeMenu(view, t) {
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => view.pickMode(full, cx, true)).child("Switch"))
     .child(div().id("md-no").px(8).h(24).flex().items_center().rounded(6).cursor_pointer().hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => { m.confirm = false; cx.notify(); }).child("Cancel")) : null;
-  return drawerFrame(view, t, m.kind, [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child(m.title), ...rows,
-    ...(ask ? [ask] : []), div().px(12).pt(6).text_size(fs(11)).text_color(t.dim).child("Shift+Tab in the box: the next mode, as in the terminal")]);
+  return popCard(t, m.kind, view.drawerOn === m.kind, PW.popWide, [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child(m.title), ...rows,
+    ...(ask ? [ask] : []), div().px(12).pt(6).pb(6).text_size(fs(11)).text_color(t.dim).child("Shift+Tab in the box: the next mode, as in the terminal")],
+    (cx) => view.closeMenu(cx, true));
 }
 
 /** Claude's question (AskUserQuestion): its header, "1/2", collapse and skip; the options as
@@ -226,7 +243,7 @@ function meter(pct, lvl, tick = null) {
     .when(tick != null, (d) => d.child(div().absolute().top(0).h(10).w(2).bg("#ffffff8c").left(`${Math.max(0, Math.min(99.5, tick))}%`)));
 }
 
-/** The usage card (A): above the chips, fading in with a 4 px rise; Esc or a press outside closes. */
+/** The usage card: a chip's card over the chip that opened it (context or 5h). */
 function usageCard(view, t, w, u) {
   const on = Boolean(view.usageOn);
   const head = (s) => div().text_size(fs(13)).font_weight(500).text_color(t.dim).child(s);
@@ -266,12 +283,7 @@ function usageCard(view, t, w, u) {
   // The chat's own switch (a layout without it in Settings): turned off here too.
   if (view.limitsOn && !view.usageInLayout) parts.push(h_flex().id("usage-turn-off").mt(10).text_size(fs(12.5)).text_color(t.dim).cursor_pointer()
     .hover((s) => s.text_color(t.foreground).underline()).on_click((_e, cx) => view.openUsageSettings(cx, false)).child("Turn off usage limits"));
-  return div().absolute().right(10).bottom_full().pb(8)
-    .child(v_flex().id("usage-card").relative().top(on ? 0 : M.rise).opacity(on ? 1 : 0)
-      .transition("opacity", M.fade).spring("top", M.pop)
-      .w(Math.min(340, w - 20)).px(16).py(14).rounded(14).bg(t.popover).border_1().border_color("#ffffff26").shadow_lg()
-      .on_mouse_down_out((_e, cx) => view.closeUsage(cx, true))
-      .children(parts));
+  return popCard(t, "usage", on, PW.pop, [v_flex().w_full().px(12).py(10).children(parts)], (cx) => view.closeUsage(cx, true));
 }
 
 /** The composer: the text, then the chips (attach, model, effort, permission mode, context)
@@ -302,8 +314,8 @@ export function composer(view, t, w) {
         const i = view.images.indexOf(e.token.text); if (i >= 0) view.openPreview(view.images, i, cx);
       });
   const u = usageOf(view);
+  const usage = (from) => view.usageOpen && (view.usageFrom ?? "ctx") === from ? usageCard(view, t, w, u) : null;
   return v_flex().w_full().rounded(16).bg(t.surface).border_1().border_color("#ffffff12").relative()
-    .when(Boolean(view.usageOpen), (v) => v.child(usageCard(view, t, w, u)))
     .when(view.images.length > 0, (v) => v.child(attachRow(view, t)))
     .when(Boolean(view.editing), (v) => v.child(h_flex().px(16).pt(10).gap(6).text_size(fs(12)).text_color(t.dim)
       .child(icon("pencil", 12)).child("Editing a queued message ·")
@@ -312,16 +324,16 @@ export function composer(view, t, w) {
       .child(editor))
     .child(h_flex().h(44).px(8).pb(8).gap(6).items_center()
       .child(chip("attach", [icon("paperclip", 16, t.dim)], (_e, cx) => view.attach(cx), "Attach files or pictures"))
-      .when(Boolean(model), (h) => h.child(chip("model", [icon("bot", 14, t.dim), div().child(line.effort ? `${model} · ${line.effort}` : model), icon("chevron-down", 12, t.dim)],
-        (_e, cx) => view.openPick("model", cx), "Model and effort")))
-      .child(chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.openMode(cx),
-        "Permission mode (Shift+Tab: the next one)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working))
+      .when(Boolean(model), (h) => h.child(withCard("model", chip("model", [icon("bot", 14, t.dim), div().child(line.effort ? `${model} · ${line.effort}` : model), icon("chevron-down", 12, t.dim)],
+        (_e, cx) => view.openPick("model", cx), "Model and effort"), view.menu?.kind === "model" ? pickMenu(view, t) : null)))
+      .child(withCard("mode", chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.openMode(cx),
+        "Permission mode (Shift+Tab: the next one)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working), view.menu?.kind === "mode" ? modeMenu(view, t) : null))
       .child(div().flex_1())
-      .when(Boolean(u.ctx), (h) => h.child(chip("ctx", [ring(u.ctx.pct, u.ctx.level), div().child(tokens(u.ctx.used))], (_e, cx) => view.toggleUsage(cx),
-        `Context: ${tokens(u.ctx.used)} of ${tokens(u.ctx.window)}`, TONE[u.ctx.level])))
-      .when(!u.ctx && line.context != null, (h) => h.child(chip("ctx", [div().text_size(fs(12)).child(`${line.context}%`)], (_e, cx) => view.toggleUsage(cx), "Context used")))
-      .when(Boolean(u.five), (h) => h.child(chip("five", [div().child(`5h ${u.five.passed ? 0 : u.five.pct}%`)], (_e, cx) => view.toggleUsage(cx),
-        "5-hour limit", TONE[u.five.passed ? "" : u.five.level])))
+      .when(Boolean(u.ctx), (h) => h.child(withCard("ctx", chip("ctx", [ring(u.ctx.pct, u.ctx.level), div().child(tokens(u.ctx.used))], (_e, cx) => view.toggleUsage(cx, "ctx"),
+        `Context: ${tokens(u.ctx.used)} of ${tokens(u.ctx.window)}`, TONE[u.ctx.level]), usage("ctx"), true)))
+      .when(!u.ctx && line.context != null, (h) => h.child(withCard("ctx", chip("ctx", [div().text_size(fs(12)).child(`${line.context}%`)], (_e, cx) => view.toggleUsage(cx, "ctx"), "Context used"), usage("ctx"), true)))
+      .when(Boolean(u.five), (h) => h.child(withCard("five", chip("five", [div().child(`5h ${u.five.passed ? 0 : u.five.pct}%`)], (_e, cx) => view.toggleUsage(cx, "five"),
+        "5-hour limit", TONE[u.five.passed ? "" : u.five.level]), usage("five"), true)))
       .when(working, (h) => h.child(stop))
       .child(send.ml(4)));
 }
