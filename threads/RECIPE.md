@@ -17,7 +17,8 @@ Near-black window in three steps, like Herdr's graphite (theme `threads`, `paper
 the sidebar darkest (`chrome` #0c0c0e), the header, side panel and the space around the tab
 one step up (`canvas` #111113), the terminals as cards one step more (`background` #18181b),
 dialogs and raised controls above that (`popover` #232326, `raised` #2a2a2e). Hover, selected,
-borders and input edges are translucent white (`#ffffff21`, `17`, `17`, `26`), so they show on
+borders and input edges are translucent white (`#ffffff21`, `2b`, `17`, `26`; a chosen row stays
+brighter than one under the pointer), so they show on
 every layer. No system title bar, 1 px `border` dividers, Geist for the interface.
 State colors are Herdr's own (graphite's), so they read the same in every layout: `working`
 yellow #e5c07b, `blocked` (needs you, errors, Stop) red #f0705f, `done` blue #76a8ff, `idle`
