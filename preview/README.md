@@ -21,7 +21,7 @@ Reshoot one when what it shows has changed on screen, and only when the reposito
 ## Needs
 
 Windows (`window.ps1`; the rest is plain Python), Herdr App with this layout installed, `hc`,
-Python 3 with Pillow, Chrome or Edge, and Claude Code and Codex installed and logged in (the main
+Python 3 with Pillow (and NumPy for the chat's poster), Chrome or Edge, and Claude Code and Codex installed and logged in (the main
 preview runs them for real, Claude on Haiku).
 
 ## Setup and cleanup
@@ -143,6 +143,10 @@ Half drawn, so it never needs Herdr again: a warm dark poster (grain, a top ligh
 (`poster/chat-window.png`: the `/verify` skill and its green ✓ commands); over its bottom a drawn
 box (a picture attached, its Image 1 chip inline, model, Auto, context and the 5-hour limit); top
 right "Chat ⇄ Terminal" over a drawn switch. Everything but the screenshot is in `poster/chat.html`.
+The soft light and the wide shadows are not CSS: `chat_poster.py` works them out as
+`poster/chat-bg.png` (Gaussian lights over the window's top, blurred boxes for the shadows, in
+floating point and dithered), because a wide, faint CSS gradient on this dark background has only
+a dozen 8-bit steps and shows them as rings.
 
 ```powershell
 python preview/chat_poster.py                 # saves terminal-chat/preview.png
@@ -175,8 +179,8 @@ above the drawn box.
 | `fake-agent.ps1` | A fake agent: reports a state and a title, as agents do. |
 | `herdr_do.py` | What only a mod can do (shared values, overlays), through a temporary `zz-preview` mod. |
 | `render.py` | Paints or crops a shot and lays it into the poster, saved over the preview it is for. |
-| `chat_poster.py` | Lays out `terminal-chat/preview.png` from `poster/chat.html` (no Herdr needed). |
+| `chat_poster.py` | Works out `poster/chat-bg.png`, then lays out `terminal-chat/preview.png` from `poster/chat.html` (no Herdr needed). |
 | `window.ps1` | Gets or sets Herdr's window position and size. |
 | `poster/index.html` | The poster template; `render.py` fills it through its URL. |
 | `poster/claude.html` | The bot's poster: cream, terracotta, a serif headline; two crops side by side. |
-| `poster/chat.html`, `poster/chat-window.png` | The chat's poster (the box and the switch drawn) and its one screenshot. |
+| `poster/chat.html`, `poster/chat-window.png`, `poster/chat-bg.png` | The chat's poster (the box and the switch drawn), its one screenshot, and its background (made by `chat_poster.py`). |
