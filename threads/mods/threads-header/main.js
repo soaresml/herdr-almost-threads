@@ -8,6 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay, closeOverlay, props } from "herdr";
 import { threads, currentThread, icon, programIcon, agentTitle, badge, elapsed, find, ICON, machineOf } from "./model.js";
+import { LOOK } from "./look.js";
 import { togglePanel, toggleFiles, guardFiles, flushPeek, guardChat, toggleChat, showChat, showTerminal, chatOf } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
@@ -175,15 +176,20 @@ export default class Header extends View {
     const claude = th.agents.filter((a) => a.app === "claude-code" || a.program?.key === "claude");
     if (!claude.length) return null;
     const on = chatOf(th.id);
-    const seg = (id, label, active, action) => div().id(id).px(10).py(2).rounded(6).text_size(12)
-      .text_color(active ? t.foreground : t.dim).when(active, (el) => el.bg(t.raised))
+    // An icon pill: a dark grey block (the selected grey) springs under the chosen icon. Sizes and
+    // the spring: look.js (terminal-chat's, copied here by install.ps1).
+    const { radius: R, size: S, space: SP, motion: M } = LOOK;
+    const seg = (id, name, tip, active, action) => div().id(id).w(S.cellW).h(S.cellH).flex_none().flex().items_center().justify_center()
+      .rounded(R.cell).text_color(active ? t.foreground : t.dim).tooltip(tip)
       .when(!active, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)))
-      .on_mouse_down("left", stop).on_click(action).child(label);
+      .on_mouse_down("left", stop).on_click(action).child(svg(ICON(name)).size(15));
     const focused = claude.find((a) => a.focused) ?? claude[0];
     return h_flex().flex_none().gap(2).items_center()
-      .child(h_flex().gap(2).p(2).rounded(8).bg(t.surface).border_1().border_color(t.input).tooltip("Chat or terminal (Ctrl+Shift+K)")
-        .child(seg("chat-on", "Chat", Boolean(on), () => showChat(focused.address, th.id)))
-        .child(seg("chat-off", "Terminal", !on, () => showTerminal(th.id))))
+      .child(h_flex().relative().gap(SP.cellGap).p(SP.cellGap).rounded(R.pill).bg(t.surface).border_1().border_color(t.input)
+        .child(div().id("chat-thumb").absolute().top(SP.cellGap).w(S.cellW).h(S.cellH).rounded(R.cell).bg(t.raised)
+          .left(on ? SP.cellGap : 2 * SP.cellGap + S.cellW).spring("left", M.thumb))
+        .child(seg("chat-on", "chat", "Chat (Ctrl+Shift+K)", Boolean(on), () => showChat(focused.address, th.id)))
+        .child(seg("chat-off", "terminal", "Terminal (Ctrl+Shift+K)", !on, () => showTerminal(th.id))))
       .when(claude.length > 1 && Boolean(on), (el) => el.child(div().id("chat-pick").size(22).flex_none().flex().items_center().justify_center().rounded(6)
         .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Chat with another agent of this tab")
         .on_mouse_down("left", stop)

@@ -7,6 +7,9 @@ import { div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, Textarea, Input } from "gpui-base";
 import { icon, ICON } from "./ui.js";
 import { shortPath } from "./text.js";
+import { isFileToken } from "./content.js";
+import { LOOK } from "./look.js";
+const { radius: R, size: S, space: SP, motion: M } = LOOK;
 import { MONO, C, fs, lh, markdown } from "./timeline.js";
 import { level, tokens, clock, countdown } from "./meter.js";
 
@@ -19,8 +22,8 @@ const MODES = { default: ["Ask first", "lock"], acceptEdits: ["Accept edits", "p
  *  It comes in as T3's popovers do, here with opacity and a 4 px rise (no scale in Herdr). */
 function drawerFrame(view, t, id, children) {
   const on = view.drawerOn === id;
-  return div().id(`drawer-${id}`).relative().mx(22).mb(-17).top(on ? 0 : 4).opacity(on ? 1 : 0)
-    .transition("opacity", { duration: 150, easing: "ease-out" }).transition("top", { duration: 150, easing: "ease-out" })
+  return div().id(`drawer-${id}`).relative().mx(22).mb(-17).top(on ? 0 : M.rise).opacity(on ? 1 : 0)
+    .transition("opacity", M.fade).spring("top", M.pop)
     .child(v_flex().w_full().pt(6).px(4).pb(23).rounded_t(16).border_1().border_b_0().border_color(t.input).bg(t.popover).children(children));
 }
 
@@ -48,7 +51,7 @@ export function slashMenu(view, t) {
       ? [div().child("/" + c.name.slice(0, at)), div().text_color(t.accent).child(c.name.slice(at, at + q.length)), div().child(c.name.slice(at + q.length))]
       : [div().child("/" + c.name)];
     const term = c.terminal || view.p.commands.opensInTerminal(c.name, "");
-    rows.push(h_flex().id(`mi-${i}`).h(32).px(12).gap(8).items_center().rounded(10).cursor_pointer()
+    rows.push(h_flex().id(`mi-${i}`).h(S.row).px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
       .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => view.pickMenu(i, cx))
       .child(icon(c.skill ? "sparkles" : "terminal", 14, on ? t.muted : t.dim))
@@ -77,7 +80,7 @@ export function atMenu(view, t) {
   const rows = m.items.map((p, i) => {
     const on = i === m.at;
     const slash = p.lastIndexOf("/");
-    return h_flex().id(`fi-${i}`).h(32).px(12).gap(8).items_center().rounded(10).cursor_pointer()
+    return h_flex().id(`fi-${i}`).h(S.row).px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
       .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => view.pickMenu(i, cx))
       .child(icon("file", 14, t.dim))
@@ -90,17 +93,46 @@ export function atMenu(view, t) {
     v_flex().id("at-list").max_h(288).overflow_y_scroll().track_scroll(view.menuScroll).children(rows)]);
 }
 
-/** A pick from a chip: the models Claude Code offers, or the effort levels of the model. */
+/** The model chip's menu: the models Claude Code offers, then the model's effort levels as a
+ *  segmented row (low | med | high | xhigh | max, only those the model has). */
 export function pickMenu(view, t) {
   const m = view.menu;
-  const rows = m.items.map((x, i) => h_flex().id(`pk-${i}`).h(32).px(12).gap(8).items_center().rounded(10).cursor_pointer()
+  const rows = m.items.map((x, i) => h_flex().id(`pk-${i}`).h(S.row).px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
     .when(i === m.at, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => view.pickMenu(i, cx))
     .child(div().w(14).flex_none().child(x.current ? icon("check", 14, t.foreground) : div()))
     .child(div().flex_none().text_size(fs(13)).text_color(t.foreground).child(x.label))
     .child(div().flex_1().min_w(0).truncate().text_size(fs(12)).text_color(t.dim).child(x.description ?? "")));
+  const seg = h_flex().mx(6).mt(2).mb(4).p(SP.cellGap).gap(SP.cellGap).rounded(R.seg).bg(t.canvas)
+    .children((m.efforts ?? []).map((l) => div().id(`ef-${l}`).flex_1().h(S.segCell).flex().items_center().justify_center().rounded(R.segCell)
+      .text_size(fs(12)).text_color(l === m.effort ? t.foreground : t.muted).when(l === m.effort, (d) => d.bg(t.raised))
+      .when(l !== m.effort, (d) => d.cursor_pointer().hover((s) => s.text_color(t.foreground)))
+      .on_click((_e, cx) => view.pickEffort(l, cx)).child(l === "medium" ? "med" : l)));
   return drawerFrame(view, t, m.kind, [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child(m.title), ...rows,
+    div().px(12).pt(8).pb(4).text_size(fs(12)).text_color(t.dim).child("Effort"), seg,
     div().px(12).pt(6).text_size(fs(11)).text_color(t.dim).child("Sent as a command: it also becomes the default for new sessions, as in the terminal.")]);
+}
+
+/** The permission mode chip's menu: each mode, what it does, the current one ticked; Full access
+ *  asks once more in it before switching. */
+export function modeMenu(view, t) {
+  const m = view.menu;
+  const rows = m.items.map((x, i) => h_flex().id(`md-${i}`).h(S.row).px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
+    .when(i === m.at, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => view.pickMenu(i, cx))
+    .child(div().w(14).flex_none().child(x.current ? icon("check", 14, t.foreground) : div()))
+    .child(div().flex_none().w(14).child(icon((MODES[x.value] ?? MODES.default)[1], 14, t.dim)))
+    .child(div().flex_none().text_size(fs(13)).text_color(t.foreground).child(x.label))
+    .child(div().flex_1().min_w(0).truncate().text_size(fs(12)).text_color(t.dim).child(x.description)));
+  const full = m.items.find((x) => x.value === "bypassPermissions");
+  const ask = m.confirm && full ? h_flex().mx(6).mt(4).px(10).py(6).gap(SP.row).items_center().rounded(R.seg).bg(t.canvas).text_size(fs(12)).text_color(t.muted)
+    .child(icon("shield-off", 14, t.working)).child(div().flex_1().min_w(0).child("Skips every permission prompt. Switch?"))
+    .child(div().id("md-yes").px(10).h(24).flex().items_center().rounded(6).bg(t.raised).text_color(t.foreground).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => view.pickMode(full, cx, true)).child("Switch"))
+    .child(div().id("md-no").px(8).h(24).flex().items_center().rounded(6).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => { m.confirm = false; cx.notify(); }).child("Cancel")) : null;
+  return drawerFrame(view, t, m.kind, [div().px(12).pt(6).pb(4).text_size(fs(12)).text_color(t.dim).child(m.title), ...rows,
+    ...(ask ? [ask] : []), div().px(12).pt(6).text_size(fs(11)).text_color(t.dim).child("Shift+Tab in the box: the next mode, as in the terminal")]);
 }
 
 /** Claude's question (AskUserQuestion): its header, "1/2", collapse and skip; the options as
@@ -153,10 +185,12 @@ const attachRow = (view, t) => h_flex().px(14).pt(10).gap(6).flex_wrap().childre
   .child(div().max_w(160).truncate().child(String(p).split(/[\\/]/).pop()))
   .child(div().id(`img-x-${i}`).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); view.removeImage(i, cx); }).child(icon("x", 12)))));
 
-/** A picture's token in the text: a small chip, "Image k". */
+/** A picture's token in the text: a small chip, "Image k". A file's: its icon, its name and ✕
+ *  (a click takes it out). */
 const imageToken = (view, t) => (tok) => h_flex().h(Math.max(16, (tok.line_height ?? 22) - 4)).px(5).gap(3).items_center().rounded(5)
   .bg(tok.selected ? t.selected : t.raised).text_size(fs(12)).text_color(t.foreground)
-  .child(icon("image", 11, t.muted)).child(tok.token.label || "Image");
+  .when(isFileToken(tok.token), (h) => h.child(icon("file", 11, t.muted)).child(div().max_w(200).truncate().child(tok.token.label)).child(icon("x", 10, t.dim)))
+  .when(!isFileToken(tok.token), (h) => h.child(icon("image", 11, t.muted)).child(tok.token.label || "Image"));
 
 // Usage colours: 70% amber, 90% red (chip text, numbers, bars); the ring's own blue below that.
 const TONE = { "": null, warn: "#e5b34f", bad: "#ff7b73" };
@@ -233,8 +267,8 @@ function usageCard(view, t, w, u) {
   if (view.limitsOn && !view.usageInLayout) parts.push(h_flex().id("usage-turn-off").mt(10).text_size(fs(12.5)).text_color(t.dim).cursor_pointer()
     .hover((s) => s.text_color(t.foreground).underline()).on_click((_e, cx) => view.openUsageSettings(cx, false)).child("Turn off usage limits"));
   return div().absolute().right(10).bottom_full().pb(8)
-    .child(v_flex().id("usage-card").relative().top(on ? 0 : 4).opacity(on ? 1 : 0)
-      .transition("opacity", { duration: 150, easing: "ease-out" }).transition("top", { duration: 150, easing: "ease-out" })
+    .child(v_flex().id("usage-card").relative().top(on ? 0 : M.rise).opacity(on ? 1 : 0)
+      .transition("opacity", M.fade).spring("top", M.pop)
       .w(Math.min(340, w - 20)).px(16).py(14).rounded(14).bg(t.popover).border_1().border_color("#ffffff26").shadow_lg()
       .on_mouse_down_out((_e, cx) => view.closeUsage(cx, true))
       .children(parts));
@@ -255,7 +289,7 @@ export function composer(view, t, w) {
   const send = div().id("send").size(32).flex_none().rounded(16).flex().items_center().justify_center()
     .bg(empty ? "#ececef1f" : t.accent).text_color(empty ? t.dim : "#ffffff")
     .when(!empty, (b) => b.cursor_pointer().hover((s) => s.opacity(0.9)))
-    .tooltip(working ? "Queue: sent when this turn ends (Ctrl+Enter: steer now)" : view.status === "blocked" ? "Send" : "Send (Enter)")
+    .tooltip(working ? (view.steerDefault ? "Steer now (Enter)" : "Queue: sent when this turn ends (Enter) · Ctrl+Enter steers now") : view.status === "blocked" ? "Send" : "Send (Enter)")
     .on_click((e, cx) => view.submit(cx, { steer: Boolean(e?.modifiers?.control || e?.modifiers?.platform) }))
     .child(view.sending ? spinnerIcon(14, empty ? t.dim : "#ffffff") : icon(sendIcon, 14, empty ? t.dim : "#ffffff"));
   const stop = div().id("stop").size(32).flex_none().rounded(16).bg(t.blocked).flex().items_center().justify_center().cursor_pointer()
@@ -263,7 +297,10 @@ export function composer(view, t, w) {
   const editor = view.slash
     ? Input.new(view.single).w_full().text_size(fs(14)).text_color(t.foreground)
     : Textarea.new(view.input).w_full().text_size(fs(14)).text_color(t.foreground).token(imageToken(view, t))
-      .on_token_click((e, cx) => { const i = view.images.indexOf(e.token.text); if (i >= 0) view.openPreview(view.images, i, cx); });
+      .on_token_click((e, cx) => {
+        if (isFileToken(e.token)) { view.removeFile(e.token.id, cx); return; }
+        const i = view.images.indexOf(e.token.text); if (i >= 0) view.openPreview(view.images, i, cx);
+      });
   const u = usageOf(view);
   return v_flex().w_full().rounded(16).bg(t.surface).border_1().border_color("#ffffff12").relative()
     .when(Boolean(view.usageOpen), (v) => v.child(usageCard(view, t, w, u)))
@@ -274,11 +311,11 @@ export function composer(view, t, w) {
     .child(div().relative().w_full().px(16).pt(14).pb(6).min_h(62).text_size(fs(14)).line_height(lh(22.75))
       .child(editor))
     .child(h_flex().h(44).px(8).pb(8).gap(6).items_center()
-      .child(chip("attach", [icon("image", 14, t.dim)], (_e, cx) => view.attach(cx), "Attach pictures or files"))
-      .when(Boolean(model), (h) => h.child(chip("model", [icon("bot", 14, t.dim), div().child(model), icon("chevron-down", 12, t.dim)], (_e, cx) => view.openPick("model", cx), "Model")))
-      .when(Boolean(line.effort), (h) => h.child(chip("effort", [icon("brain", 14, t.dim), div().child(line.effort), icon("chevron-down", 12, t.dim)], (_e, cx) => view.openPick("effort", cx), "Effort")))
-      .child(chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.cycleMode(cx),
-        "Permission mode: click for the next one (Shift+Tab in the terminal)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working))
+      .child(chip("attach", [icon("paperclip", 16, t.dim)], (_e, cx) => view.attach(cx), "Attach files or pictures"))
+      .when(Boolean(model), (h) => h.child(chip("model", [icon("bot", 14, t.dim), div().child(line.effort ? `${model} · ${line.effort}` : model), icon("chevron-down", 12, t.dim)],
+        (_e, cx) => view.openPick("model", cx), "Model and effort")))
+      .child(chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.openMode(cx),
+        "Permission mode (Shift+Tab: the next one)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working))
       .child(div().flex_1())
       .when(Boolean(u.ctx), (h) => h.child(chip("ctx", [ring(u.ctx.pct, u.ctx.level), div().child(tokens(u.ctx.used))], (_e, cx) => view.toggleUsage(cx),
         `Context: ${tokens(u.ctx.used)} of ${tokens(u.ctx.window)}`, TONE[u.ctx.level])))

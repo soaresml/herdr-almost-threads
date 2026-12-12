@@ -8,9 +8,11 @@ import { settings, theme } from "herdr";
 import { icon, ICON } from "./ui.js";
 import { imageParts } from "./content.js";
 import { THUMB } from "./pics.js";
-import { duration, colorLine, splitMarkdown, shortPath, baseName } from "./text.js";
+import { duration, colorLine, splitMarkdown, shortPath, baseName, toolState, toolTime } from "./text.js";
 import { fontFrom, scaled, codeSpans, codeTint, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
-import { isMermaid, mmdColors, fitDiagram } from "./mermaid.js";
+import { isMermaid, mmdColors, fitDiagram, mix } from "./mermaid.js";
+import { LOOK } from "./look.js";
+const { color: K, radius: R, size: S, space: SP, motion: M } = LOOK;
 
 /** An element id from a key: letters, digits, - and _ only (with "|" or ":" in an id, sizes and
  *  motion on it don't arrive). */
@@ -94,7 +96,7 @@ export function items(view) {
         const open = running ? !view.shut.has(r.key) : view.open.has(r.key);
         out.push({ key: `fold|${r.key}|${open ? 1 : 0}|${running ? 1 : 0}`, kind: "fold", r, open, blocked: running && blocked });
         if (!open) break;
-        workItems(view, r.items, out, running && ri === lastTurn ? view.pendingTool : null);
+        workItems(view, r.items, out, running && ri === lastTurn ? view.pendingTool : null, running);
         break;
       }
       default: break;
@@ -106,11 +108,11 @@ export function items(view) {
 }
 
 /** A fold's items (its tools, groups, texts) and what is opened under them. */
-function workItems(view, list, out, pending) {
+function workItems(view, list, out, pending, live) {
   const tool = (t, inGroup) => {
     if (pending && t.id === pending.id && view.status === "blocked") return;   // drawn under the list as the approval
     const open = view.open.has(t.id);
-    out.push({ key: `tool|${t.id}|${open ? 1 : 0}|${t.status}`, kind: "tool", t, open, inGroup });
+    out.push({ key: `tool|${t.id}|${open ? 1 : 0}|${t.status}|${live ? 1 : 0}`, kind: "tool", t, open, inGroup, live });
     if (open) out.push({ key: `det|${t.id}|${t.status}`, kind: "detail", t });
   };
   for (const it of list) {
@@ -172,8 +174,9 @@ export function draw(view, it, t, w) {
   // A new item fades in (and a reply's parts one after another), as T3's 600 ms ease-out.
   const born = view.born.get(it.key);
   if (born == null) return el;
-  return div().id(`in-${idOf(it.key)}`).w(w).opacity(born.on ? 1 : 0)
-    .transition("opacity", { duration: born.ms ?? 600, delay: born.delay ?? 0, easing: "ease-out" }).child(el);
+  const ease = { duration: born.ms ?? 600, delay: born.delay ?? 0, easing: "ease-out" };
+  return div().id(`in-${idOf(it.key)}`).w(w).relative().top(born.on ? 0 : M.rise).opacity(born.on ? 1 : 0)
+    .transition("opacity", ease).transition("top", ease).child(el);
 }
 
 /** What stands for messages not in the list yet (main.js layoutList): still bars, the shape of a
@@ -304,11 +307,13 @@ function drawBody(view, it, t, w) {
         .child(clock(r.at));
     }
     case "fold": return foldRow(view, it, t);
+    case "card": return toolCard(view, it, t, w);
     case "tool": return toolRow(view, it, t);
     case "group": {
       const g = it.g;
       const running = g.tools.some((x) => x.status === "running");
-      return workLine(t, { icon: g.icon, children: [div().text_color(t.muted).child(g.label)], open: it.open, expandable: true, running, at: g.tools[0].at });
+      return cardLine(t, it.open, div().w(S.mark).flex_none().flex().justify_center().child(icon(g.icon, S.mark, t.dim)),
+        [div().flex_1().min_w(0).truncate().text_color(t.muted).child(g.label)], running ? spinnerIcon(12, t.dim) : null);
     }
     case "detail": return detail(view, it.t, t);
     case "step": return div().w_full().pl(30).pr(4).child(mdView(`st-${it.key}`, it.text, t, fs(13.5), lh(21), t.muted));
@@ -361,18 +366,45 @@ function workLine(t, { icon: name, children, open = false, expandable = false, r
     .when(expandable, (h) => h.child(div().opacity(0.7).child(chevron(open, 12, t.dim))));
 }
 
+/** A run of tools (and groups, and what is opened under them) in one rounded box: one list item,
+ *  so nothing shows between its rows. A list's rows can't hold click handlers, so main.js finds
+ *  the row clicked from where the pointer went down and each part's measured height (partAt). */
+function toolCard(view, it, t, w) {
+  return v_flex().w_full().p(SP.cardPad).rounded(R.card).border_1().border_color(K.line).bg(mix("#ffffff", K.card, t.canvas))
+    .children(it.parts.map((p, i) => div().w_full().pt(i ? p.above ?? 0 : 0).child(drawBody(view, p, t, w))));
+}
+
+/** A card's part alone, for measuring its height (main.js), and the width it has in the card. */
+export const drawPart = (view, p, t, w) => drawBody(view, p, t, w);
+export const partWidth = (w) => w - 2 * (SP.cardPad + 1);
+export const CARD_TOP = SP.cardPad + 1;
+
+/** A tool card's row: a 16 px mark, what it says, something at the end, then a chevron. */
+function cardLine(t, open, mark, kids, end) {
+  return h_flex().w_full().min_h(fs(S.row)).px(SP.rowX).gap(SP.row).items_center().rounded(R.row).text_size(TEXT()).line_height(LH())
+    .cursor_pointer().hover((s) => s.bg(t.hover))
+    .child(mark).children(kids).when(Boolean(end), (h) => h.child(end))
+    .child(div().flex_none().opacity(0.7).child(chevron(open, 12, t.dim)));
+}
+
+/** A tool in its card: ✓ / ✗ and the exit code / a spinner / a dot (stopped with no result), the
+ *  tool's name, its target dimmed, the lines it changed, how long it took. */
 function toolRow(view, it, t) {
   const x = it.t;
-  const running = x.status === "running";
-  const parts = [div().flex_none().text_color(t.muted).child(x.verb)];
-  if (x.target) parts.push(div().min_w(0).truncate().text_color(t.foreground).when(Boolean(x.mono), (d) => d.font_family(MONO()).text_size(fs(12.5))).child(x.target));
-  if (x.diff && (x.diff.add || x.diff.del)) parts.push(h_flex().flex_none().gap(4).font_family(MONO()).text_size(fs(12))
+  const st = toolState(x, it.live);
+  const mark = div().w(S.mark).flex_none().flex().items_center().justify_center()
+    .child(st.state === "run" ? spinnerIcon(14, t.dim) : st.state === "ok" ? icon("circle-check", S.mark, C.add) : st.state === "fail" ? icon("circle-x", S.mark, C.del)
+      : div().size(6).rounded(3).bg(t.dim));
+  const mono = (d) => d.font_family(MONO()).text_size(fs(12.5));
+  const kids = [
+    mono(div().flex_none().font_weight(600).text_color(t.foreground)).child(String(x.name ?? x.verb).replace(/^mcp__/, "").split("__").pop()),
+    mono(div().flex_1().min_w(0).truncate().text_color(t.dim)).child(x.target ?? ""),
+  ];
+  if (x.diff && (x.diff.add || x.diff.del)) kids.push(h_flex().flex_none().gap(4).font_family(MONO()).text_size(fs(12))
     .child(div().text_color(C.add).child(`+${x.diff.add}`)).child(div().text_color(C.del).child(`−${x.diff.del}`)));
-  if (x.status === "denied") parts.push(div().flex_none().text_size(fs(12)).text_color(t.dim).child("· declined"));
-  return div().when(it.inGroup, (d) => d.pl(18)).child(workLine(t, {
-    icon: x.status === "error" ? "circle-alert" : x.icon, children: parts, open: it.open, expandable: true,
-    running, failed: x.status === "error", pulse: running, key: x.id, at: x.at,
-  }));
+  if (st.note) kids.push(div().flex_none().max_w(220).truncate().font_family(MONO()).text_size(fs(12)).text_color(st.state === "fail" ? C.del : t.dim).child(st.note));
+  return div().when(it.inGroup, (d) => d.pl(24))
+    .child(cardLine(t, it.open, mark, kids, div().flex_none().min_w(32).flex().justify_end().text_size(fs(12)).text_color(t.dim).child(toolTime(x))));
 }
 
 /** What a tool shows when opened: a diff, a command and its output, a question's answers, a plan. */
@@ -421,7 +453,8 @@ function detail(view, x, t) {
       .map(([k, v]) => `${k}: ${typeof v === "string" ? v.split("\n")[0] : JSON.stringify(v)}`.slice(0, 200));
     el = v_flex().w_full().gap(6).when(input.length > 0, (v) => v.child(mono(input, t.dim))).child(outLines(x.output) ?? div());
   }
-  return div().w_full().min_w(0).overflow_hidden().pl(30).pr(2).child(el);
+  // Under its row's text: past the row's padding, mark and gap.
+  return div().w_full().min_w(0).overflow_hidden().pl(SP.rowX + S.mark + SP.row).pr(SP.rowX).pb(SP.cardPad).child(el);
 }
 
 /** A fenced code block: its language and Copy, then the lines coloured (colorLine). `it.under`:

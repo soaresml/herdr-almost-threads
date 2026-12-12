@@ -6,9 +6,12 @@
 // marking each picture's place with "[Image k]" (no #: Claude Code's own "[Image #n]" counts
 // over the whole session). Claude Code takes a picture only from a path on a line of its own and
 // puts them all first, so they are sent first and the marks stay where they were.
+// A file that isn't a picture is a token too (id "file-…"), its text the "@path" sent for it.
 const MARK = /\[Image (\d+)\]/g;
+export const isFileToken = (token) => String(token?.id ?? "").startsWith("file-");
 
-/** A composer's content ({ text, tokens }) as a message: each token becomes "[Image k]". */
+/** A composer's content ({ text, tokens }) as a message: a picture's token becomes "[Image k]", a
+ *  file's its "@path". */
 export function contentToMessage(content) {
   const text = String(content?.text ?? "");
   const spans = [...(content?.tokens ?? [])].sort((a, b) => a.range.start - b.range.start);
@@ -16,9 +19,10 @@ export function contentToMessage(content) {
   const images = [];
   for (const s of spans) {
     out += text.slice(at, s.range.start);
+    at = s.range.end;
+    if (isFileToken(s.token)) { out += s.token.text; continue; }
     images.push(s.token.text);
     out += `[Image ${images.length}]`;
-    at = s.range.end;
   }
   return { text: out + text.slice(at), images };
 }

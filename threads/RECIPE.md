@@ -487,9 +487,13 @@ English.
   stays text. Task lists, strikethrough, footnotes, nested lists and lists or code in a quote are
   TextView's own (a footnote mark as an italic [1], a nested numbered list as A. B.).
 
-- **The switch**, in the header before the two toggles: a pill (`surface`, 1 px `input`, radius 8,
-  2 px padding and gap) of two 12 px segments, Chat and Terminal, the shown one on `raised` in
-  `foreground`, the other `dim`. Only for a tab with a Claude agent. With more than one Claude agent
+- **The switch**, in the header before the two toggles: an icon pill (`surface`, 1 px `input`,
+  radius 15, 2 px padding and gap) of two 32 x 24 cells, `chat` and `terminal` (15 px; tooltips
+  Chat / Terminal with Ctrl+Shift+K), the shown one bright (`foreground`), the other `dim`; a
+  `raised` block (radius 12) under the shown one springs across (native `.spring("left")`,
+  response 240, damping 0.86). Sizes, corners and springs of the switch, tool cards and the
+  composer's menus are one set in `terminal-chat/look.js` (install.ps1 copies it into
+  threads-header). Only for a tab with a Claude agent. With more than one Claude agent
   in the tab and the chat shown, a 22 px `chevron-down` after it lists them (a 240 px popup,
   `threads-header` `{part: "pick"}`); the chat first shows the focused one. Ctrl+Shift+K
   (`threads-header.chat`) switches too. Each tab keeps its choice (shared `threads.chat`, `{tab:
@@ -577,18 +581,24 @@ English.
     ("Ran 1 command, edited 1 file"). Thinking alone gets no line. Copy and the time sit under the
     turn's last text only. The running turn's is open (closed on a click): a spinner and Working
     for 0:42 pulsing (1.2 s), ↓ n tokens, or Waiting for approval / Waiting for your answer while
-    Claude asks. Open, a 24 px line each: a 24 px icon column (16 px `dim` icon, a pulse while it
-    runs), the verb in `muted` and what it acted on in `foreground` (paths in mono), +n −n for an
-    edit, a spinner while it runs, ✗ in red when it failed, · declined; a chevron. Calls of one
-    kind in a row group into one line ("Read 4 files"). Thinking pulses; while it works, its todo list (○ ◌ ✓). A click on a call opens it,
-    30 px in: an edit's diff (1 px `border`, radius 8, a `surface` band with the path and +n −n,
+    Claude asks. Open, calls in a row sit in one tool card (one list item, so no seam between its
+    rows: 2% white over the background, 1 px #ffffff17, radius 12, 4 px padding); each call a
+    32 px row (radius 8, `hover`): a 16 px mark (`circle-check` green when it worked, `circle-x`
+    red with "exit n" or its error's first line when it failed, a spinner while it runs, a 6 px
+    `dim` dot when the turn ended with no result, the same dot and "declined" when turned down),
+    the tool's name in mono 600 `foreground`, its target in mono `dim` truncated, +n −n for an
+    edit, how long it took on the right (0.3s), a chevron. The list can't hold a handler per row,
+    so a click finds the row from where the pointer went down and each row's measured height
+    (`flow.js` `partAt`). Calls of one kind in a row group into one line ("Read 4 files"), its
+    calls under it 24 px in. Thinking pulses; while it works, its todo list (○ ◌ ✓). A click on a call opens it
+    in the card, 32 px in: an edit's diff (1 px `border`, radius 8, a `surface` band with the path and +n −n,
     lines on green or red at 10%, 60 at most), a command and its first 12 output lines, a
     question's answers, a plan, a sub-agent's task and result. Long lines there wrap inside the
     column; a code block in a reply scrolls sideways instead.
   - Quiet 12 px `dim` lines: dividers between rules (Conversation compacted…), notes with
     `circle-x`.
-  - What arrived since the last read fades in (600 ms, a reply's blocks 140 ms apart); not what
-    the first read finds.
+  - What arrived since the last read fades in and rises 6 px (native transitions, 600 ms, a
+    reply's blocks 140 ms apart); not what the first read finds.
   - Opening the chat shows the newest at once (Reading the conversation… until then). Items are
     measured newest first, out of sight, and the list shows only a measured run down to the end
     (`flow.js`); what is above it, or not read yet, stands as a still 168 px skeleton (a bubble and
@@ -614,8 +624,10 @@ English.
     `shield-alert` Waiting for approval and one 28 px button per option Claude Code offers (radius
     7, 1 px `input`, the first `accent` with white text; each with its number: Allow once, Allow
     all edits, Decline, others as Claude says them) and a 28 px `terminal` button (Answer in the
-    terminal). The options are read off the screen; a press works 400 ms after it shows, and only
-    if the screen still asks the same question; Alt+digit presses one. Sending a message declines
+    terminal). The options are read off the screen; no key or click counts for 400 ms after a card
+    shows (a question's picks and answers, a plan's options and a declining message too), and a
+    press reads the screen again first and sends nothing when it asks something else (the card
+    then follows the screen, with The question changed: look again); Alt+digit presses one. Sending a message declines
     and tells Claude what to do instead.
   - A plan to approve (ExitPlanMode): a card (`surface`, 1 px `#ffffff1a`, radius 16, 20×18 px),
     `list-todo` Plan, the plan's Markdown (folded past 14 lines, Expand plan), then the options.
@@ -630,16 +642,22 @@ English.
     read new messages… (trying again), and a note (why a send was refused, `circle-alert`, ✕).
   - The box (composer): `surface`, 1 px `#ffffff12`, radius 16. Pictures waiting to go as 24 px
     chips (Image k, the file's name, ✕; a click shows it large); Editing a queued message · Cancel;
-    the text (14 px, 2 to 8 rows, the textarea's own placeholder Message Claude, which gives way
-    to text being composed with an input method; what to type while Claude works or asks is said
-    under the box), each picture a token in it where it was pasted or dropped ("Image k" on
-    `raised`, radius 5; ✕ on a chip takes its token out, deleting a token takes its chip); a 44 px row of 28 px chips 6 px apart (13 px `muted`, radius 6): `image` (attach),
-    the model and effort (picks), the permission mode (Ask first, Accept edits, Auto in `working`,
-    Plan in #9fb4ff, Full access; a click is Shift+Tab), the usage chips on the right; then Stop
+    the text (14 px, 2 to 8 rows, the textarea's own placeholder, which gives way to text being
+    composed with an input method; it says what a message does now: Message Claude, Queue a
+    message for Claude · Ctrl+Enter to steer now while it works, or declining / keeping planning /
+    answering while it asks. A placeholder can't change once made, so each has its own textarea,
+    swapped in while the box is empty; nothing is said under the box, whose bottom never moves),
+    each picture a token in it where it was pasted or dropped ("Image k" on `raised`, radius 5;
+    ✕ on a chip takes its token out, deleting a token takes its chip), each other file a token
+    too (`file` icon, its name, ✕; a click takes it out; sent as its @path); a 44 px row of 28 px
+    chips 6 px apart (13 px `muted`, radius 6): `paperclip` (Attach files or pictures), the model
+    and effort as one chip (Opus 5.5 · high ⌄, its menu below), the permission mode (Ask first,
+    Accept edits, Auto in `working`, Plan in #9fb4ff, Full access; a click opens its menu,
+    Shift+Tab in the box is the next one), the usage chips on the right; then Stop
     (32 px round `blocked`, a white square) while it works, and Send (32 px round, 4 px further, `accent` when
     there is something to send: `arrow-up`, `list-plus` while it works). Enter sends, Shift+Enter
-    is a new line; while Claude works Enter queues and Ctrl+Enter steers (a hint under the box says
-    so); Esc stops, and right after a send takes it back as in the terminal (not typed yet: not
+    is a new line; while Claude works Enter queues and Ctrl+Enter steers (the placeholder and Send's
+    tooltip say so); Esc stops, and right after a send takes it back as in the terminal (not typed yet: not
     sent; typed: the terminal's Esc follows, and once Claude Code puts the words back in its
     prompt the message leaves the list, its text and pictures return to the box and the
     terminal's copy is cleared with one Ctrl+C; a message taken back stays out of the list, as
@@ -647,7 +665,7 @@ English.
     back the messages sent before. Pasting a picture (Windows) or dropping one puts it at the
     cursor; sent, the pictures go first, each path on a line of its own (Claude Code takes a
     picture only so, and puts them first anyway), and the text keeps "[Image k]" where each was.
-    Another dropped file goes in as @path. The textarea takes ↑ ↓ Tab Esc as its own actions, so
+    Another dropped or picked file goes in as its chip. The textarea takes ↑ ↓ Tab Esc as its own actions, so
     the chat binds them only while it wants them (`keys.js`: a menu open, the history in an empty
     box, something for Esc to close or take back): the composer's key context gets a flag
     (`TerminalChat TerminalChatUp`) and the binding's context is `TerminalChatUp > Input`. Otherwise
@@ -659,7 +677,7 @@ English.
     "Usage limits in chat" on, the 5-hour limit (5h 24%). 70% turns a chip, number or bar amber
     (#e5b34f; text), 90% red (#ff7b73 text, #e5534b bars). Either chip opens a card above them (10
     px from the right, 8 px up, at most 340 px, `popover`, 1 px #ffffff26, radius 14, padding 14 /
-    16; 150 ms fade and 4 px rise; Esc or a press outside closes it): Context (197K / 1M · 20%, a
+    16; 220 ms fade and a sprung 6 px rise; Esc or a press outside closes it): Context (197K / 1M · 20%, a
     6 px bar on #2c2c31 in #5b7cf6, a 2 px tick where auto-compact starts, Until auto-compact), then
     5-hour limit (%, bar, Resets 19:30 (in 4 h 2 min)) and 7-day limit (%, bar, Resets Thu 09:00);
     sections 12 px apart with a `border` line, titles 13 px `dim`, numbers 20 px semibold. The
@@ -688,12 +706,20 @@ English.
     files (terminal-chat's) while Claude's settings name them, the chat reads both folders (the
     newer file) and that state, and turning the switch off and on moves the command over.
   - Drawers grow from the box's top edge (22 px in, top corners 16, `popover`, 1 px `input`, 17 px
-    behind the box; 150 ms fade and 4 px rise): the / menu (Commands, Skills, then those only
+    behind the box; 220 ms fade (a mock-up's 150 ms times 1.5: Herdr's ease-out arrives sooner)
+    and a sprung 6 px rise): the / menu (Commands, Skills, then those only
     mentioned in the description; each a 32 px row: name with the match in `accent`, argument hint
     in mono, what it does, its source, or Opens in terminal in `working`; ↑ ↓ choose and scroll
     the list to the choice, Tab completes, Enter runs, Esc closes), the @ menu (the folder's
-    files, the same keys), a model or effort pick
-    ("it also becomes the default for new sessions"), and Claude's question (AskUserQuestion: its
+    files, the same keys), the model menu (the models, the current one ticked, then Effort: one
+    segmented row of the model's levels, low | med | high | xhigh | max; a model is typed as
+    /model at once and the menu stays for its effort, an effort as /effort and the menu closes;
+    "it also becomes the default for new sessions"; the terminal steps run one at a time), the
+    permission mode menu (Ask first, Accept edits, Plan, Auto, Full access, each with what it
+    does, the current one ticked; a pick presses Shift+Tab and reads the screen after each press
+    until it shows that mode; once round without it, it stops back where it was and says This
+    session doesn't have that mode; Full access first asks "Skips every permission prompt.
+    Switch?" in the menu), and Claude's question (AskUserQuestion: its
     header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
     the own-words field).
 - **Commands**: the / menu lists what Claude Code offers in that folder (one short `claude -p`,

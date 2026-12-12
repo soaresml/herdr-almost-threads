@@ -7,7 +7,7 @@
 // send, and a question's options are read again before a key is pressed.
 // askKeys: rewritten from stablyai/orca src/shared/native-chat/input/questions/
 // native-chat-ask-answer.ts buildAskAnswerKeys (MIT, Copyright 2026 Lovecast Inc.).
-import { promptBody, stashHeld, parseDialog } from "./live.js";
+import { promptBody, stashHeld, parseDialog, statusLine } from "./live.js";
 import { isClaude } from "./parse.js";
 export { contentToMessage, messageToContent, imageParts } from "../../content.js";
 
@@ -19,6 +19,7 @@ export const NOTES = {
   draft: "The terminal's prompt has text typed in it: finish it there first",
   failed: "Didn't send",
   changed: "The question changed: look again",
+  nomode: "This session doesn't have that mode",
   cancelled: "Not sent: it's back in the box",
 };
 const refuse = (reason) => ({ ok: false, reason, note: NOTES[reason] });
@@ -135,6 +136,27 @@ async function unblocked(io, terminal, ms = 4000) {
     await io.pause(250);
   }
   return false;
+}
+
+/** Shift+Tab until Claude Code's status line shows permission mode `target`, reading the screen
+ *  after each press. Once round with no such mode (this session doesn't offer it): back where it
+ *  was, and "nomode". */
+export async function switchMode(io, terminal, target) {
+  const modeOf = async () => statusLine(await readScreen(io, terminal)).mode ?? null;
+  const start = await modeOf();
+  if (start === target) return { ok: true };
+  let was = start;
+  for (let i = 0; i < 6; i++) {
+    const r = await io.hc(["keys", terminal, "shift+tab"]).catch(() => null);
+    if (r?.code !== 0) return refuse("failed");
+    // The screen redraws a moment later: read until it shows another mode (a few tries).
+    let now = was;
+    for (let w = 0; w < 5 && now === was; w++) { await io.pause(200); now = await modeOf(); }
+    if (now === target) return { ok: true };
+    if (now === start) return refuse("nomode");
+    was = now;
+  }
+  return refuse("nomode");
 }
 
 /** Answers the question on screen with option `n`, only if it is still the question `sig`. */

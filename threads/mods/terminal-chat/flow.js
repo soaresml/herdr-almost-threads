@@ -69,3 +69,36 @@ export function followTo(heights, start, stop, offset, view) {
   }
   return k;
 }
+
+const CARD = new Set(["tool", "group", "detail"]);
+
+/** Which part of a card is at `y` (from the card's top edge, past its border and padding `top`):
+ *  parts' heights `hs` and the space above each (`aboves`, the first's not counted). -1: none. */
+export function partAt(y, hs, aboves, top = 0) {
+  let at = top;
+  for (let i = 0; i < hs.length; i++) {
+    if (hs[i] == null) return -1;
+    if (i) at += aboves[i] ?? 0;
+    if (y >= at && y < at + hs[i]) return i;
+    at += hs[i];
+  }
+  return -1;
+}
+
+/** Runs of tools, groups and what is opened under them, each as one "card" item (`parts`, each
+ *  keeping its `above`), keyed by its first part's stem so it stays the same row as it changes.
+ *  Items already have `above` / `below`; the card takes its first's and its last's. */
+export function cards(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    if (!CARD.has(list[i].kind)) { out.push(list[i]); continue; }
+    let j = i;
+    while (j + 1 < list.length && CARD.has(list[j + 1].kind)) j++;
+    const parts = list.slice(i, j + 1);
+    const tag = (k) => String(k).split("|").join("~");
+    out.push({ kind: "card", key: `card|${tag(stemOf(parts[0].key))}|${parts.map((p) => tag(p.key)).join(";")}`, parts,
+      above: parts[0].above, below: parts.at(-1).below });
+    i = j;
+  }
+  return out;
+}

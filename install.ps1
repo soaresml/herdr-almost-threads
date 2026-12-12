@@ -12,6 +12,8 @@ $home_ = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { Join-Path $HOME
 $users = 'threads-sidebar', 'threads-header', 'threads-details', 'threads-panel', 'threads-agents', 'threads-new', 'threads-menu', 'threads-files', 'threads-mentions', 'threads-goto', 'threads-peek', 'threads-update', 'threads-strays'
 $shared = Get-ChildItem (Join-Path $repo 'shared') -Filter *.js
 foreach ($m in $users) { foreach ($f in $shared) { Copy-Item -Force $f.FullName (Join-Path $repo "mods\$m\$($f.Name)") } }
+# The chat's look (sizes, corners, motion) also draws the header's Chat | Terminal switch.
+Copy-Item -Force (Join-Path $repo 'mods\terminal-chat\look.js') (Join-Path $repo 'mods\threads-header\look.js')
 
 # Mods also shared on their own, for any layout: each carries a copy of threads-sidebar's icons
 # (the source), and the repo's top folder of the same name holds a copy of the mod.

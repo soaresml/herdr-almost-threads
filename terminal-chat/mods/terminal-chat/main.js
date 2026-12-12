@@ -14,14 +14,14 @@ import { theme, layout, shared, setShared, props, terminals, agents, panes, wind
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, findNode } from "./ui.js";
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
-import { menuItems, menuOf, fileItems } from "./menus.js";
-import { contentToMessage, messageToContent } from "./content.js";
-import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
+import { menuItems, menuOf, fileItems, effortsOf, MODE_LIST } from "./menus.js";
+import { contentToMessage, messageToContent, isFileToken } from "./content.js";
+import { COL, items as listItems, draw, drawPart, partWidth, CARD_TOP, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
-import { stemOf, runStart, measureOrder, centerFor, frameOf, followTo } from "./flow.js";
+import { stemOf, runStart, measureOrder, centerFor, frameOf, followTo, cards, partAt } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
-import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
+import { composer, slashMenu, atMenu, pickMenu, modeMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
 const QUEUE = "terminal-chat.queue";
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
@@ -85,13 +85,11 @@ export default class Chat extends View {
     this.list = VirtualListScrollHandle.new();
     this.menuScroll = ScrollHandle.new();   // the / and @ menus: kept on the chosen row
     // The textarea's own placeholder: drawn inside it, so it gives way to text being composed with
-    // an input method too (a mod can't see a composition). It can't change once made, so what to
-    // type in each state is said under the box instead.
-    this.input = TextareaState.new({ placeholder: `Message ${FIRST.name}` });
-    this.input.set_auto_grow(2, 8);
-    this.input.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
-    this.input.on("change", (_e, cx) => this.typed(cx));
-    this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
+    // an input method too (a mod can't see a composition). It can't change once made, so each
+    // placeholder has its own textarea, swapped in while the box is empty (placeholderNow). Nothing
+    // is ever said under the box: its bottom edge never moves.
+    this.inputs = new Map();
+    this.input = this.inputFor(`Message ${FIRST.name}`);
     // The / menu's line: one row, whose ↑ ↓ Tab Esc reach the composer's key handler.
     this.single = InputState.new({ placeholder: "" });
     this.single.on("submit", (e, cx) => { if (e.shift) this.leaveSlash(cx, "\n"); else this.submit(cx, { steer: Boolean(e.secondary) }); });
@@ -115,7 +113,7 @@ export default class Chat extends View {
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0; this.diagrams = diagramsOf();
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
-    this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.geo = new Map(); this.downAt = null;
+    this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.geo = new Map(); this.partH = new Map(); this.downAt = null;
     this.firstStem = null; this.stemH = new Map(); this.anim = null; this.atTop = false; this.lastShown = [];
     this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
@@ -408,6 +406,43 @@ export default class Chat extends View {
   }
   focusInput() { (this.slash ? this.single : this.input).focus(); }
 
+  /** The textarea showing `placeholder` (made once, then kept). */
+  inputFor(placeholder) {
+    let s = this.inputs.get(placeholder);
+    if (s) return s;
+    s = TextareaState.new({ placeholder });
+    s.set_auto_grow(2, 8);
+    s.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
+    s.on("change", (_e, cx) => this.typed(cx));
+    s.on("paste_other", (_e, cx) => this.pasteImage(cx));
+    s.on("focus", () => { this.inputFocused = true; });
+    s.on("blur", () => { this.inputFocused = false; });
+    this.inputs.set(placeholder, s);
+    return s;
+  }
+
+  /** What the empty box says: what a message does now (queue, decline, answer, keep planning). */
+  placeholderNow() {
+    const name = this.p.name;
+    if (this.status === "blocked" && this.dialog) {
+      if (this.askPending) return "Type your own answer, or send nothing to use the selected option";
+      if (this.dialogKind === "permission") return `Send a message to decline and tell ${name} what to do instead`;
+      if (this.dialogKind === "plan") return "Send a message to keep planning and say what to change";
+    }
+    if (this.status === "working") return this.steerDefault ? `Steer ${name} · it reads this at its next step` : `Queue a message for ${name} · Ctrl+Enter to steer now`;
+    return `Message ${name}`;
+  }
+
+  /** Puts in the textarea for the placeholder wanted now, while the box is empty (render). */
+  swapInput() {
+    const want = this.placeholderNow();
+    if (this.inputs.get(want) === this.input || this.slash || this.text() !== "" || this.images.length) return;
+    const was = this.inputFocused;
+    this.input = this.inputFor(want);
+    this.input.set_value("");
+    if (was) this.input.focus();
+  }
+
   /** Leaving an agent: what is in the box is kept for it (text, picture chips where they sit, cursor). */
   keepDraft() {
     if (!this.addr) return;
@@ -428,9 +463,11 @@ export default class Chat extends View {
     const content = this.input.content();
     this.images = contentToMessage(content).images;
     const spans = [...(content.tokens ?? [])].sort((a, b) => a.range.start - b.range.start);
-    if (spans.every((s, k) => s.token.label === `Image ${k + 1}`)) return;
+    let k = 0;
+    const labels = spans.map((s) => (isFileToken(s.token) ? s.token.label : `Image ${++k}`));
+    if (spans.every((s, i) => s.token.label === labels[i])) return;
     const sel = this.input.selected_range();
-    this.input.set_value({ text: content.text, tokens: spans.map((s, k) => ({ range: s.range, token: { ...s.token, label: `Image ${k + 1}` } })) });
+    this.input.set_value({ text: content.text, tokens: spans.map((s, i) => ({ range: s.range, token: { ...s.token, label: labels[i] } })) });
     this.input.set_selected_range(sel);
   }
 
@@ -439,6 +476,27 @@ export default class Chat extends View {
     if (this.slash) this.leaveSlash(cx, "");
     this.input.replace_with_token({ id: `img-${++this.tokenN}`, text: String(path), label: `Image ${this.images.length + 1}` });
     this.syncImages();
+  }
+
+  /** A file that isn't a picture, as a chip where the cursor is (its name; sent as "@path"). */
+  addFile(path, cx) {
+    if (this.slash) this.leaveSlash(cx, "");
+    this.input.replace_with_token({ id: `file-${++this.tokenN}`, text: `@${mentionText(path, this.sess?.cwd ?? null)}`, label: String(path).split(/[\\/]/).pop() });
+    this.input.replace(" ");
+  }
+
+  /** A file chip clicked (its ✕): the chip goes. */
+  removeFile(id, cx) {
+    const content = this.input.content();
+    const s = (content.tokens ?? []).find((x) => x.token.id === id);
+    if (!s) return;
+    const end = content.text[s.range.end] === " " ? s.range.end + 1 : s.range.end;
+    const cut = end - s.range.start;
+    this.input.set_value({ text: content.text.slice(0, s.range.start) + content.text.slice(end),
+      tokens: content.tokens.filter((x) => x !== s).map((x) => (x.range.start > s.range.start ? { ...x, range: { start: x.range.start - cut, end: x.range.end - cut } } : x)) });
+    this.input.set_selected_range({ start: s.range.start, end: s.range.start });
+    this.typed(cx);
+    this.focusInput();
   }
 
   /** A picture's ✕ in the composer: its token goes, and the marks after it count down. */
@@ -512,10 +570,16 @@ export default class Chat extends View {
       const v = `${cur.slice(0, m.start)}@${item.includes(" ") ? `"${item}"` : item} `;
       this.menu = null; this.drawerOn = null; this.drawerWant = null;
       this.setText(v, cx);
+    } else if (m.kind === "mode") {
+      this.pickMode(item, cx);
+      return;
     } else {
-      this.menu = null; this.drawerOn = null; this.drawerWant = null;
-      const command = m.kind === "model" ? `/model ${item.value}` : `/effort ${item.value}`;
-      this.sendCommand(command, cx);
+      // The model stays open so its effort can be picked next, with that model's levels.
+      this.sendCommand(`/model ${item.value}`, cx);
+      m.items = m.items.map((x) => ({ ...x, current: x === item }));
+      m.efforts = effortsOf(catalogs.get(this.sess?.cwd)?.catalog, item.description);
+      cx.notify();
+      return;
     }
     this.focusInput();
     cx.notify();
@@ -523,7 +587,7 @@ export default class Chat extends View {
 
   /** Which of ↑ ↓ Tab Esc keyDown would take now (keys.js). */
   wantedKeys() {
-    return wantedKeys({ menu: this.menu, text: this.text(), histAt: this.histAt, history: this.tl?.history?.length ?? 0, preview: this.preview,
+    return wantedKeys({ menu: this.menu, slash: this.slash, text: this.text(), histAt: this.histAt, history: this.tl?.history?.length ?? 0, preview: this.preview,
       usageOpen: this.usageOpen, sending: Boolean(this.sendJob), working: this.status === "working",
       justSent: this.pending_sends.some((p) => !p.steer && Date.now() - p.at < 8000) });
   }
@@ -538,6 +602,7 @@ export default class Chat extends View {
     if (m && m.items.length && (k === "up" || k === "down")) {
       m.at = (m.at + (k === "down" ? 1 : m.items.length - 1)) % m.items.length; this.menuJump = true; cx.stop_propagation(); cx.notify(); return true;
     }
+    if (k === "shift-tab" && !this.slash) { this.cycleMode(cx); cx.stop_propagation(); return true; }
     if (m && k === "tab") { this.pickMenu(m.at, cx, false); cx.stop_propagation(); return true; }
     if (m && k === "escape") { this.closeMenu(cx); cx.stop_propagation(); return true; }
     const digit = /^alt-([1-9])$/.exec(k);
@@ -588,6 +653,7 @@ export default class Chat extends View {
       const q = this.queue(); q.splice(Math.min(this.editing, q.length), 0, { text, images }); this.setQueue(q); this.editing = null; clear(); cx.notify(); return;
     }
     if (this.status === "blocked" && this.dialog && (this.dialogKind === "permission" || this.dialogKind === "plan")) {
+      if (this.settling()) return;
       clear();
       this.busy(cx, async (io) => {
         const r = await this.p.send.declineWith(io, this.addr, this.dialog.sig, text);
@@ -651,7 +717,10 @@ export default class Chat extends View {
     this.sending = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      const run = (async () => { try { return await step(ioOf(cx)); } catch (e) { return { ok: false, note: String(e?.message ?? e) }; } })();
+      // One step at a time: a model then its effort, picked quickly, must not type over each other.
+      const prev = this.lane;
+      const run = (async () => { await prev; try { return await step(ioOf(cx)); } catch (e) { return { ok: false, note: String(e?.message ?? e) }; } })();
+      this.lane = run.catch(() => null);
       if (started) {
         const first = await Promise.race([run, cx.sleep(700).then(() => null)]);
         if (!first || first.ok) { started(); this.sending = false; cx.notify(); }
@@ -664,9 +733,14 @@ export default class Chat extends View {
     });
   }
 
+  /** A card that came up less than 400 ms ago takes no key or click: one meant for what was
+   *  there before must not answer it. (Each answer also reads the screen again first and sends
+   *  nothing when the question there is another: send.js `answer`.) */
+  settling() { return Date.now() - (this.dialogAt ?? 0) < 400; }
+
   answerOption(n, cx) {
     const d = this.dialog;
-    if (!d || Date.now() - this.dialogAt < 400) return;
+    if (!d || this.settling()) return;
     this.busy(cx, async (io) => { const r = await this.p.send.answer(io, this.addr, d.sig, n); this.dialog = null; return r; });
   }
 
@@ -711,6 +785,28 @@ export default class Chat extends View {
   stopTurn(cx) {
     const early = this.status !== "working";
     this.busy(cx, (io) => (early ? this.p.send.pressKey(io, this.addr, "esc") : this.p.send.interrupt(io, this.addr)));
+  }
+
+  /** The permission mode chip's menu: each mode and what it does, the current one ticked.
+   *  Opening it changes nothing. */
+  openMode(cx) {
+    if (this.menu?.kind === "mode") { this.closeMenu(cx); return; }
+    const now = this.modeNow();
+    const list = MODE_LIST.map((m) => ({ ...m, current: m.value === now }));
+    this.menu = { kind: "mode", title: "Permission mode", items: list, at: Math.max(0, list.findIndex((x) => x.current)), confirm: false };
+    this.drawerOn = null; this.drawerWant = null;
+    this.showDrawer("mode");
+    cx.notify();
+  }
+
+  /** A mode picked: Shift+Tab until the terminal shows it (send.js switchMode). Full access asks
+   *  once more in the menu first. */
+  pickMode(item, cx, sure = false) {
+    if (item.current) { this.closeMenu(cx); this.focusInput(); return; }
+    if (item.value === "bypassPermissions" && !sure) { this.menu.confirm = true; cx.notify(); return; }
+    this.closeMenu(cx);
+    this.focusInput();
+    this.busy(cx, (io) => this.p.send.switchMode(io, this.addr, item.value));
   }
 
   cycleMode(cx) {
@@ -769,6 +865,7 @@ export default class Chat extends View {
   }
 
   askPick(i, cx) {
+    if (this.settling()) return;
     const qs = this.p.askQuestions(this.pendingTool), st = this.askState(), q = qs[st.q];
     if (!q || i < 0 || i >= q.options.length) return;
     const a = st.answers[st.q];
@@ -782,7 +879,7 @@ export default class Chat extends View {
   /** Sends the answers: the picks, and what is typed as the shown question's own words. */
   askSubmit(text, cx) {
     const qs = this.p.askQuestions(this.pendingTool), st = this.askState(), d = this.dialog;
-    if (!qs.length || !d) return;
+    if (!qs.length || !d || this.settling()) return;
     const answers = st.answers.map((a, i) => ({ picks: a.picks, other: i === st.q ? text : "" }));
     if (!answers.some((a) => a.picks.length || a.other)) { this.note = "Pick an option or type an answer"; cx.notify(); return; }
     this.setText("", cx);
@@ -795,24 +892,28 @@ export default class Chat extends View {
     this.busy(cx, async (io) => { const r = await io.hc(["keys", this.addr, "esc"]).catch(() => null); return r?.code === 0 ? { ok: true } : { ok: false, note: this.p.send.NOTES.failed }; });
   }
 
-  /** A chip's pick: the model (from Claude Code's list) or the effort (the model's levels). */
+  /** The model chip's menu: Claude Code's models (the current one ticked), and under them the
+   *  current model's effort levels as one segmented row. Each pick is typed as a command. */
   openPick(kind, cx) {
     if (this.menu?.kind === kind) { this.closeMenu(cx); return; }
     const cat = catalogs.get(this.sess?.cwd)?.catalog;
     const now = this.line?.model ?? this.p.modelLabel(this.model ?? "");
-    if (kind === "model") {
-      const list = (cat?.models ?? []).map((m) => ({ value: m.value, label: m.label, description: m.description, current: Boolean(now) && m.description.startsWith(now) && m.value !== "default" }));
-      if (!list.length) { this.note = "The model list isn't loaded yet"; cx.notify(); return; }
-      this.menu = { kind, title: "Model", items: list, at: Math.max(0, list.findIndex((x) => x.current)) };
-    } else {
-      const m = (cat?.models ?? []).find((x) => x.description.startsWith(now ?? "~")) ?? cat?.models?.[0];
-      const levels = m?.efforts?.length ? m.efforts : ["low", "medium", "high", "xhigh", "max"];
-      const list = levels.map((l) => ({ value: l, label: l, current: l === this.line?.effort }));
-      this.menu = { kind, title: "Effort", items: list, at: Math.max(0, list.findIndex((x) => x.current)) };
-    }
+    const list = (cat?.models ?? []).map((m) => ({ value: m.value, label: m.label, description: m.description, current: Boolean(now) && m.description.startsWith(now) && m.value !== "default" }));
+    if (!list.length) { this.note = "The model list isn't loaded yet"; cx.notify(); return; }
+    this.menu = { kind, title: "Model", items: list, at: Math.max(0, list.findIndex((x) => x.current)),
+      efforts: effortsOf(cat, now), effort: this.line?.effort ?? null };
     this.drawerOn = null; this.drawerWant = null;
     this.showDrawer(kind);
     cx.notify();
+  }
+
+  /** An effort from the model menu's segmented row: typed as /effort, and the menu closes. */
+  pickEffort(level, cx) {
+    if (!this.menu) return;
+    this.menu.effort = level;
+    this.sendCommand(`/effort ${level}`, cx);
+    this.closeMenu(cx);
+    this.focusInput();
   }
 
   // ------------------------------------------------------------------ pictures and files
@@ -829,10 +930,7 @@ export default class Chat extends View {
   }
 
   dropped(paths, cx) {
-    const cwd = this.sess?.cwd ?? null;
-    const files = [];
-    for (const p of paths ?? []) { if (IMAGE_EXT.test(p)) this.addImage(p, cx); else files.push("@" + mentionText(p, cwd)); }
-    if (files.length) { const v = this.text(); this.setText((v && !/\s$/.test(v) ? v + " " : v) + files.join(" ") + " ", cx); }
+    for (const p of paths ?? []) { if (IMAGE_EXT.test(p)) this.addImage(p, cx); else this.addFile(p, cx); }
     this.focusInput();
     cx.notify();
   }
@@ -867,6 +965,7 @@ export default class Chat extends View {
   // ------------------------------------------------------------------ the list
 
   clicked(key, cx) {
+    if (key.startsWith("card|")) { const p = this.cardPart(key); if (!p || p.kind === "detail") return; key = p.key; }
     const [kind, id] = key.split("|");
     const flip = (set, k) => { if (set.has(k)) set.delete(k); else set.add(k); };
     if (["hc", "cmd", "group", "tool", "fold", "mmdh"].includes(kind)) this.beginToggle(key, cx);
@@ -897,6 +996,18 @@ export default class Chat extends View {
   }
 
   /** Which picture of a row the last press was on (pics.js), from where the press was in the list. */
+  /** The part of tool card `key` the pointer went down on (its rows' heights measured with it). */
+  cardPart(key) {
+    const d = this.downAt, z = this.z || 1;
+    const it = this.items().find((x) => x.key === key);
+    if (!d || !it || Date.now() - d.at > 3000) return null;
+    const top = rowTop(this.shownKeys ?? [], this.shownHeights ?? [], key);
+    if (top == null) return null;
+    const y = d.y + this.list.offset().y / z - top - (it.above ?? 0);
+    const i = partAt(y, it.parts.map((p) => this.partH.get(p.key)), it.parts.map((p) => p.above), CARD_TOP);
+    return i >= 0 ? it.parts[i] : null;
+  }
+
   picClicked(key) {
     const d = this.downAt, geo = this.geo.get(key), z = this.z || 1;
     if (!d || !geo || Date.now() - d.at > 3000) return null;
@@ -1121,8 +1232,10 @@ export default class Chat extends View {
 
   /** A click that opens or closes a row: what the list showed from that row down, to ease from. */
   beginToggle(key, cx) {
-    const at = this.lastShown.findIndex((x) => x.it.key === key);
+    // A tool's row is a part of its card: the card is the row that changes.
+    const at = this.lastShown.findIndex((x) => x.it.key === key || x.it.parts?.some((p) => p.key === key));
     if (at < 0) return;
+    key = this.lastShown[at].it.key;
     // The row stays where it is (nothing is scrolled to the end under it), unless what opens runs
     // off the bottom (animate follows it) or a list held at the end closes a row (it stays there).
     this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240, pinned: this.pinned };
@@ -1183,8 +1296,10 @@ export default class Chat extends View {
   items() {
     if (!this.addr) return [];
     const list = listItems(this);
-    list.forEach((it, i) => { it.above = gapOf(it, list[i - 1]); it.below = padOf(it, list[i + 1]); it.hk = `${it.key}#${it.above},${it.below}`; });
-    return list;
+    list.forEach((it, i) => { it.above = gapOf(it, list[i - 1]); it.below = padOf(it, list[i + 1]); });
+    const out = cards(list);
+    for (const it of out) it.hk = `${it.key}#${it.above},${it.below}`;
+    return out;
   }
 
   empty(t) {
@@ -1229,7 +1344,11 @@ export default class Chat extends View {
     // is matched by place, and an item taking the place of one as tall reports nothing, so never shows.
     const measure = div().absolute().top(0).left(0).w(w).opacity(0).children(pending.map((it) =>
       div().id(`m${this.mgen ?? 0}-${idOf(it.hk)}`).w(w).on_size_change((size, cx) => { const h = Math.max(0, Math.ceil(size.height / z)); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
-        .child(draw(this, { ...it, measuring: true }, t, w))));
+        .child(draw(this, { ...it, measuring: true }, t, w)))
+      // A tool card's parts alone too, for finding the one clicked (cardPart).
+      .concat(pending.filter((it) => it.parts).flatMap((it) => it.parts.map((p) =>
+        div().id(`mp${this.mgen ?? 0}-${idOf(p.key)}`).w(partWidth(w)).on_size_change((size) => { this.partH.set(p.key, size.height / z); })
+          .child(drawPart(this, p, t, w))))));
     // The list spans the pane (its scrollbar at the pane's edge); each item centres the column.
     this.z = z; this.shownKeys = shown.map((x) => x.it.key); this.shownHeights = shown.map((x) => x.slot);
     const list = div().relative().w_full().h(listH).flex_none().mt(TOP)
@@ -1248,13 +1367,10 @@ export default class Chat extends View {
       ? (this.askPending ? null : this.dialogKind === "plan" ? planCard(this, t, w) : this.dialogKind === "permission" ? approval(this, t, w) : otherDialog(this, t, w))
       : null;
     const drawer = this.menu?.kind === "slash" ? slashMenu(this, t) : this.menu?.kind === "at" ? atMenu(this, t)
-      : this.menu && ["model", "effort"].includes(this.menu.kind) ? pickMenu(this, t)
+      : this.menu?.kind === "model" ? pickMenu(this, t) : this.menu?.kind === "mode" ? modeMenu(this, t)
       : blocked && this.askPending ? askDrawer(this, t) : null;
     if (blocked && this.askPending && !this.menu) this.showDrawer("ask");
-    const hint = blocked && this.askPending ? "Type your own answer, or leave the box blank to use the selected option"
-      : blocked && this.dialogKind === "permission" ? `Sending a message declines and tells ${this.p.name} what to do instead`
-      : blocked && this.dialogKind === "plan" ? "Sending a message keeps planning and says what to change"
-      : this.status === "working" ? `Enter queues · Ctrl+Enter steers (${this.p.name} reads it at its next step)` : null;
+    this.swapInput();
     const foot = v_flex().w_full().items_center().px(24).pt(6).pb(16).flex_none()
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
       .when(Boolean(tail), (v) => v.child(tail))
@@ -1268,10 +1384,7 @@ export default class Chat extends View {
       .child(KEYS.reduce((el, key) => el.on_action(`terminal-chat-${key}`, (_e, cx) => { this.keyDown({ keystroke: key }, cx); }),
         v_flex().id("composer-keys").key_context(keyContext(this.wantedKeys())).w(w).on_key_down((e, cx) => this.keyDown(e, cx)))
         .when(Boolean(drawer), (v) => v.child(drawer))
-        .child(composer(this, t, w))
-        .when(Boolean(hint), (v) => v.child(h_flex().px(6).pt(6).text_size(fs(11)).text_color(t.dim)
-          .child(hint).child(div().flex_1())
-          .when(this.queue().length > 0, (h) => h.child("Queued messages go in order when this turn ends")))));
+        .child(composer(this, t, w)));
     return root.child(measure)
       .child(hasRows ? list : this.empty(t).h(listH + TOP))
       .when(!this.pinned && hasRows, (r) => r.child(h_flex().w_full().absolute().bottom(this.footH + 12).justify_center()

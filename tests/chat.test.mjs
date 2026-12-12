@@ -12,19 +12,19 @@ import {
   projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, buildTimeline, textLines, hcSender,
   editDiff, groupLabel, askQuestions, askAnswers, isClaude,
 } from "../threads/mods/terminal-chat/providers/claude/parse.js";
-import { splitMarkdown, duration, colorLine, shortPath } from "../threads/mods/terminal-chat/text.js";
+import { splitMarkdown, duration, colorLine, shortPath, toolState, toolTime } from "../threads/mods/terminal-chat/text.js";
 import { promptBody, stashHeld, parseDialog, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/terminal-chat/providers/claude/live.js";
 import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/terminal-chat/providers/claude/send.js";
-import { contentToMessage, messageToContent, imageParts } from "../threads/mods/terminal-chat/content.js";
+import { contentToMessage, messageToContent, imageParts, isFileToken } from "../threads/mods/terminal-chat/content.js";
 import { contextWindow, contextInfo, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/terminal-chat/providers/claude/usage.js";
 import { level, tokens, clock, countdown } from "../threads/mods/terminal-chat/meter.js";
 import { plainMd, codeSpans, codeTint, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/terminal-chat/rich.js";
-import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, followTo } from "../threads/mods/terminal-chat/flow.js";
+import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, followTo, cards, partAt } from "../threads/mods/terminal-chat/flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "../threads/mods/terminal-chat/pics.js";
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/terminal-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/terminal-chat/mermaid.js";
 import { parseCatalog, opensInTerminal, frontmatter, fallbackCatalog, withFound } from "../threads/mods/terminal-chat/providers/claude/catalog.js";
-import { menuItems, menuOf, fileItems } from "../threads/mods/terminal-chat/menus.js";
+import { menuItems, menuOf, fileItems, effortsOf, EFFORTS } from "../threads/mods/terminal-chat/menus.js";
 
 let failed = 0;
 function check(name, got, want) {
@@ -666,7 +666,9 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
 }
 
 {
-  const w = (s) => [...wantedKeys(s)].sort().join(",");
+  // Shift+Tab (the next permission mode) is wanted whenever the box isn't the / line: checked on its own.
+  const w = (s) => [...wantedKeys(s)].filter((k) => k !== "shift-tab").sort().join(",");
+  check("keys: shift-tab but on the / line", [wantedKeys({}).has("shift-tab"), wantedKeys({ slash: true }).has("shift-tab")], [true, false]);
   check("keys: empty box with history takes up/down", w({ text: "", history: 2 }), "down,up");
   check("keys: text in the box leaves up/down to the textarea", w({ text: "hello\nworld", history: 2 }), "");
   check("keys: no history leaves up/down to the textarea", w({ text: "", history: 0 }), "");
@@ -676,7 +678,31 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("keys: escape while working", w({ text: "x", working: true }), "escape");
   check("keys: nothing to take", w({ text: "x" }), "");
   check("keys: context flags", keyContext(new Set(["up", "escape"])), "TerminalChat TerminalChatUp TerminalChatEscape");
-  check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["TerminalChatUp > Input", "TerminalChatDown > Input", "TerminalChatTab > Input", "TerminalChatEscape > Input"]);
+  check("keys: bindings only under the flags", keyBindings().map((b) => b.context), ["TerminalChatUp > Input", "TerminalChatDown > Input", "TerminalChatTab > Input", "TerminalChatEscape > Input", "TerminalChatShiftTab > Input"]);
+}
+
+{
+  // Batch 5: the model menu's effort row, tool cards, file chips.
+  const cat = { models: [{ value: "opus", description: "Opus 5.5 · best", efforts: ["low", "high", "max"] }, { value: "haiku", description: "Haiku 5.5 · fast" }] };
+  check("efforts: the model's own", effortsOf(cat, "Opus 5.5"), ["low", "high", "max"]);
+  check("efforts: all when the model doesn't say", effortsOf(cat, "Haiku 5.5"), EFFORTS);
+  check("efforts: first model when none matches", effortsOf(cat, "Nope"), ["low", "high", "max"]);
+  const out = (s) => ({ lines: s.split("\n"), total: 1 });
+  check("tool state", [
+    toolState({ status: "running" }, true).state, toolState({ status: "running" }, false).state, toolState({ status: "ok" }).state,
+    toolState({ status: "error", output: out("Exit code 1\nboom") }).note, toolState({ status: "error", output: out("File not found") }).note,
+    toolState({ status: "denied" }).state,
+  ], ["run", "stop", "ok", "exit 1", "File not found", "declined"]);
+  check("tool time", [toolTime({ at: 1000, end: 1300 }), toolTime({ at: 0, end: 90000 }), toolTime({ at: 1000, end: null })], ["0.3s", "", ""]);
+  check("tool time long", toolTime({ at: 1, end: 90001 }), "1m 30s");
+  const it = (kind, id, above = 0, below = 0) => ({ kind, key: `${kind}|${id}|0`, above, below });
+  const made = cards([it("fold", "f"), it("tool", "a", 0), it("detail", "a", 2), it("tool", "b", 0, 8), it("md", "m", 8), it("tool", "c", 4, 0), it("step", "s")]);
+  check("cards: runs become one item", made.map((x) => x.kind), ["fold", "card", "md", "card", "step"]);
+  check("cards: parts, spacing, stem", [made[1].parts.length, made[1].above, made[1].below, made[1].key.split("|").slice(0, 2).join("|")], [3, 0, 8, "card|tool~a"]);
+  check("card part at y", [partAt(2, [32, 32, 100], [0, 0, 2], 5), partAt(10, [32, 32, 100], [0, 0, 2], 5), partAt(40, [32, 32, 100], [0, 0, 2], 5), partAt(80, [32, 32, 100], [0, 0, 2], 5), partAt(500, [32, 32, 100], [0, 0, 2], 5), partAt(40, [32, null], [0, 0], 5)], [-1, 0, 1, 2, -1, -1]);
+  const content = { text: "see @a.md and IMG", tokens: [{ range: { start: 4, end: 9 }, token: { id: "file-1", text: "@a.md", label: "a.md" } }, { range: { start: 14, end: 17 }, token: { id: "img-2", text: "C:/p.png", label: "Image 1" } }] };
+  check("file chips send as @path", contentToMessage(content), { text: "see @a.md and [Image 1]", images: ["C:/p.png"] });
+  check("file token", [isFileToken({ id: "file-3" }), isFileToken({ id: "img-3" })], [true, false]);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

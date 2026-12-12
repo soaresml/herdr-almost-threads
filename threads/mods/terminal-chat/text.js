@@ -20,6 +20,24 @@ export function duration(ms, clock = false) {
   return `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
 }
 
+/** A tool card row's mark: "ok", "fail" (with the exit code or the error's first line), "run"
+ *  while its turn runs, "stop" when the turn ended with no result, "declined" when turned down. */
+export function toolState(tool, live) {
+  if (tool.status === "running") return { state: live ? "run" : "stop", note: "" };
+  if (tool.status === "ok") return { state: "ok", note: "" };
+  if (tool.status === "denied") return { state: "declined", note: "declined" };
+  const first = (tool.output?.lines ?? []).map((l) => String(l).trim()).find(Boolean) ?? "";
+  const code = /^Exit code (\d+)/i.exec(first);
+  return { state: "fail", note: code ? `exit ${code[1]}` : first.length > 48 ? `${first.slice(0, 47)}…` : first || "error" };
+}
+
+/** How long a tool took: "0.3s" under a minute, else as duration(); "" while it runs. */
+export function toolTime(tool) {
+  if (!tool.at || !tool.end) return "";
+  const ms = Math.max(0, tool.end - tool.at);
+  return ms < 60000 ? `${(ms / 1000).toFixed(1)}s` : duration(ms);
+}
+
 /** A reply's text as Markdown parts and fenced code blocks (each drawn as its own block). */
 export function splitMarkdown(text) {
   const parts = [];

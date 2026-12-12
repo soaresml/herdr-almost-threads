@@ -35,7 +35,8 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
 - `terminal-chat` (chat mode) also works alone and imports nothing from `threads/shared`; Threads
   shows the same mod in its `view` stack (props `follow`). Anything about one agent program goes in
   its provider (`providers/claude.js` and `providers/claude/`), names elsewhere stay neutral, and
-  the UI says the provider's `name`. Rules: `node tests/chat.test.mjs`.
+  the UI says the provider's `name`. Its look (sizes, corners, the card colour, motion) is one set in
+  `look.js`; `install.ps1` copies it into `threads-header` for the Chat | Terminal switch. Rules: `node tests/chat.test.mjs`.
 - `herdr-claude-bot` imports nothing from `threads/shared` (it must work alone): its rules are in
   `core.js`, tested by `node tests/herdr-claude-bot.test.mjs`. It uses Claude Code's own files
   (CLAUDE.md, `.claude/rules`, `.claude/settings.json`, auto memory) instead of its own. Keep what agents are told short: what the mod

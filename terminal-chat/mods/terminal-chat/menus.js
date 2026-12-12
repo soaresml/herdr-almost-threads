@@ -49,3 +49,22 @@ export function fileItems(paths, query, limit = 40) {
   }
   return out.sort((a, b) => a.s - b.s || a.p.length - b.p.length || a.p.localeCompare(b.p)).slice(0, limit).map((x) => x.p);
 }
+
+/** Claude Code's permission modes, in its Shift+Tab order, each with what it does. */
+export const MODE_LIST = [
+  { value: "default", label: "Ask first", description: "Asks before each action" },
+  { value: "acceptEdits", label: "Accept edits", description: "Edits files without asking; commands still ask" },
+  { value: "plan", label: "Plan", description: "Plans only, changes nothing" },
+  { value: "auto", label: "Auto", description: "Decides for itself what needs asking" },
+  { value: "bypassPermissions", label: "Full access", description: "Never asks" },
+];
+
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** The effort levels of the model whose description starts with `label` (the catalog's first
+ *  model when none does); all of them when the catalog doesn't say. */
+export function effortsOf(catalog, label) {
+  const models = catalog?.models ?? [];
+  const m = models.find((x) => label && String(x.description ?? "").startsWith(label)) ?? models[0];
+  return m?.efforts?.length ? m.efforts : EFFORTS;
+}

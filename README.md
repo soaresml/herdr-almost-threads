@@ -40,10 +40,12 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   +), the shown tab's state and the panel toggles.
 - **Chat mode** (`Ctrl+Shift+K`). A Claude Code tab can show as a conversation instead of its
   terminal, laid out like T3 Code's chat: your messages and Claude's replies (all its text), the tool
-  calls between them folded into lines you can open (diffs, commands and their output), code
+  calls between them in cards you can open (each with ✓ or ✗, how long it took, diffs, commands and
+  their output), code
   blocks with Copy, local command output as cards, other agents' messages folded. Type in the box
-  below: `/` lists Claude Code's commands and skills, `@` the folder's files; chips show and pick
-  the model, effort and permission mode, and how full the context is (a click shows how far auto-compact
+  below: `/` lists Claude Code's commands and skills, `@` the folder's files, the paperclip attaches files
+  or pictures; chips show and pick the model and effort (one menu) and the permission mode (a menu),
+  and how full the context is (a click shows how far auto-compact
   is). Turn on **Usage limits in chat** in Settings > Look to see the 5-hour and 7-day limits there
   too: it puts a small relay in front of the status line command in Claude Code's settings.json
   (your status line looks the same), and turning it off puts your setting back. Turn it off before
