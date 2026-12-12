@@ -260,9 +260,10 @@ function drawBody(view, it, t, w) {
     }
     case "cmd-user": {
       const r = it.r;
-      return v_flex().w_full().items_end().gap(4).child(bubble(t, w).child(h_flex().gap(6).items_center()
+      // A long path or word in it wraps inside the bubble (min_w 0 lets the text shrink to it).
+      return v_flex().w_full().items_end().gap(4).child(bubble(t, w).child(h_flex().min_w(0).gap(6).items_center()
         .when(r.skill, (h) => h.child(icon("sparkles", 14, t.muted)))
-        .child(div().font_family(MONO()).text_size(TS.ui()).child(`${r.name}${r.args ? " " + r.args : ""}`))));
+        .child(div().flex_1().min_w(0).font_family(MONO()).text_size(TS.ui()).child(`${r.name}${r.args ? " " + r.args : ""}`))));
     }
     case "cmd": {
       // A cut markdown preview ends before a table it would split (half a table shows as raw pipes).
@@ -284,7 +285,7 @@ function drawBody(view, it, t, w) {
     case "bash": {
       const r = it.r;
       return v_flex().w_full().gap(6)
-        .child(v_flex().w_full().items_end().child(bubble(t, w).child(div().font_family(MONO()).text_size(TS.ui()).child(`!${r.command}`))))
+        .child(v_flex().w_full().items_end().child(bubble(t, w).child(div().min_w(0).font_family(MONO()).text_size(TS.ui()).child(`!${r.command}`))))
         .when(Boolean(r.output), (v) => v.child(v_flex().w_full().rounded(R.md).border_1().border_color(t.border).bg(C.code).px(10).py(8)
           .font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).text_color(r.error ? C.del : t.muted)
           .children(r.output.lines.slice(0, 20).map((l) => div().w_full().min_w(0).child(l || " ")))

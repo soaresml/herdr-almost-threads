@@ -127,7 +127,10 @@ export const chunkGap = (heading, prev) => (prev == null ? 0 : heading ? 20 : pr
 export function plainMd(text) {
   return String(text ?? "").replace(/\r\n?/g, "\n").split("\n").map((line) => {
     const lead = /^[ \t]*/.exec(line)[0];
-    const body = line.slice(lead.length).replace(/[\\`*_{}\[\]<>()#+\-!|~$=&^]/g, "\\$&").replace(/^(\d+)([.)])/, "$1\\$2");
+    // A web address stays as typed: it shows as a link, and an escape inside one would show its
+    // backslash. Only one made of plain URL characters; any other is escaped like the rest.
+    const body = line.slice(lead.length).split(/((?:https?:\/\/|www\.)[\w\-./:?=&%#+@!,;'()]+)/).map((x, i) => i % 2 ? x
+      : x.replace(/[\\`*_{}\[\]<>()#+\-!|~$=&^]/g, "\\$&")).join("").replace(/^(\d+)([.)])/, "$1\\$2");
     const pad = lead.replace(/\t/g, "    ").replace(/ /g, "\u00a0");
     return pad + body || "\u00a0";
   }).join("  \n");

@@ -620,6 +620,7 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("plain: marks escaped", plainMd("# h *b* `c` [l](u) $x$ a_b 1. x"), "\\# h \\*b\\* \\`c\\` \\[l\\]\\(u\\) \\$x\\$ a\\_b 1. x");
   check("plain: a numbered line isn't a list", plainMd("1. one\n2) two"), "1\\. one  \n2\\) two");
   check("plain: indent kept, blank lines kept", plainMd("a\n\n    b"), `a  \n${nb}  \n${nb.repeat(4)}b`);
+  check("plain: a web address stays as typed (it shows as a link)", plainMd("see https://ex.com/a-b?q=1&r=2 and a=b"), "see https://ex.com/a-b?q=1&r=2 and a\\=b");
   check("plain: entities and html shown", plainMd("&amp; <b>"), "\\&amp; \\<b\\>");
 }
 

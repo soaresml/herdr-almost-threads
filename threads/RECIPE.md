@@ -535,7 +535,9 @@ English.
 - **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
   centred, 24 px from the top; the list spans the pane, its scrollbar at the pane's edge.
   - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, body text
-    as typed (no Markdown: `rich.js` `plainMd` escapes it, keeps leading spaces and blank lines);
+    as typed (no Markdown: `rich.js` `plainMd` escapes it, keeps leading spaces and blank lines;
+    a web address stays unescaped, a link as typed); a long path, address or word wraps inside the
+    bubble (a command's and a `!command`'s too), nothing cut off;
     pictures as 168×112 thumbnails (radius 10), each where its "[Image k]" mark
     is (sent from here), else over the text. A click on a picture (only on one: the list gives a
     click no place, so the press's place, the scroll and each part's measured size tell which,
