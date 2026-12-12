@@ -17,7 +17,7 @@ Near-black window in three steps, like Herdr's graphite (theme `threads`, `paper
 the sidebar darkest (`chrome` #0c0c0e), the header, side panel and the space around the tab
 one step up (`canvas` #111113), the terminals as cards one step more (`background` #18181b),
 dialogs and raised controls above that (`popover` #232326, `raised` #2a2a2e). Hover, selected,
-borders and input edges are translucent white (`#ffffff0d`, `17`, `17`, `26`), so they show on
+borders and input edges are translucent white (`#ffffff21`, `17`, `17`, `26`), so they show on
 every layer. No system title bar, 1 px `border` dividers, Geist for the interface.
 State colors are Herdr's own (graphite's), so they read the same in every layout: `working`
 yellow #e5c07b, `blocked` (needs you, errors, Stop) red #f0705f, `done` blue #76a8ff, `idle`
@@ -475,9 +475,11 @@ English.
   redraws at once. The face is the layout's UI font (Herdr's Geist unless the person set
   `ui_font`: the layout sets none); Chinese falls back to Windows' own (Microsoft JhengHei UI on
   Traditional Chinese Windows; a font list can't be given). Code is in the terminal's
-  `font_family`. Inline code is TextView's own (design spec v1, option 1): its faint rounded
-  background and room, nothing painted over it or put inside. Its size is always 0.8 of the text,
-  its colour the text's (TextView's, not settable).
+  `font_family`. Inline code is TextView's own (design spec v1, option 1): its rounded background
+  and room, nothing painted over it or put inside. That background is the theme's `hover`, which
+  is why `hover` is 13% white (a grey pill on canvas, cards and menus alike; every hover and the
+  few rows marked with it are that bright too). Its size is always 0.8 of the text, its colour
+  the text's (TextView's, not settable).
   Design spec v1 (`look.js`): corners xs 4 (a small tag), sm 8 (a chip, button, menu or list
   row), md 12 (a card, menu, code block, the permission / question / plan card), lg 16 (the box,
   a message bubble), full (a round button, a pill, the switch); text body (the setting), ui ×0.93
@@ -662,7 +664,7 @@ English.
     read new messages… (trying again), and a note (why a send was refused, `circle-alert`, ✕).
   - The box (composer): `surface`, 1 px 9% white, radius 16. Pictures waiting to go as 24 px
     chips (Image k, the file's name, ✕; a click shows it large); Editing a queued message · Cancel;
-    the text (14 px, 2 to 8 rows; the textarea's own placeholder, which gives way to text being
+    the text (14 px, 1 to 8 rows, 8 px over the chips; the textarea's own placeholder, which gives way to text being
     composed with an input method, says what a message does now: Message Claude, Queue a message
     for Claude · Ctrl+Enter to steer now while it works, or declining / keeping planning /
     answering while it asks (`menus.js` `placeholders`). A placeholder can't change once made and

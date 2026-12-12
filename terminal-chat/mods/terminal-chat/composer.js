@@ -362,7 +362,8 @@ export function composer(view, t, w) {
     .when(Boolean(view.editing), (v) => v.child(h_flex().px(16).pt(10).gap(6).text_size(TS.meta()).text_color(t.dim)
       .child(icon("pencil", 12)).child("Editing a queued message ·")
       .child(div().id("edit-cancel").text_color(t.muted).underline().cursor_pointer().on_click((_e, cx) => view.cancelEdit(cx)).child("Cancel"))))
-    .child(div().relative().w_full().px(16).pt(14).pb(6).min_h(62).text_size(TS.body()).line_height(lh(22.75))
+    // One line high to start (main.js set_auto_grow), 8 px over the chips under it.
+    .child(div().relative().w_full().px(16).pt(14).pb(4).text_size(TS.body()).line_height(lh(22.75))
       .child(editor))
     .child(h_flex().h(44).px(8).pb(8).gap(6).items_center()
       .child(chip("attach", [icon("paperclip", 16, t.dim)], (_e, cx) => view.attach(cx), "Attach files or pictures"))

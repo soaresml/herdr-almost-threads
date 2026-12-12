@@ -442,7 +442,7 @@ export default class Chat extends View {
     this.inputsFor = name;
     this.inputs = new Map(Object.entries(placeholders(name)).map(([kind, placeholder]) => {
       const s = TextareaState.new({ placeholder });
-      s.set_auto_grow(2, 8);
+      s.set_auto_grow(1, 8);            // one line to start, as tall as 8 before it scrolls
       s.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
       s.on("change", (_e, cx) => this.typed(cx));
       s.on("paste_other", (_e, cx) => this.pasteImage(cx));

@@ -14,6 +14,9 @@ export const LOOK = {
     card: 0.02,               // a tool card's fill: this much white in the chat's background (opaque)
     line: "#ffffff17",        // a border: 9% white (a card, the box, a code block)
     lineStrong: "#ffffff29",  // a card popped over the chat (a chip's menu): 16% white
+    // Inline code's fill is the theme's `hover` (Herdr's TextView takes it; no field of its own):
+    // themes/threads.json sets it to 13% white so code reads as a grey pill on any background.
+    codeInline: "#ffffff21",
   },
   // Design spec v1: five corners (xs 4 a small tag, sm 8 a chip / button / row, md 12 a card / menu /
   // code block, lg 16 the box / a message bubble, full a round button / pill), four text sizes as
