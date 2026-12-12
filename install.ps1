@@ -2,7 +2,7 @@
 #   .\install.ps1          sync the shared model into each mod, then copy everything
 #   .\install.ps1 -Sync    only sync (for committing): threads/shared/*.js into the mods, the icons
 #                          into the mods also shared on their own, and those mods into their
-#                          folders at the repo's top (threads-files/, threads-new/, herdr-claude-bot/, terminal-chat/)
+#                          folders at the repo's top (terminal-chat/, herdr-claude-bot/, threads-files/, threads-new/)
 param([switch]$Sync)
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot 'threads'
@@ -17,7 +17,7 @@ Copy-Item -Force (Join-Path $repo 'mods\terminal-chat\look.js') (Join-Path $repo
 
 # Mods also shared on their own, for any layout: each carries a copy of threads-sidebar's icons
 # (the source), and the repo's top folder of the same name holds a copy of the mod.
-$solo = 'threads-files', 'threads-new', 'herdr-claude-bot', 'terminal-chat'
+$solo = 'terminal-chat', 'herdr-claude-bot', 'threads-files', 'threads-new'
 foreach ($m in $solo) {
   $icons = Join-Path $repo "mods\$m\icons"
   if (Test-Path $icons) { Remove-Item -Recurse -Force $icons }
