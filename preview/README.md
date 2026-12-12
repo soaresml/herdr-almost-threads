@@ -1,9 +1,10 @@
 # Previews
 
-How the four preview images are made: `threads/preview.png` (the layout),
-`threads-files/preview.png`, `threads-new/preview.png` and `herdr-claude-bot/preview.png` (the mods
-shared on their own). Each is a real Herdr screenshot of demo data, laid into a 1600 x 1000 poster
-(`poster/index.html`; the bot's is `poster/claude.html`, warm and Claude-like, with no logos).
+How the five preview images are made: `threads/preview.png` (the layout),
+`threads-files/preview.png`, `threads-new/preview.png`, `herdr-claude-bot/preview.png` and
+`terminal-chat/preview.png` (the mods shared on their own). Each is a real Herdr screenshot of demo
+data, laid into a 1600 x 1000 poster (`poster/index.html`; the bot's is `poster/claude.html`, warm
+and Claude-like, with no logos; the chat's is `poster/chat.html`, partly drawn).
 
 Reshoot one when what it shows has changed on screen, and only when the repository's owner asks.
 
@@ -135,6 +136,34 @@ A dialog's height follows its content: find each box in its shot again when it c
 poster lays them out with `layout=pair` (`poster/index.html`): the New tab above the points on
 the left, New space on the right.
 
+## terminal-chat/preview.png
+
+Half drawn, so it never needs Herdr again: a warm dark poster (grain, a top light) with the label,
+"Terminal Chat" and its line on top; a real screenshot of the chat's upper part
+(`poster/chat-window.png`: the `/verify` skill and its green ✓ commands); over its bottom a drawn
+box (a picture attached, its Image 1 chip inline, model, Auto, context and the 5-hour limit); top
+right "Chat ⇄ Terminal" over a drawn switch. Everything but the screenshot is in `poster/chat.html`.
+
+```powershell
+python preview/chat_poster.py                 # saves terminal-chat/preview.png
+```
+
+To shoot the screenshot again (only when the chat's look has changed), in a Herdr whose
+`window.json` makes a 1800 x 1125 shot, in `~/threads-demo/acme-store` with Claude on Haiku:
+
+1. `herdr-app do space.new` with `"argv":["claude","--model","haiku"]`, open its chat
+   (`herdr-app do threads-header.chat`) and hide the side panel (`layout.hide {"id":"panel"}`).
+2. Send `/verify tax by region, in 3 short lines, no file changes` from the chat and let it finish
+   (it reads and runs, and changes no file: check `git status` in acme-store before and after).
+3. Open the turn's "Worked for" line and its "Ran 2 commands" group (clicks: a temporary patch of
+   the installed mod, as for the bot), scroll the list to its top, and keep the mouse off the window.
+4. `herdr-app shot`, crop `380,0,1800,758` (the window right of the sidebar, down to the reply's
+   first lines; the sidebar shows your own spaces) and paint out anything not from this turn (a
+   `/clear` bubble above it) with the chat's background. Save it over `poster/chat-window.png`.
+
+The poster shows the window 1100 px wide; the crop's height decides how much of the reply shows
+above the drawn box.
+
 ## Files
 
 | File | What it does |
@@ -146,6 +175,8 @@ the left, New space on the right.
 | `fake-agent.ps1` | A fake agent: reports a state and a title, as agents do. |
 | `herdr_do.py` | What only a mod can do (shared values, overlays), through a temporary `zz-preview` mod. |
 | `render.py` | Paints or crops a shot and lays it into the poster, saved over the preview it is for. |
+| `chat_poster.py` | Lays out `terminal-chat/preview.png` from `poster/chat.html` (no Herdr needed). |
 | `window.ps1` | Gets or sets Herdr's window position and size. |
 | `poster/index.html` | The poster template; `render.py` fills it through its URL. |
 | `poster/claude.html` | The bot's poster: cream, terracotta, a serif headline; two crops side by side. |
+| `poster/chat.html`, `poster/chat-window.png` | The chat's poster (the box and the switch drawn) and its one screenshot. |

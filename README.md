@@ -10,7 +10,7 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | | What it is |
 | --- | --- |
 | [**threads**](threads) | The layout: a thread list on the left, a header with the tab's state and sub-agents, a side panel for sub-agents, Files and Mentions, and a New tab dialog. Includes all its mods. |
-| [**terminal-chat**](terminal-chat) | Your terminal agent, as a chat — switch back any time. The layout's chat mode, as a mod for any layout: a Claude Code agent as a conversation in a pane beside its terminal. |
+| [**terminal-chat**](terminal-chat) | Your terminal agent, as a chat — switch back any time. The layout's chat mode, as a mod for any layout: a Claude Code agent as a conversation in a pane beside its terminal (other agents to come). |
 | [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
 | [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
 | [**threads-new**](threads-new) | The layout's New tab and New space dialogs, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
@@ -122,6 +122,8 @@ on, the status line points at the removed relay and breaks.
 
 ## Terminal Chat
 
+![Terminal Chat](terminal-chat/preview.png)
+
 Your terminal agent, as a chat — switch back any time. The layout's chat mode, for whatever layout you use (`terminal-chat`): a Claude Code agent as a
 conversation, the same as Chat in Threads (see [threads](#threads)), in a pane beside its
 terminal. The agent keeps running in its terminal; the chat reads its session and types into it.
@@ -130,8 +132,11 @@ terminal. The agent keeps running in its terminal; the chat reads its session an
   tab, its chat opens right of its terminal; with several, you pick one. Close it like any pane.
 - **Usage limits**: in a layout without the Settings switch, the context card has **Turn on usage
   limits** (and Turn off once on). It changes Claude Code's status line setting the same way.
-- Claude Code is the agent it knows today; the parts about one program live in
-  `providers/` (`providers/claude.js`), so others can be added there.
+- **Agents**: it works with Claude Code today. I plan to add Codex, Gemini and others, and pull
+  requests are welcome. Another agent is a provider in `providers/`, shaped like
+  `providers/claude.js` and `providers/claude/`: find its session log and read it as a timeline,
+  read its screen (a question, the spinner, the status line, the prompt), type into it, and list
+  its commands; then add it to `providers/index.js`.
 
 Install: copy `terminal-chat/mods/terminal-chat` into `~/.config/herdr-app/mods/`, or ask your agent to
 "add this mod: https://github.com/Hon-Lu/herdr-threads/tree/main/terminal-chat". Inside the Threads

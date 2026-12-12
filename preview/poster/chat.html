@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<!-- The terminal-chat preview (chat_poster.py): Claude-like warm dark, grain and a top light; a real
+     screenshot of the chat (chat-window.png) with its box and the Chat | Terminal switch drawn over it.
+     No logos. 1600 x 1000. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400;1,6..72,500&family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;600&display=swap" rel="stylesheet">
+<style>:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;width:1600px;height:1000px;overflow:hidden;background:#1f1e1d}
+.p{width:1600px;height:1000px;position:relative;overflow:hidden;
+  background:radial-gradient(900px 520px at 50% 760px,rgba(217,119,87,.16),transparent 70%),#1f1e1d;color:#f0eee6;font-family:Inter,"Segoe UI",sans-serif}
+.pill{display:inline-flex;align-items:center;gap:9px;padding:7px 16px;border-radius:999px;background:rgba(240,238,230,.08);color:#c2c0b6;font-size:14.5px;font-weight:500;letter-spacing:.01em}
+.pill i{width:7px;height:7px;border-radius:50%;background:#d97757;display:block}
+.t{font-family:Newsreader,Georgia,serif;font-weight:400;letter-spacing:-.025em;line-height:1;margin:0;font-optical-sizing:auto}
+.t em{font-style:italic;color:#e08a6a}
+.sub{font-size:20px;line-height:1.45;color:#b8b5ab;margin:0}
+.glow{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgba(217,119,87,.34),rgba(217,119,87,.12) 55%,transparent);filter:blur(30px);pointer-events:none}
+.cap{position:absolute;font-family:Newsreader,Georgia,serif;font-style:italic;font-size:22px;color:#8a7f72}
+/* The window: a screenshot's top, with the box drawn over its bottom */
+.win{position:absolute;background:#111113;border:1px solid rgba(255,255,255,.07);border-top-color:rgba(255,255,255,.16);border-radius:16px 16px 0 0;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.35),0 50px 140px rgba(0,0,0,.55)}
+.win>img{display:block;width:100%;height:auto;-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent)}
+/* The box, drawn as the real one: surface #18181b, 9% white border, radius 16 */
+.box{position:absolute;background:#18181b;border:1px solid rgba(255,255,255,.09);border-radius:16px;padding:14px 16px 12px;font-size:15px;color:#e7e7ea;box-shadow:0 -28px 28px 4px #111113}
+.line{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;white-space:nowrap;height:24px}
+.tok{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.08);border-radius:5px;padding:1px 7px;font-size:14px;color:#e7e7ea}
+.caret{display:inline-block;width:1.5px;height:18px;background:#e7e7ea;margin-left:1px}
+.bar{display:flex;align-items:center;gap:18px;margin-top:14px;color:#a1a1aa;font-size:14.5px}
+.bar .m{display:flex;align-items:center;gap:6px}
+.bar .auto{color:#f0bf5a}
+.bar .sp{flex:1}
+.send{width:32px;height:32px;border-radius:50%;background:#6ea0f5;display:flex;align-items:center;justify-content:center}
+.ring{width:15px;height:15px;border-radius:50%;border:2px solid #52525b;border-top-color:#6ea0f5}
+/* The Chat | Terminal switch, drawn as the real one */
+.sw{position:absolute;display:flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(24,24,27,.82);backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,.09);border-top-color:rgba(255,255,255,.2);box-shadow:0 6px 16px rgba(0,0,0,.3),0 18px 44px rgba(0,0,0,.35)}
+.link{position:absolute;height:0;border-top:1px dashed rgba(224,138,106,.55)}
+.ar{color:#e08a6a}
+.grain{position:absolute;inset:0;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");opacity:.07;mix-blend-mode:overlay;pointer-events:none;z-index:5}
+.spot{position:absolute;left:300px;top:-260px;width:1000px;height:640px;border-radius:50%;background:radial-gradient(closest-side,rgba(240,226,210,.10),transparent);pointer-events:none}
+.swglow{position:absolute;left:1340px;top:250px;width:200px;height:150px;border-radius:50%;background:radial-gradient(closest-side,rgba(217,119,87,.28),transparent);filter:blur(12px);pointer-events:none}
+.sheen{position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.045) 0%,rgba(255,255,255,.0) 28%);pointer-events:none;z-index:3}
+.chip{display:inline-flex;align-items:center;gap:6px;height:25px;border:1px solid rgba(255,255,255,.12);border-radius:9px;padding:0 9px 0 8px;font-size:13.5px;color:#e7e7ea;margin:2px 0 13px;white-space:nowrap}
+.chip .f{color:#8f8f97}
+.chip .x{margin-left:4px;display:flex}
+.lbl{position:absolute;font:500 14px Inter,sans-serif;color:#b8b5ab;text-align:center}
+.arrow{position:absolute}
+.dot{position:absolute;width:7px;height:7px;border-radius:50%;background:#e08a6a}
+.sw span{display:flex;align-items:center;justify-content:center;border-radius:999px}
+.sw .on{background:#2a2a2e}
+svg{display:block}</style>
+</head>
+<body>
+<div class="p" id="c2">
+  <div class="spot"></div>
+  <div class="glow" style="left:60px;top:190px;width:1480px;height:1000px;background:radial-gradient(closest-side,rgba(217,119,87,.5),rgba(217,119,87,.2) 60%,transparent)"></div>
+  <div style="position:absolute;left:0;right:0;top:44px;text-align:center">
+    <span class="pill"><i></i>A mod for Herdr App · works with Claude Code</span>
+    <p class="t" style="font-size:96px;margin-top:18px">Terminal <em>Chat</em></p>
+    <p class="sub" style="margin-top:14px">Your terminal agent, as a chat — switch back any time.</p>
+  </div>
+  <div class="win" style="left:250px;top:300px;width:1100px;height:720px">
+    <img src="chat-window.png" alt="">
+    <div class="box" style="left:188px;width:714px;top:530px"></div>
+  </div>
+  <div class="cap" style="left:1374px;top:256px;font-size:23px;color:#e6ddd2">Chat <span style="color:#b07258">⇄</span> Terminal</div>
+  <div class="sw" data-s="54" style="left:1380px;top:298px"></div>
+  <div class="grain"></div>
+</div>
+<script>
+{
+  const ic = {
+    chat:'<svg width="ICON" height="ICON" viewBox="0 0 24 24" fill="none" stroke="COLOR" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    term:'<svg width="ICON" height="ICON" viewBox="0 0 24 24" fill="none" stroke="COLOR" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>',
+    clip:'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>',
+    bot:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>',
+    shield:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f0bf5a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>',
+    down:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+    img:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#c8c8cf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>',
+    up:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>'
+  };
+  const box = '<span class="chip">' + ic.img + 'Image 1<span class="f">receipt.png</span><span class="x"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9a9aa2" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span></span><div class="line">Why is the tax on <span class="tok">' + ic.img + 'Image 1</span> 13.5 and not 13.6?<span class="caret"></span></div>' +
+    '<div class="bar">' + ic.clip + '<span class="m">' + ic.bot + 'Opus 5.5 · Medium' + ic.down + '</span><span class="m auto">' + ic.shield + 'Auto</span><span class="sp"></span><span class="m"><span class="ring"></span>55K</span><span class="m">5h 49%</span><span class="send">' + ic.up + '</span></div>';
+  const sw = (s) => '<span class="on" style="width:' + s + 'px;height:' + Math.round(s * .78) + 'px">' + ic.chat.replace(/ICON/g, Math.round(s * .36)).replace('COLOR', '#f3f3f5') + '</span>' +
+    '<span style="width:' + s + 'px;height:' + Math.round(s * .78) + 'px">' + ic.term.replace(/ICON/g, Math.round(s * .36)).replace('COLOR', '#8b8b94') + '</span>';
+  document.querySelectorAll('.box').forEach((b) => { b.innerHTML = box; });
+  document.querySelectorAll('.sw').forEach((el) => { el.innerHTML = sw(+el.dataset.s || 54); });
+}
+</script>
+</body>
+</html>
