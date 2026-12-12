@@ -705,5 +705,18 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("file token", [isFileToken({ id: "file-3" }), isFileToken({ id: "img-3" })], [true, false]);
 }
 
+{
+  // Herdr refuses to make an editor state, scroll handle or focus handle while rendering ("cannot
+  // run during render"): the chat makes each once, in init. Any made elsewhere fails here.
+  const MAKE = /\b\w+(?:State|Handle)\.new\(|\bfocus_handle\(/g;
+  const src = (f) => readFileSync(new URL(`../threads/mods/terminal-chat/${f}`, import.meta.url), "utf8");
+  const main = src("main.js");
+  const start = main.indexOf("\n  init(");
+  const end = main.slice(start + 1).search(/\n  [A-Za-z_]\w*\([^)]*\) \{/) + start + 1;
+  const outside = [...main.matchAll(MAKE)].filter((m) => m.index < start || m.index > end).map((m) => m[0]);
+  check("states made in init only (main.js)", outside, []);
+  check("no states made while drawing", ["composer.js", "timeline.js", "ui.js"].flatMap((f) => [...src(f).matchAll(MAKE)].map((m) => `${f}: ${m[0]}`)), []);
+}
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

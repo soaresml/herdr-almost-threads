@@ -84,12 +84,15 @@ export default class Chat extends View {
     if (!checking()) this.syncUsage();
     this.list = VirtualListScrollHandle.new();
     this.menuScroll = ScrollHandle.new();   // the / and @ menus: kept on the chosen row
-    // The textarea's own placeholder: drawn inside it, so it gives way to text being composed with
-    // an input method too (a mod can't see a composition). It can't change once made, so each
-    // placeholder has its own textarea, swapped in while the box is empty (placeholderNow). Nothing
-    // is ever said under the box: its bottom edge never moves.
-    this.inputs = new Map();
-    this.input = this.inputFor(`Message ${FIRST.name}`);
+    // One textarea, made here (a state can't be made during render), with no placeholder of its
+    // own: a placeholder can't change once made, and what the box says follows the chat's state
+    // (placeholderNow), so composer.js draws it as a layer over the empty box that takes no
+    // clicks. Nothing is ever said under the box: its bottom edge never moves.
+    this.input = TextareaState.new({ placeholder: "" });
+    this.input.set_auto_grow(2, 8);
+    this.input.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
+    this.input.on("change", (_e, cx) => this.typed(cx));
+    this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
     // The / menu's line: one row, whose ↑ ↓ Tab Esc reach the composer's key handler.
     this.single = InputState.new({ placeholder: "" });
     this.single.on("submit", (e, cx) => { if (e.shift) this.leaveSlash(cx, "\n"); else this.submit(cx, { steer: Boolean(e.secondary) }); });
@@ -406,21 +409,6 @@ export default class Chat extends View {
   }
   focusInput() { (this.slash ? this.single : this.input).focus(); }
 
-  /** The textarea showing `placeholder` (made once, then kept). */
-  inputFor(placeholder) {
-    let s = this.inputs.get(placeholder);
-    if (s) return s;
-    s = TextareaState.new({ placeholder });
-    s.set_auto_grow(2, 8);
-    s.on("submit", (e, cx) => { if (!e.shift) this.submit(cx, { steer: Boolean(e.secondary) }); });
-    s.on("change", (_e, cx) => this.typed(cx));
-    s.on("paste_other", (_e, cx) => this.pasteImage(cx));
-    s.on("focus", () => { this.inputFocused = true; });
-    s.on("blur", () => { this.inputFocused = false; });
-    this.inputs.set(placeholder, s);
-    return s;
-  }
-
   /** What the empty box says: what a message does now (queue, decline, answer, keep planning). */
   placeholderNow() {
     const name = this.p.name;
@@ -433,15 +421,6 @@ export default class Chat extends View {
     return `Message ${name}`;
   }
 
-  /** Puts in the textarea for the placeholder wanted now, while the box is empty (render). */
-  swapInput() {
-    const want = this.placeholderNow();
-    if (this.inputs.get(want) === this.input || this.slash || this.text() !== "" || this.images.length) return;
-    const was = this.inputFocused;
-    this.input = this.inputFor(want);
-    this.input.set_value("");
-    if (was) this.input.focus();
-  }
 
   /** Leaving an agent: what is in the box is kept for it (text, picture chips where they sit, cursor). */
   keepDraft() {
@@ -1370,7 +1349,6 @@ export default class Chat extends View {
       : this.menu?.kind === "model" ? pickMenu(this, t) : this.menu?.kind === "mode" ? modeMenu(this, t)
       : blocked && this.askPending ? askDrawer(this, t) : null;
     if (blocked && this.askPending && !this.menu) this.showDrawer("ask");
-    this.swapInput();
     const foot = v_flex().w_full().items_center().px(24).pt(6).pb(16).flex_none()
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
       .when(Boolean(tail), (v) => v.child(tail))

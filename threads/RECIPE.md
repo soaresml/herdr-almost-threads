@@ -642,11 +642,12 @@ English.
     read new messages… (trying again), and a note (why a send was refused, `circle-alert`, ✕).
   - The box (composer): `surface`, 1 px `#ffffff12`, radius 16. Pictures waiting to go as 24 px
     chips (Image k, the file's name, ✕; a click shows it large); Editing a queued message · Cancel;
-    the text (14 px, 2 to 8 rows, the textarea's own placeholder, which gives way to text being
-    composed with an input method; it says what a message does now: Message Claude, Queue a
-    message for Claude · Ctrl+Enter to steer now while it works, or declining / keeping planning /
-    answering while it asks. A placeholder can't change once made, so each has its own textarea,
-    swapped in while the box is empty; nothing is said under the box, whose bottom never moves),
+    the text (14 px, 2 to 8 rows; one textarea, made in init, with no placeholder of its own: a
+    textarea's can't change once made, and an editor state can't be made during render. Over the
+    empty box a `dim` layer with no handlers, so a click reaches the textarea, says what a message
+    does now: Message Claude, Queue a message for Claude · Ctrl+Enter to steer now while it works,
+    or declining / keeping planning / answering while it asks; nothing is said under the box,
+    whose bottom never moves),
     each picture a token in it where it was pasted or dropped ("Image k" on `raised`, radius 5;
     ✕ on a chip takes its token out, deleting a token takes its chip), each other file a token
     too (`file` icon, its name, ✕; a click takes it out; sent as its @path); a 44 px row of 28 px
