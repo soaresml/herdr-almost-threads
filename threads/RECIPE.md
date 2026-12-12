@@ -475,11 +475,17 @@ English.
   redraws at once. The face is the layout's UI font (Herdr's Geist unless the person set
   `ui_font`: the layout sets none); Chinese falls back to Windows' own (Microsoft JhengHei UI on
   Traditional Chinese Windows; a font list can't be given). Code is in the terminal's
-  `font_family`. Inline code: TextView draws a faint rounded background tight to the letters,
-  so each span (`codeSpans`) gets `highlight_range` in what it sits on 24 lighter (`codeTint`;
-  darker on a light theme), square and as tall as the line; TextView's own shows 3 px past it on
-  either side. No space is put inside: any space there takes a whole cell of the code font. Its
-  size is always 0.8 of the text, its colour the text's (TextView's, not settable). A reply is drawn one TextView per
+  `font_family`. Inline code is TextView's own (design spec v1, option 1): its faint rounded
+  background and room, nothing painted over it or put inside. Its size is always 0.8 of the text,
+  its colour the text's (TextView's, not settable).
+  Design spec v1 (`look.js`): corners xs 4 (a small tag), sm 8 (a chip, button, menu or list
+  row), md 12 (a card, menu, code block, the permission / question / plan card), lg 16 (the box,
+  a message bubble), full (a round button, a pill, the switch); text body (the setting), ui ×0.93
+  (chips, menus, card rows, buttons), meta ×0.86 (times, notes, hints), tiny ×0.8 (small tags,
+  a menu's group titles), `timeline.js` `TS`; borders 9% white (`line`) or 16% (`lineStrong`, a
+  menu, a popped card, a permission or plan card); colours the theme's first (`working` for
+  "needs you" and 70%, `blocked` for 90%, `accent`). Pictures shown large keep their own dark
+  toolbar colours (they sit on a picture, not the theme). A reply is drawn one TextView per
   paragraph, list, table or heading (`mdChunks`, from ChmaraX/herdr-chat), 12 px apart, 20 above a
   heading and 6 under it (TextView's own gap is under half a line). TeX math (`$…$`, `$$…$$` on
   one line) shows as inline code, its source (`mathCode`: TextView draws no math, and `_` inside
@@ -488,9 +494,9 @@ English.
   TextView's own (a footnote mark as an italic [1], a nested numbered list as A. B.).
 
 - **The switch**, in the header before the two toggles: an icon pill (`surface`, 1 px `input`,
-  radius 15, 2 px padding and gap) of two 32 x 24 cells, `chat` and `terminal` (15 px; tooltips
+  radius full, 2 px padding and gap) of two 32 x 24 cells, `chat` and `terminal` (15 px; tooltips
   Chat / Terminal with Ctrl+Shift+K), the shown one bright (`foreground`), the other `dim`; a
-  `raised` block (radius 12) under the shown one springs across (native `.spring("left")`,
+  `raised` block (radius full) under the shown one springs across (native `.spring("left")`,
   response 240, damping 0.86). Sizes, corners and springs of the switch, tool cards and the
   composer's menus are one set in `terminal-chat/look.js` (install.ps1 copies it into
   threads-header). Only for a tab with a Claude agent. With more than one Claude agent
@@ -632,18 +638,18 @@ English.
     press reads the screen again first and sends nothing when it asks something else (the card
     then follows the screen, with The question changed: look again); Alt+digit presses one. Sending a message declines
     and tells Claude what to do instead.
-  - A plan to approve (ExitPlanMode): a card (`surface`, 1 px `#ffffff1a`, radius 16, 20×18 px),
+  - A plan to approve (ExitPlanMode): a card (`surface`, 1 px 16% white, radius 12, 20×18 px),
     `list-todo` Plan, the plan's Markdown (folded past 14 lines, Expand plan), then the options.
     Sending a message picks "Tell Claude what to change" and types it there.
   - A question Claude Code asks that the chat can't read (trust, an update): its title and Answer
     in the terminal.
-  - Messages queued while Claude works: right-aligned bubbles, 1 px dashed `#ececef47`, no fill,
+  - Messages queued while Claude works: right-aligned bubbles, 1 px dashed 16% white, radius 12, no fill,
     radius 16; under each a clock and "Queued · next" (#n), Steer now (the first), Edit (back into
     the box) and Remove; past two, "Show all n queued". The first goes once Claude is free. Leaving
     the chat with a queue hands it to Claude Code's own queue.
   - Above the box, 12 px `muted`: Claude has exited in this terminal (Show the terminal), Can't
     read new messages… (trying again), and a note (why a send was refused, `circle-alert`, ✕).
-  - The box (composer): `surface`, 1 px `#ffffff12`, radius 16. Pictures waiting to go as 24 px
+  - The box (composer): `surface`, 1 px 9% white, radius 16. Pictures waiting to go as 24 px
     chips (Image k, the file's name, ✕; a click shows it large); Editing a queued message · Cancel;
     the text (14 px, 2 to 8 rows; the textarea's own placeholder, which gives way to text being
     composed with an input method, says what a message does now: Message Claude, Queue a message
@@ -681,11 +687,11 @@ English.
     ("unknown command terminal-chat-up"). Each agent keeps its own draft (text, pictures and their
     tokens, the selection) while the chat switches between them, until Herdr restarts.
   - Usage (usage.js): on the right of the chip row, the context (an 18 px ring, 2.4 px stroke on
-    #34343a, filled clockwise from the top in #8fa6ff, then the tokens used: 197K) and, with
+    #34343a, filled clockwise from the top in `accent`, then the tokens used: 197K) and, with
     "Usage limits in chat" on, the 5-hour limit (5h 24%). 70% turns a chip, number or bar amber
-    (#e5b34f; text), 90% red (#ff7b73 text, #e5534b bars). Either chip opens its chip card (below)
+    (`working`), 90% red (`blocked`). Either chip opens its chip card (below)
     over that chip, its right edge on the chip's, 300 px, padding 10 / 12 inside: Context (197K / 1M · 20%, a
-    6 px bar on #2c2c31 in #5b7cf6, a 2 px tick where auto-compact starts, Until auto-compact), then
+    6 px bar on #2c2c31 in `accent`, a 2 px tick where auto-compact starts, Until auto-compact), then
     5-hour limit (%, bar, Resets 19:30 (in 4 h 2 min)) and 7-day limit (%, bar, Resets Thu 09:00);
     sections 12 px apart with a `border` line, titles 13 px `dim`, numbers 20 px semibold. The
     tokens are the last reply's; the window is the status line's when saved, else 1M for Claude 5

@@ -16,9 +16,10 @@ import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, fin
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
 import { menuItems, menuOf, fileItems, effortsOf, MODE_LIST, placeholders } from "./menus.js";
 import { contentToMessage, messageToContent, isFileToken } from "./content.js";
-import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
+import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, TS, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
+import { LOOK } from "./look.js";
 import { stemOf, runStart, measureOrder, centerFor, frameOf, atEnd, edges, snapStep, snap } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
 import { composer, slashMenu, atMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
@@ -1101,10 +1102,10 @@ export default class Chat extends View {
       })
       .child(rel && size ? image(rel).absolute().left(left).top(top).w(dw).h(dh)
         : div().absolute().left(box.x).top(box.y).w(box.w).h(box.h).flex().items_center().justify_center()
-          .child(rel ? image(rel).size_full() : div().text_size(fs(13)).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture")));
+          .child(rel ? image(rel).size_full() : div().text_size(TS.ui()).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture")));
     // Round buttons, dark enough to show over a bright picture; one that can't go further stays
     // where it is, dimmed and dead.
-    const round = (id, name, d, f, tip, off = false) => div().id(id).size(d).rounded(d / 2).flex_none().bg("#232327e6").flex().items_center().justify_center()
+    const round = (id, name, d, f, tip, off = false) => div().id(id).size(d).rounded(LOOK.radius.full).flex_none().bg("#232327e6").flex().items_center().justify_center()
       .when(off, (b) => b.opacity(0.4).on_click((_e, cx) => cx.stop_propagation()))
       .when(!off, (b) => b.cursor_pointer().hover((x) => x.bg("#ffffff2e")).tooltip(tip).on_click(f))
       .child(icon(name, 18, "#ededf0"));
@@ -1114,16 +1115,16 @@ export default class Chat extends View {
       Background.linear_gradient(180, "#000000b3", "#00000000")).absolute().top(0).left(0).size_full();
     const topBar = h_flex().absolute().top(0).left(0).w(W).h(64).pl(28).pr(14).gap(12).items_center()
       .child(fade)
-      .child(div().min_w(0).truncate().text_size(fs(15)).font_weight(500).text_color("#ededf0").child(name))
-      .when(many, (h) => h.child(div().flex_none().text_size(fs(15)).text_color(t.muted).child(`${pv.at + 1} / ${n}`)))
+      .child(div().min_w(0).truncate().text_size(TS.body()).font_weight(500).text_color("#ededf0").child(name))
+      .when(many, (h) => h.child(div().flex_none().text_size(TS.body()).text_color(t.muted).child(`${pv.at + 1} / ${n}`)))
       .child(div().flex_1())
       .when(window()?.platform === "windows", (h) => h.child(round("pv-open", "external-link", 38, stop(() => { exec("explorer.exe", [String(path).replace(/\//g, "\\")]).catch(() => null); }), "Open in the default app")))
       .child(round("pv-x", "x", 38, stop((cx) => this.closePreview(cx)), "Close (Esc)"));
     const side = (id, name, d, x) => div().absolute().top(H / 2 - 24).left(x).child(round(id, name, 48, go(d), d < 0 ? "Previous (←)" : "Next (→)", pageTo(pv.at, n, d) === pv.at));
-    const pill = h_flex().absolute().bottom(20).left(0).w(W).justify_center().child(h_flex().id("pv-zoom").h(48).px(5).gap(4).items_center().rounded(24)
-      .bg("#202024f0").border_1().border_color("#ffffff17").on_click((_e, cx) => cx.stop_propagation())
+    const pill = h_flex().absolute().bottom(20).left(0).w(W).justify_center().child(h_flex().id("pv-zoom").h(48).px(5).gap(4).items_center().rounded(LOOK.radius.full)
+      .bg("#202024f0").border_1().border_color(LOOK.color.line).on_click((_e, cx) => cx.stop_propagation())
       .child(round("pv-out", "minus", 38, stop(() => zoomTo(stepFrom(s, -1))), "Zoom out (Ctrl+wheel)", !size))
-      .child(div().id("pv-pct").w(52).h(38).rounded(19).flex().items_center().justify_center().text_size(fs(15)).font_weight(500).text_color("#e6e6ea")
+      .child(div().id("pv-pct").w(52).h(38).rounded(LOOK.radius.full).flex().items_center().justify_center().text_size(TS.body()).font_weight(500).text_color("#e6e6ea")
         .when(Boolean(size), (d) => d.cursor_pointer().hover((x) => x.bg("#ffffff1a")).tooltip("Actual size (0)").on_click(stop(() => zoomTo(1))))
         .child(size ? `${Math.round(s * 100)}%` : "–"))
       .child(round("pv-in", "plus", 38, stop(() => zoomTo(stepFrom(s, 1))), "Zoom in (Ctrl+wheel)", !size))
@@ -1314,8 +1315,8 @@ export default class Chat extends View {
     const msg = this.readError ? `Can't read the conversation: ${this.readError}` : this.loading ? "Reading the conversation…" : this.sess?.missing ? `This ${this.p.name}'s conversation log wasn't found` : null;
     return v_flex().flex_1().items_center().justify_center().gap(8)
       .when(Boolean(pic), (v) => v.child(pic))
-      .child(div().text_size(fs(26)).font_weight(600).text_color(t.foreground).child(a ? agentTitle(a) : this.p.name))
-      .child(div().text_size(fs(14)).text_color(t.dim).child(msg ?? `Ask ${this.p.name} anything in ${folderLabel(this.sess?.cwd ?? k?.cwd ?? "")}`));
+      .child(div().text_size(TS.body()).font_weight(600).text_color(t.foreground).child(a ? agentTitle(a) : this.p.name))
+      .child(div().text_size(TS.body()).text_color(t.dim).child(msg ?? `Ask ${this.p.name} anything in ${folderLabel(this.sess?.cwd ?? k?.cwd ?? "")}`));
   }
 
   // ------------------------------------------------------------------ the view
@@ -1342,7 +1343,7 @@ export default class Chat extends View {
     const root = v_flex().size_full().bg(t.canvas).rounded(8).overflow_hidden().relative().font_weight(font().weight)
       .on_size_change((size, cx) => { const W = size.width / z, H = size.height / z; if (W !== this.W || H !== this.H) { this.W = W; this.H = H; cx.notify(); } })
       .on_drop((e, cx) => this.dropped(e.paths, cx));
-    if (!this.addr) return root.child(v_flex().flex_1().items_center().justify_center().text_size(fs(13)).text_color(t.dim).child(this.where.terminal ? "This agent's terminal has closed" : `This tab has no agent to chat with`));
+    if (!this.addr) return root.child(v_flex().flex_1().items_center().justify_center().text_size(TS.ui()).text_color(t.dim).child(this.where.terminal ? "This agent's terminal has closed" : `This tab has no agent to chat with`));
     if (this.drawerWant && this.drawerOn !== this.drawerWant) { const id = this.drawerWant; cx.timer.after(16, (cx) => { if (this.drawerWant === id) { this.drawerOn = id; cx.notify(); } }); }
     // Items waiting for their height, drawn where nothing shows at the real width. Each wrapper has
     // an id of its own (letters and digits: "|" or ":" in one and no size comes): without one a size
@@ -1379,11 +1380,11 @@ export default class Chat extends View {
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
       .when(Boolean(tail), (v) => v.child(tail))
       .when(Boolean(queued(this, t, w)), (v) => v.child(queued(this, t, w)))
-      .when(Boolean(this.gone), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-x", 12)).child(`${this.p.name} has exited in this terminal`)
+      .when(Boolean(this.gone), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(TS.meta()).text_color(t.muted).child(icon("circle-x", 12)).child(`${this.p.name} has exited in this terminal`)
         .child(div().id("gone-term").text_color(t.foreground).underline().cursor_pointer().on_click((_e, cx) => this.toTerminal(cx)).child("Show the terminal"))))
-      .when(Boolean(this.readError) && hasRows, (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-alert", 12))
+      .when(Boolean(this.readError) && hasRows, (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(TS.meta()).text_color(t.muted).child(icon("circle-alert", 12))
         .child(div().flex_1().min_w(0).truncate().child(`Can't read new messages: ${this.readError} · trying again`))))
-      .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
+      .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(TS.meta()).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
         .child(div().id("note-x").cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.note = null; cx.notify(); }).child(icon("x", 12)))))
       .child(KEYS.reduce((el, key) => el.on_action(`terminal-chat-${key}`, (_e, cx) => { this.keyDown({ keystroke: key }, cx); }),
         v_flex().id("composer-keys").key_context(keyContext(this.wantedKeys())).w(w).on_key_down((e, cx) => this.keyDown(e, cx)))
@@ -1392,8 +1393,8 @@ export default class Chat extends View {
     return root.child(measure)
       .child(hasRows ? list : this.empty(t).h(listH + TOP))
       .when(!this.pinned && hasRows, (r) => r.child(h_flex().w_full().absolute().bottom(this.footH + 12).justify_center()
-        .child(h_flex().id("to-end").h(28).px(12).gap(6).items_center().rounded(14).bg(t.raised).border_1().border_color(t.input).shadow_lg()
-          .text_size(fs(12)).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.popover))
+        .child(h_flex().id("to-end").h(28).px(12).gap(6).items_center().rounded(LOOK.radius.full).bg(t.raised).border_1().border_color(t.input).shadow_lg()
+          .text_size(TS.meta()).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.popover))
           .on_click((_e, cx) => { this.pinned = true; this.fresh = 0; this.list.scroll_to_bottom(); cx.notify(); })
           .child(icon("chevron-down", 14)).child("Scroll to end").when(this.fresh > 0, (h) => h.child(div().text_color(t.muted).child(`· ${this.fresh} new`))))))
       .child(foot)
@@ -1428,13 +1429,13 @@ export default class Chat extends View {
   pickList() {
     const t = theme();
     const list = this.candidates();
-    const row = (a) => h_flex().id(`pick-${a.address}`).h(30).px(8).gap(8).items_center().rounded(6).text_size(fs(13))
+    const row = (a) => h_flex().id(`pick-${a.address}`).h(30).px(8).gap(8).items_center().rounded(LOOK.radius.sm).text_size(TS.ui())
       .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click(() => this.openPane(a))
       .child(programIcon(a.program, 14, t.muted) ?? div()).child(div().min_w(0).flex_1().truncate().child(agentTitle(a)))
-      .child(div().size(6).flex_none().rounded(3).bg(t[a.status] ?? t.idle));
+      .child(div().size(6).flex_none().rounded(LOOK.radius.full).bg(t[a.status] ?? t.idle));
     return v_flex().size_full().p(4).gap(2).bg(t.popover).rounded(8).border_1().border_color(t.border)
-      .child(div().px(8).pt(4).pb(2).text_size(fs(12)).text_color(t.dim).child(list.length ? "Chat with" : "No agent in this tab to chat with"))
+      .child(div().px(8).pt(4).pb(2).text_size(TS.meta()).text_color(t.dim).child(list.length ? "Chat with" : "No agent in this tab to chat with"))
       .children(list.map(row));
   }
 }

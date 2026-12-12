@@ -18,7 +18,7 @@ import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerA
 import { contentToMessage, messageToContent, imageParts, isFileToken } from "../threads/mods/terminal-chat/content.js";
 import { contextWindow, contextInfo, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/terminal-chat/providers/claude/usage.js";
 import { level, tokens, clock, countdown } from "../threads/mods/terminal-chat/meter.js";
-import { plainMd, codeSpans, codeTint, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/terminal-chat/rich.js";
+import { plainMd, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/terminal-chat/rich.js";
 import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, atEnd, edges, snapStep, snap } from "../threads/mods/terminal-chat/flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "../threads/mods/terminal-chat/pics.js";
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/terminal-chat/keys.js";
@@ -506,29 +506,7 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
   rmSync(tmp, { recursive: true, force: true });
 }
 
-// Text: inline code padding and the text settings (rich.js)
-const sp = (md) => codeSpans(md).map(([s, e]) => md.slice(s, e));
-check("spans: a code span, backticks included", sp("run `npm install` now"), ["`npm install`"]);
-check("spans: offsets", codeSpans("a `b` c"), [[2, 5]]);
-check("spans: several", sp("`a` and `b`"), ["`a`", "`b`"]);
-check("spans: double backticks keep a backtick inside", sp("`` a`b ``"), ["`` a`b ``"]);
-check("spans: escaped backticks are text", sp("a \\`b\\` c"), []);
-check("spans: an unclosed backtick", sp("it's `open"), []);
-check("spans: a run of other length doesn't close", sp("`a``b`"), ["`a``b`"]);
-check("spans: only spaces is none", sp("`  `"), []);
-check("spans: none in fenced code", sp("x `y`\n```js\nlet a = `t`;\n```\nz `w`"), ["`y`", "`w`"]);
-check("spans: none in a tilde fence", sp("~~~\n`k`\n~~~"), []);
-check("spans: none in an indented block", sp("text\n\n    `k` code\n\nmore `m`"), ["`m`"]);
-check("spans: an indented line continuing a paragraph", sp("text\n    `k` more"), ["`k`"]);
-check("spans: a span doesn't cross a blank line", sp("a `b\n\nc` d"), []);
-check("spans: a span across a line break", sp("a `b\nc` d"), ["`b\nc`"]);
-check("spans: at the very start and end", sp("`x`"), ["`x`"]);
-check("spans: list items", sp("- use `x`\n- and `y`"), ["`x`", "`y`"]);
-check("spans: after a CJK line, UTF-16 offsets", sp("狀態列從 `mods/` 換到 `x` 😀 `y`"), ["`mods/`", "`x`", "`y`"]);
-check("tint: 24 lighter on dark", codeTint("#111113"), "#29292b");
-check("tint: alpha ignored", codeTint("#111113ff"), "#29292b");
-check("tint: darker on light", codeTint("#f4f4f5"), "#dcdcdd");
-check("tint: not a colour", codeTint(null), "#ffffff17");
+// Text: the text settings (rich.js)
 check("font: unset is 14 / 400", fontFrom({}), { size: 14, weight: 400, k: 1, lh: 22.75, key: "14/400//" });
 check("font: the terminal's 15 / 500", (({ size, weight, lh }) => [size, weight, lh])(fontFrom({ font_size: 15, font_weight: 500 })), [15, 500, 24.5]);
 check("font: out of range is clamped", (({ size, weight }) => [size, weight])(fontFrom({ font_size: 99, font_weight: 2000 })), [28, 900]);

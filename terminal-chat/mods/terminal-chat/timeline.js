@@ -9,7 +9,7 @@ import { icon, ICON } from "./ui.js";
 import { imageParts } from "./content.js";
 import { THUMB } from "./pics.js";
 import { duration, colorLine, splitMarkdown, shortPath, baseName, toolState, toolTime } from "./text.js";
-import { fontFrom, scaled, codeSpans, codeTint, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
+import { fontFrom, scaled, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
 import { isMermaid, mmdColors, fitDiagram, mix } from "./mermaid.js";
 import { LOOK } from "./look.js";
 const { color: K, radius: R, size: S, space: SP, motion: M } = LOOK;
@@ -21,7 +21,7 @@ export const COL = 736;                       // the column, at most (T3's --cha
 export const MONO = () => settings().font_family ?? "JetBrains Mono";
 export const C = {
   add: "#34d399", del: "#f87171", addBg: "#34d3991a", delBg: "#f871711a", addFg: "#c6f3df", delFg: "#f8d0d0", diffFg: "#c9c9cf",
-  code: "#0c0c0e", prose: "#e3e3e6", line: "#ffffff0d", bubble: null,
+  code: "#0c0c0e", prose: "#e3e3e6", line: LOOK.color.line, bubble: null,
   syntax: { keyword: "#c792ea", string: "#a5d6a7", comment: "#6f7480", function: "#82aaff", number: "#f78c6c" },
 };
 // The text's size and weight follow Herdr's settings (rich.js fontFrom); main.js `render` reads
@@ -33,18 +33,19 @@ export const font = () => F;
 export const fs = (n) => scaled(n, F.k);
 export const lh = (n) => `${scaled(n, F.k)}px`;
 const TEXT = () => F.size, LH = () => `${F.lh}px`;
-// Prepared once per text (math as code, then where the code spans are), not on every frame.
+/** The spec's four text sizes (look.js type): body is Herdr's setting, the rest shares of it. */
+export const TS = Object.fromEntries(Object.entries(LOOK.type).map(([k, r]) => [k, () => Math.round(F.size * r * 2) / 2]));
+// Prepared once per text (math as code), not on every frame.
 const prepared = new Map();
 function prepOnce(text) {
   let v = prepared.get(text);
-  if (v === undefined) { if (prepared.size > 600) prepared.clear(); const md = mathCode(text); v = { md, spans: codeSpans(md) }; prepared.set(text, v); }
+  if (v === undefined) { if (prepared.size > 600) prepared.clear(); v = mathCode(text); prepared.set(text, v); }
   return v;
 }
-/** Markdown in a TextView, its inline code on a lighter background than `on`, what it sits on. */
-export function markdown(id, text, on) {
-  const { md, spans } = prepOnce(text);
-  const tint = codeTint(on);
-  return spans.reduce((tv, [s, e]) => tv.highlight_range(s, e, tint), TextView.markdown(id, md));
+/** Markdown in a TextView. Inline code is Herdr's own (spec v1, option 1): its faint background
+ *  and room, nothing painted over it. `on` (what it sits on) is kept for callers. */
+export function markdown(id, text, _on) {
+  return TextView.markdown(id, prepOnce(text));
 }
 const OUT_LINES = 12;                         // a tool's output shown when opened
 const CODE_LINES = 80;                        // a code block's lines drawn
@@ -181,13 +182,13 @@ export function draw(view, it, t, w) {
 /** What stands for messages not in the list yet (main.js layoutList): still bars, the shape of a
  *  message and an answer, at a fixed height (main.js SKEL), without motion (nothing to redraw). */
 export function skeleton(t, w) {
-  const bar = (frac, h = 12) => div().w(Math.round(w * frac)).h(h).rounded(6).bg(t.raised);
+  const bar = (frac, h = 12) => div().w(Math.round(w * frac)).h(h).rounded(R.sm).bg(t.raised);
   return v_flex().w(w).h(168).pt(16).gap(10).opacity(0.7)
-    .child(h_flex().w_full().justify_end().child(bar(0.42, 36).rounded(16)))
+    .child(h_flex().w_full().justify_end().child(bar(0.42, 36).rounded(R.lg)))
     .child(bar(0.92)).child(bar(0.78)).child(bar(0.86)).child(bar(0.4));
 }
 
-const bubble = (t, w) => v_flex().max_w(Math.floor(w * 0.8)).bg(t.popover).rounded(16).p(12).gap(8)
+const bubble = (t, w) => v_flex().max_w(Math.floor(w * 0.8)).bg(t.popover).rounded(R.lg).p(12).gap(8)
   .text_size(TEXT()).line_height(LH()).text_color(t.foreground);
 // Markdown in a TextView (its inline code is always 0.8 of `size`, in the terminal's font). `html`
 // false shows tags as text; `on`: the background it sits on.
@@ -208,7 +209,7 @@ const spinnerIcon = (size, color) => svg(ICON("spinner")).size(size).flex_none()
 function drawBody(view, it, t, w) {
   switch (it.kind) {
     case "more":
-      return h_flex().w_full().h(28).justify_center().text_size(fs(12)).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      return h_flex().w_full().h(28).justify_center().text_size(TS.meta()).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .child(view.older ? "Loading…" : "Load earlier messages");
     case "user": case "pending": {
       const r = it.r;
@@ -216,8 +217,8 @@ function drawBody(view, it, t, w) {
       // on the message shows them large (main.js `clicked`).
       const pics = r.images ?? [];
       const thumb = (p) => { const rel = view.thumb(p); return rel === undefined ? null : rel
-        ? image(rel).w(THUMB.w).h(THUMB.h).rounded(10).flex_none()
-        : h_flex().w(THUMB.w).h(THUMB.h).rounded(10).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim)); };
+        ? image(rel).w(THUMB.w).h(THUMB.h).rounded(R.sm).flex_none()
+        : h_flex().w(THUMB.w).h(THUMB.h).rounded(R.sm).bg(t.raised).items_center().justify_center().child(icon("image", 18, t.dim)); };
       const parts = pics.length ? imageParts(r.text, pics.length) : [];
       const placed = new Set(parts.filter((x) => x.image != null).map((x) => x.image));
       const topAt = pics.map((_, i) => i).filter((i) => !placed.has(i) && thumb(pics[i]));
@@ -241,14 +242,14 @@ function drawBody(view, it, t, w) {
       const b = bubble(t, w).when(it.kind === "pending", (x) => x.opacity(0.6)).children(kids)
         .when(Boolean(geo), (x) => x.id(`ub-${idOf(it.key)}`).on_size_change((size) => { geo.w = size.width / (view.z || 1); }));
       return v_flex().w_full().items_end().gap(4).child(b)
-        .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(fs(12)).text_color(t.dim).child(spinnerIcon(11, t.dim)).child(it.r.steer ? `Steered · ${view.p.name} reads it at its next step` : "Sending…")));
+        .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(TS.meta()).text_color(t.dim).child(spinnerIcon(11, t.dim)).child(it.r.steer ? `Steered · ${view.p.name} reads it at its next step` : "Sending…")));
     }
     case "hc": {
       const r = it.r;
       const who = r.from?.name ?? r.from?.address ?? "Another agent";
       const first = r.text.split("\n").find((l) => l.trim()) ?? "";
       return v_flex().w_full().items_end().child(v_flex().w(Math.min(420, Math.floor(w * 0.8))).when(it.open, (v) => v.w(Math.floor(w * 0.8)))
-        .bg(t.popover).rounded(16).px(12).py(8).gap(8).cursor_pointer().hover((s) => s.bg(t.raised))
+        .bg(t.popover).rounded(R.lg).px(12).py(8).gap(8).cursor_pointer().hover((s) => s.bg(t.raised))
         .child(h_flex().gap(6).items_center().min_w(0).text_size(TEXT())
           .child(icon("message-circle", 14, t.dim)).child(div().flex_none().text_color(t.foreground).child(who))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(it.open ? "" : first))
@@ -259,7 +260,7 @@ function drawBody(view, it, t, w) {
       const r = it.r;
       return v_flex().w_full().items_end().gap(4).child(bubble(t, w).child(h_flex().gap(6).items_center()
         .when(r.skill, (h) => h.child(icon("sparkles", 14, t.muted)))
-        .child(div().font_family(MONO()).text_size(fs(13)).child(`${r.name}${r.args ? " " + r.args : ""}`))));
+        .child(div().font_family(MONO()).text_size(TS.ui()).child(`${r.name}${r.args ? " " + r.args : ""}`))));
     }
     case "cmd": {
       // A cut markdown preview ends before a table it would split (half a table shows as raw pipes).
@@ -268,30 +269,30 @@ function drawBody(view, it, t, w) {
       const lines = String(o.md ?? o.text ?? "").split("\n");
       const long = lines.length > 10;
       const shown = it.open || !long ? lines : lines.slice(0, o.md != null ? mdCut(lines, 8) : 8);
-      return v_flex().w_full().gap(6).rounded(12).border_1().border_color(t.border).bg(t.surface).px(12).py(10).text_size(fs(13))
+      return v_flex().w_full().gap(6).rounded(R.md).border_1().border_color(t.border).bg(t.surface).px(12).py(10).text_size(TS.ui())
         .child(h_flex().gap(8).items_center().text_color(t.muted)
-          .child(icon("terminal", 14, t.dim)).child(div().font_family(MONO()).text_size(fs(12.5)).text_color(t.foreground).child(r.name))
+          .child(icon("terminal", 14, t.dim)).child(div().font_family(MONO()).text_size(TS.meta()).text_color(t.foreground).child(r.name))
           .child("· Local command").child(div().flex_1())
-          .when(long, (h) => h.child(h_flex().gap(4).text_size(fs(12)).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .when(long, (h) => h.child(h_flex().gap(4).text_size(TS.meta()).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
             .child(it.open ? "Show less" : `Show all ${lines.length} lines`).child(chevron(it.open, 12)))))
         .child(o.md != null
           ? mdView(`cmd-${r.key}-${it.open ? 1 : 0}`, shown.join("\n"), t, fs(13), lh(20), null, false, t.surface)
-          : v_flex().font_family(MONO()).text_size(fs(12.5)).line_height(lh(20)).text_color(t.muted).w_full().min_w(0).children(shown.map((l) => div().w_full().min_w(0).child(l || " "))));
+          : v_flex().font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).text_color(t.muted).w_full().min_w(0).children(shown.map((l) => div().w_full().min_w(0).child(l || " "))));
     }
     case "bash": {
       const r = it.r;
       return v_flex().w_full().gap(6)
-        .child(v_flex().w_full().items_end().child(bubble(t, w).child(div().font_family(MONO()).text_size(fs(13)).child(`!${r.command}`))))
-        .when(Boolean(r.output), (v) => v.child(v_flex().w_full().rounded(8).border_1().border_color(t.border).bg(C.code).px(10).py(8)
-          .font_family(MONO()).text_size(fs(12.5)).line_height(lh(20)).text_color(r.error ? C.del : t.muted)
+        .child(v_flex().w_full().items_end().child(bubble(t, w).child(div().font_family(MONO()).text_size(TS.ui()).child(`!${r.command}`))))
+        .when(Boolean(r.output), (v) => v.child(v_flex().w_full().rounded(R.md).border_1().border_color(t.border).bg(C.code).px(10).py(8)
+          .font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).text_color(r.error ? C.del : t.muted)
           .children(r.output.lines.slice(0, 20).map((l) => div().w_full().min_w(0).child(l || " ")))
           .when(r.output.total > 20, (x) => x.child(div().text_color(t.dim).child(`… ${r.output.total - 20} more lines`)))));
     }
     case "divider":
-      return h_flex().w_full().gap(10).items_center().text_size(fs(12)).text_color(t.dim)
+      return h_flex().w_full().gap(10).items_center().text_size(TS.meta()).text_color(t.dim)
         .child(div().flex_1().h(1).bg(t.border)).child(it.r.text).child(div().flex_1().h(1).bg(t.border));
     case "note":
-      return h_flex().w_full().gap(6).items_center().text_size(fs(12)).text_color(t.dim).child(icon("circle-x", 12, t.dim)).child(it.r.text);
+      return h_flex().w_full().gap(6).items_center().text_size(TS.meta()).text_color(t.dim).child(icon("circle-x", 12, t.dim)).child(it.r.text);
     case "md":
       return div().w_full().px(4).child(prose(`md-${it.key}`, it.md, t, C.prose));
     case "code": return codeBlock(view, it, t);
@@ -299,9 +300,9 @@ function drawBody(view, it, t, w) {
     case "mmd": return diagramBody(view, it, t, w);
     case "acts": {
       const r = it.r;
-      return h_flex().w_full().px(4).gap(8).items_center().text_size(fs(12)).text_color(t.dim).opacity(0.75).hover((s) => s.opacity(1))
-        .when(r.interrupted, (h) => h.child(div().px(6).h(18).rounded(9).bg(t.raised).text_size(fs(11)).text_color(t.muted).flex().items_center().child("Interrupted")))
-        .child(h_flex().size(24).rounded(6).items_center().justify_center().hover((s) => s.bg(t.raised).text_color(t.foreground))
+      return h_flex().w_full().px(4).gap(8).items_center().text_size(TS.meta()).text_color(t.dim).opacity(0.75).hover((s) => s.opacity(1))
+        .when(r.interrupted, (h) => h.child(div().px(6).h(18).rounded(R.full).bg(t.raised).text_size(TS.tiny()).text_color(t.muted).flex().items_center().child("Interrupted")))
+        .child(h_flex().size(24).rounded(R.sm).items_center().justify_center().hover((s) => s.bg(t.raised).text_color(t.foreground))
           .child(icon(view.copied === r.key ? "check" : "copy", 14)))
         .child(clock(r.at));
     }
@@ -317,7 +318,7 @@ function drawBody(view, it, t, w) {
     case "step": return div().w_full().pl(30).pr(4).child(mdView(`st-${it.key}`, it.text, t, fs(13.5), lh(21), t.muted));
     case "thinking": return workLine(t, { icon: "brain", children: [div().text_color(t.muted).child("Thinking")], running: true, pulse: true, key: it.key });
     case "todos":
-      return v_flex().w_full().pl(30).text_size(fs(13)).line_height(lh(24)).text_color(t.muted)
+      return v_flex().w_full().pl(30).text_size(TS.ui()).line_height(lh(24)).text_color(t.muted)
         .children(it.todos.slice(0, 12).map((x) => div().truncate()
           .text_color(x.status === "completed" ? t.dim : x.status === "in_progress" ? t.foreground : t.muted)
           .when(x.status === "completed", (d) => d.line_through())
@@ -339,8 +340,8 @@ function foldRow(view, it, t) {
       .child(chevron(it.open, 14))
       .when(!it.blocked, (h) => h.child(spinnerIcon(14, t.muted)))
       .child(div().id(`pulse-${idOf(r.key)}`).when(!it.blocked, (d) => d.loop("opacity", { from: 1, to: 0.45, period: 1200 })).child(label))
-      .when(Boolean(sp?.tokens) && !it.blocked, (h) => h.child(div().text_size(fs(12)).text_color(t.dim).child(`↓ ${sp.tokens} tokens`)))
-      .child(div().flex_1()).child(div().text_size(fs(12)).text_color(t.dim).child(clock(r.started)));
+      .when(Boolean(sp?.tokens) && !it.blocked, (h) => h.child(div().text_size(TS.meta()).text_color(t.dim).child(`↓ ${sp.tokens} tokens`)))
+      .child(div().flex_1()).child(div().text_size(TS.meta()).text_color(t.dim).child(clock(r.started)));
   }
   const declined = r.interrupted && r.items.some((i) => i.tool?.declined);
   // A later run of tools in the turn (between its texts) says what they did; the first, how long.
@@ -348,12 +349,12 @@ function foldRow(view, it, t) {
   return h_flex().w_full().gap(4).items_center().pt(4).pb(8).border_b_1().border_color(C.line).text_size(TEXT()).text_color(t.muted)
     .cursor_pointer().hover((s) => s.text_color(t.foreground))
     .child(chevron(it.open, 14)).child(label)
-    .child(div().flex_1()).when(!r.sub, (h) => h.child(div().text_size(fs(12)).text_color(t.dim).child(clock(r.started))));
+    .child(div().flex_1()).when(!r.sub, (h) => h.child(div().text_size(TS.meta()).text_color(t.dim).child(clock(r.started))));
 }
 
 /** One work line: a 24 px icon column, the sentence, then time, a failure mark, a chevron. */
 function workLine(t, { icon: name, children, open = false, expandable = false, running = false, failed = false, pulse = false, at = null, warn = false, key = null }) {
-  return h_flex().w_full().min_h(fs(24)).gap(6).items_center().px(2).rounded(6).text_size(TEXT()).line_height(LH())
+  return h_flex().w_full().min_h(fs(24)).gap(6).items_center().px(2).rounded(R.sm).text_size(TEXT()).line_height(LH())
     .when(expandable, (h) => h.cursor_pointer().hover((s) => s.bg(t.hover)))
     .child(div().w(24).flex_none().flex().justify_center()
       .when(pulse && Boolean(key), (d) => d.id(`ip-${idOf(key)}`).loop("opacity", { from: 1, to: 0.45, period: 1200 }))
@@ -393,59 +394,59 @@ function toolRow(view, it, t) {
   const st = toolState(x, it.live);
   const mark = div().w(S.mark).flex_none().flex().items_center().justify_center()
     .child(st.state === "run" ? spinnerIcon(14, t.dim) : st.state === "ok" ? icon("circle-check", S.mark, C.add) : st.state === "fail" ? icon("circle-x", S.mark, C.del)
-      : div().size(6).rounded(3).bg(t.dim));
-  const mono = (d) => d.font_family(MONO()).text_size(fs(12.5));
+      : div().size(6).rounded(R.full).bg(t.dim));
+  const mono = (d) => d.font_family(MONO()).text_size(TS.meta());
   const kids = [
     mono(div().flex_none().font_weight(600).text_color(t.foreground)).child(String(x.name ?? x.verb).replace(/^mcp__/, "").split("__").pop()),
     mono(div().flex_1().min_w(0).truncate().text_color(t.dim)).child(x.target ?? ""),
   ];
-  if (x.diff && (x.diff.add || x.diff.del)) kids.push(h_flex().flex_none().gap(4).font_family(MONO()).text_size(fs(12))
+  if (x.diff && (x.diff.add || x.diff.del)) kids.push(h_flex().flex_none().gap(4).font_family(MONO()).text_size(TS.meta())
     .child(div().text_color(C.add).child(`+${x.diff.add}`)).child(div().text_color(C.del).child(`−${x.diff.del}`)));
-  if (st.note) kids.push(div().flex_none().max_w(220).truncate().font_family(MONO()).text_size(fs(12)).text_color(st.state === "fail" ? C.del : t.dim).child(st.note));
+  if (st.note) kids.push(div().flex_none().max_w(220).truncate().font_family(MONO()).text_size(TS.meta()).text_color(st.state === "fail" ? C.del : t.dim).child(st.note));
   return div().when(it.inGroup, (d) => d.pl(24))
-    .child(cardLine(t, it.open, mark, kids, div().flex_none().min_w(32).flex().justify_end().text_size(fs(12)).text_color(t.dim).child(toolTime(x))));
+    .child(cardLine(t, it.open, mark, kids, div().flex_none().min_w(32).flex().justify_end().text_size(TS.meta()).text_color(t.dim).child(toolTime(x))));
 }
 
 /** What a tool shows when opened: a diff, a command and its output, a question's answers, a plan. */
 function detail(view, x, t) {
-  const box = () => v_flex().w_full().rounded(8).border_1().border_color(t.border).overflow_hidden();
+  const box = () => v_flex().w_full().rounded(R.sm).border_1().border_color(t.border).overflow_hidden();
   // Long lines wrap inside the column (T3 wraps a tool's output; only code blocks scroll sideways).
-  const mono = (lines, color = t.muted) => v_flex().w_full().min_w(0).font_family(MONO()).text_size(fs(12.5)).line_height(lh(20)).text_color(color)
+  const mono = (lines, color = t.muted) => v_flex().w_full().min_w(0).font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).text_color(color)
     .children(lines.map((l) => div().w_full().min_w(0).child(l || " ")));
   const outLines = (o) => {
     if (!o || !o.total) return null;
     const lines = o.lines.slice(0, OUT_LINES);
     return v_flex().gap(0).child(mono(lines, x.status === "error" ? C.del : t.muted))
-      .when(o.total > lines.length, (v) => v.child(div().pt(2).text_size(fs(12)).text_color(t.dim).child(`… ${o.total - lines.length} more lines`)));
+      .when(o.total > lines.length, (v) => v.child(div().pt(2).text_size(TS.meta()).text_color(t.dim).child(`… ${o.total - lines.length} more lines`)));
   };
   let el;
   if (x.kind === "edit" && x.diff?.total) {
     const lines = x.diff.lines.slice(0, 60);
-    el = box().child(h_flex().px(10).py(5).bg(t.surface).border_b_1().border_color(t.border).text_size(fs(12)).text_color(t.muted)
+    el = box().child(h_flex().px(10).py(5).bg(t.surface).border_b_1().border_color(t.border).text_size(TS.meta()).text_color(t.muted)
       .child(div().flex_1().min_w(0).truncate().child(x.target))
       .child(h_flex().gap(4).font_family(MONO()).child(div().text_color(C.add).child(`+${x.diff.add}`)).child(div().text_color(C.del).child(`−${x.diff.del}`))))
-      .children(lines.map((l) => div().w_full().px(10).font_family(MONO()).text_size(fs(12.5)).line_height(lh(20)).min_w(0)
+      .children(lines.map((l) => div().w_full().px(10).font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).min_w(0)
         .when(l[0] === "+", (d) => d.bg(C.addBg).text_color(C.addFg)).when(l[0] === "-", (d) => d.bg(C.delBg).text_color(C.delFg))
         .when(l[0] !== "+" && l[0] !== "-", (d) => d.text_color(l === "@@" ? t.dim : C.diffFg)).child(l === "@@" ? "⋯" : l || " ")))
-      .when(x.diff.total > lines.length, (v) => v.child(div().px(10).py(4).text_size(fs(12)).text_color(t.dim).child(`… ${x.diff.total - lines.length} more lines`)));
+      .when(x.diff.total > lines.length, (v) => v.child(div().px(10).py(4).text_size(TS.meta()).text_color(t.dim).child(`… ${x.diff.total - lines.length} more lines`)));
   } else if (x.kind === "command") {
     const cmd = String(x.input.command ?? x.input.code ?? "").split("\n").slice(0, 6);
     el = v_flex().w_full().gap(6)
       .when(cmd.some((l) => l.trim()), (v) => v.child(box().bg(C.code).px(10).py(8).child(mono(cmd, t.foreground))))
-      .child(outLines(x.output) ?? div().text_size(fs(12)).text_color(t.dim).child(x.status === "running" ? "Running…" : "No output"));
+      .child(outLines(x.output) ?? div().text_size(TS.meta()).text_color(t.dim).child(x.status === "running" ? "Running…" : "No output"));
   } else if (x.kind === "ask") {
     const qs = view.p.askQuestions(x), ans = view.p.askAnswers(x) ?? {};
-    el = v_flex().w_full().gap(4).text_size(fs(13)).children(qs.map((q) => h_flex().gap(6).min_w(0)
+    el = v_flex().w_full().gap(4).text_size(TS.ui()).children(qs.map((q) => h_flex().gap(6).min_w(0)
       .child(div().flex_none().text_color(t.muted).child(q.question)).child(div().text_color(t.dim).child("→"))
       .child(div().min_w(0).truncate().text_color(t.foreground).child(ans[q.question] ?? (x.status === "running" ? "…" : "—")))));
   } else if (x.kind === "plan" && x.input.plan) {
     el = mdView(`plan-${x.id}`, String(x.input.plan).split("\n").slice(0, 60).join("\n"), t, fs(13.5), lh(21), null, false);
   } else if (x.kind === "agent") {
     el = v_flex().w_full().gap(6)
-      .child(div().text_size(fs(13)).text_color(t.muted).child(String(x.input.prompt ?? "").split("\n").slice(0, 4).join(" ").slice(0, 400)))
-      .child(outLines(x.output) ?? div().text_size(fs(12)).text_color(t.dim).child("Working…"));
+      .child(div().text_size(TS.ui()).text_color(t.muted).child(String(x.input.prompt ?? "").split("\n").slice(0, 4).join(" ").slice(0, 400)))
+      .child(outLines(x.output) ?? div().text_size(TS.meta()).text_color(t.dim).child("Working…"));
   } else if (x.kind === "read") {
-    el = v_flex().w_full().gap(4).child(div().text_size(fs(12)).text_color(t.dim).child(shortPath(x.input.file_path, view.cwd)))
+    el = v_flex().w_full().gap(4).child(div().text_size(TS.meta()).text_color(t.dim).child(shortPath(x.input.file_path, view.cwd)))
       .child(outLines(x.output) ?? div());
   } else {
     const input = Object.entries(x.input ?? {}).filter(([, v]) => v != null && v !== "").slice(0, 6)
@@ -461,9 +462,9 @@ function detail(view, x, t) {
 function codeBlock(view, it, t) {
   const p = it.p;
   const id = `${it.r.key}:${it.i}`;
-  const card = it.under ? v_flex().w_full().rounded_b(8).border_l_1().border_r_1().border_b_1() : v_flex().w_full().rounded(8).border_1();
+  const card = it.under ? v_flex().w_full().rounded_b(R.md).border_l_1().border_r_1().border_b_1() : v_flex().w_full().rounded(R.md).border_1();
   return card.border_color(t.border).bg(C.code).overflow_hidden()
-    .child(h_flex().h(28).px(12).items_center().border_b_1().border_color(t.border).text_size(fs(12)).text_color(t.dim)
+    .child(h_flex().h(28).px(12).items_center().border_b_1().border_color(t.border).text_size(TS.meta()).text_color(t.dim)
       .child(div().flex_1().child(it.under ? "Source" : p.lang || "code"))
       .child(h_flex().gap(4).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
         .child(icon(view.copied === id ? "check" : "copy", 12)).child(view.copied === id ? "Copied" : "Copy")))
@@ -474,14 +475,14 @@ function codeBlock(view, it, t) {
 function codeLines(id, code, lang, t) {
   const all = String(code).replace(/\t/g, "  ").split("\n");
   const lines = all.slice(0, CODE_LINES);
-  return v_flex().id(id).w_full().overflow_x_scroll().px(14).py(12).font_family(MONO()).text_size(fs(13)).line_height(lh(20.8)).text_color(CODE_FG)
+  return v_flex().id(id).w_full().overflow_x_scroll().px(14).py(12).font_family(MONO()).text_size(TS.ui()).line_height(lh(20.8)).text_color(CODE_FG)
     .children(lines.map((l) => {
       const runs = lang == null ? [] : colorLine(l, lang);
       return runs.length > 1 || runs[0]?.kind
         ? h_flex().whitespace_nowrap().children(runs.map((r) => div().flex_none().text_color(r.kind ? C.syntax[r.kind] : CODE_FG).child(r.text)))
         : div().whitespace_nowrap().child(l || " ");
     }))
-    .when(all.length > lines.length, (v) => v.child(div().pt(4).text_size(fs(12)).text_color(t.dim).child(`… ${all.length - lines.length} more lines (Copy takes them all)`)));
+    .when(all.length > lines.length, (v) => v.child(div().pt(4).text_size(TS.meta()).text_color(t.dim).child(`… ${all.length - lines.length} more lines (Copy takes them all)`)));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -495,8 +496,8 @@ const DIAGRAM_H = 560;                        // the tallest a diagram is drawn 
 /** A diagram's header: "mermaid" and how it shows, and Show source / Show diagram (a click flips it). */
 function diagramHead(view, it, t) {
   const note = it.state === "wait" ? " · drawing…" : it.state === "text" ? " · shown as text" : "";
-  return h_flex().w_full().h(28).px(12).gap(8).items_center().rounded_t(8).border_1().border_color(t.border).bg(C.code)
-    .text_size(fs(12)).text_color(t.dim)
+  return h_flex().w_full().h(28).px(12).gap(8).items_center().rounded_t(R.md).border_1().border_color(t.border).bg(C.code)
+    .text_size(TS.meta()).text_color(t.dim)
     .child(div().flex_1().min_w(0).truncate().child(`mermaid${note}`))
     .child(h_flex().gap(4).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
       .child(icon(it.src ? "image" : "code", 12)).child(it.src ? "Show diagram" : "Show source"));
@@ -506,7 +507,7 @@ function diagramHead(view, it, t) {
  *  its text (beautiful-mermaid's ASCII drawing, or the source). */
 function diagramBody(view, it, t, w) {
   const e = it.measuring ? view.diagrams.peek(it.p.code, diagramColors()) : view.diagrams.want(it.p.code, diagramColors());
-  const card = v_flex().w_full().rounded_b(8).border_l_1().border_r_1().border_b_1().border_color(t.border).bg(C.code).overflow_hidden();
+  const card = v_flex().w_full().rounded_b(R.md).border_l_1().border_r_1().border_b_1().border_color(t.border).bg(C.code).overflow_hidden();
   if (e?.state === "ok" && it.state === "ok") {
     const rel = view.thumb(e.path);
     const size = fitDiagram(e.w, e.h, w - 30, DIAGRAM_H);
@@ -515,7 +516,7 @@ function diagramBody(view, it, t, w) {
   }
   const text = e?.state === "text" && e.ascii ? e.ascii : it.p.code;
   return card
-    .when(e?.state === "text", (v) => v.child(div().px(14).pt(10).text_size(fs(12)).text_color(t.dim).child(`Not drawn: ${e.error}`)))
+    .when(e?.state === "text", (v) => v.child(div().px(14).pt(10).text_size(TS.meta()).text_color(t.dim).child(`Not drawn: ${e.error}`)))
     .child(codeLines(`mm-${idOf(`${it.r.key}:${it.i}`)}`, text, null, t));
 }
 

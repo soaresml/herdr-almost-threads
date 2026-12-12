@@ -12,10 +12,14 @@ const CUBIC = 1.5;
 export const LOOK = {
   color: {
     card: 0.02,               // a tool card's fill: this much white in the chat's background (opaque)
-    line: "#ffffff17",        // its 1 px border
+    line: "#ffffff17",        // a border: 9% white (a card, the box, a code block)
     lineStrong: "#ffffff29",  // a card popped over the chat (a chip's menu): 16% white
   },
-  radius: { card: 12, row: 8, menuRow: 10, seg: 8, segCell: 6, pill: 15, cell: 12 },
+  // Design spec v1: five corners (xs 4 a small tag, sm 8 a chip / button / row, md 12 a card / menu /
+  // code block, lg 16 the box / a message bubble, full a round button / pill), four text sizes as
+  // shares of the body text (Herdr's setting), space in 4 px steps, two border whites.
+  radius: { xs: 4, sm: 8, md: 12, lg: 16, full: 9999, card: 12, row: 8, menuRow: 8, seg: 8, segCell: 8, pill: 9999, cell: 9999 },
+  type: { body: 1, ui: 0.93, meta: 0.86, tiny: 0.8 },
   width: { pop: 300, popWide: 320 },   // a chip's card: as wide as its content needs
   size: {
     row: 32,                  // a card's row, a menu's row (at 14 px text)
