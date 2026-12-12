@@ -19,7 +19,7 @@ import { contentToMessage, messageToContent, imageParts, isFileToken } from "../
 import { contextWindow, contextInfo, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/terminal-chat/providers/claude/usage.js";
 import { level, tokens, clock, countdown } from "../threads/mods/terminal-chat/meter.js";
 import { plainMd, codeSpans, codeTint, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/terminal-chat/rich.js";
-import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, followTo, edges, snapStep, snap } from "../threads/mods/terminal-chat/flow.js";
+import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, atEnd, edges, snapStep, snap } from "../threads/mods/terminal-chat/flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "../threads/mods/terminal-chat/pics.js";
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/terminal-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/terminal-chat/mermaid.js";
@@ -628,10 +628,9 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("flow: a frame", frameOf([{ from: 0, to: 100, fade: "in" }, { from: 80, to: 0, fade: "out" }, { from: 24, to: 120, fade: null }], 1),
     [{ h: 100, o: 1 }, { h: 0, o: 0 }, { h: 120, o: 1 }]);
   check("flow: halfway is past half (ease-out)", frameOf([{ from: 0, to: 100, fade: "in" }], 0.5)[0].h > 50, true);
-  check("flow: what opens fits, nothing moves", followTo([100, 100, 50, 40], 2, 4, 0, 300), -1);
-  check("flow: what opens runs off the bottom, followed to its end", followTo([100, 100, 50, 200], 2, 4, 0, 300), 3);
-  check("flow: taller than the view, the clicked row goes no higher than the top", followTo([100, 100, 50, 100, 100, 400], 2, 6, 0, 300), 4);
-  check("flow: already scrolled far enough", followTo([100, 100, 50, 200], 2, 4, 200, 300), -1);
+  // Opened at the end: the content grew under a view that didn't move, so it no longer follows;
+  // closed again, the view's bottom is the content's (the offset held at its end): it follows.
+  check("flow: at the end only when the bottoms meet", [atEnd(700, 300, 1000), atEnd(700, 300, 1200), atEnd(500, 300, 800)], [true, false, true]);
 }
 
 {

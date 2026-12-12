@@ -612,9 +612,10 @@ English.
   - Opening or closing a row (a fold, a tool, a group, a card, a mermaid source) leaves the
     clicked row where it is (the list lets go of the end): rows from it down to the first
     unchanged one ease from their old heights to their new (240 ms, ease-out cubic), new ones grow
-    from nothing and fade in, gone ones shrink and fade out. What opens past the bottom is
-    followed down with it until its bottom shows, the clicked row going no higher than the top
-    (`followTo`); closing at the end stays at the end; ending at the end holds it there again.
+    from nothing and fade in, gone ones shrink and fade out. Nothing scrolls, during or after
+    (ChatGPT's rule): what opens grows below, off the bottom if it must, and the person scrolls to
+    see it. Once it's done the list follows what comes next only if its view's bottom is the
+    content's bottom (`flow.js` `atEnd`): opened at the end it doesn't; closed again it does.
     Frames are drawn only while it runs, each asking for the next at once (the window's pace:
     a 16 ms timer is two of Windows' 15.6 ms ticks, 30 frames a second).
     Measuring wrappers carry a generation in their id (`forget`): when every height is measured

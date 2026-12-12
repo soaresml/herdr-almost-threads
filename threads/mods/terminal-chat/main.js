@@ -19,7 +19,7 @@ import { contentToMessage, messageToContent, isFileToken } from "./content.js";
 import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
-import { stemOf, runStart, measureOrder, centerFor, frameOf, followTo, edges, snapStep, snap } from "./flow.js";
+import { stemOf, runStart, measureOrder, centerFor, frameOf, atEnd, edges, snapStep, snap } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
 import { composer, slashMenu, atMenu, pickMenu, modeMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
@@ -1178,7 +1178,7 @@ export default class Chat extends View {
   wheel(cx) {
     cx.timer.after(0, (cx) => {
       const o = this.list.offset(), v = this.list.viewport_size(), c = this.list.content_size();
-      const pinned = o.y + v.height >= c.height - 4;
+      const pinned = atEnd(o.y, v.height, c.height);
       if (pinned !== this.pinned) { this.pinned = pinned; if (pinned) this.fresh = 0; cx.notify(); }
       // At the top, what waits above joins the list (layoutList); a little before it, older messages are read.
       const atTop = o.y <= 1;
@@ -1240,9 +1240,10 @@ export default class Chat extends View {
   beginToggle(key, cx) {
     const at = this.lastShown.findIndex((x) => x.it.key === key);
     if (at < 0) return;
-    // The row stays where it is (nothing is scrolled to the end under it), unless what opens runs
-    // off the bottom (animate follows it) or a list held at the end closes a row (it stays there).
-    this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240, pinned: this.pinned };
+    // Nothing scrolls (ChatGPT's rule): the row clicked stays under the pointer and what opens grows
+    // below it, the whole way through. The list follows what comes next again only if, once it's
+    // done, its bottom is the content's bottom (wheel, flow.js atEnd): closing what opened at the end.
+    this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240 };
     this.pinned = false;
   }
 
@@ -1275,21 +1276,9 @@ export default class Chat extends View {
     const f = frameOf(rows, p);
     const out = rows.map((r, i) => ({ ...r.x, slot: f[i].h, o: f[i].o, anim: true }));
     const res = [...shown.slice(0, start), ...out, ...shown.slice(end)];
-    const grow = rows.reduce((d, r) => d + r.to - r.from, 0) > 0;
-    if (grow) this.follow(res, start, start + out.length, cx);
-    else if (a.pinned) this.pinned = true;
     if (p >= 1) { this.anim = null; this.wheel(cx); }
     else cx.timer.after(0, (cx) => cx.notify());
     return res;
-  }
-
-  /** While rows open (res[start..stop) the opening region): what runs off the bottom is followed
-   *  down (flow.js followTo). */
-  follow(res, start, stop, cx) {
-    const z = this.z || 1, V = this.list.viewport_size().height / z, O = this.list.offset().y / z;
-    const k = followTo(res.map((x) => x.slot), start, stop, O, V);
-    if (k < 0) return;
-    try { this.list.scroll_to_item(k, "top"); } catch { cx.timer.after(0, () => this.list.scroll_to_item(k, "top")); }
   }
 
   /** Every drawn height measured again. The measuring wrappers get new ids: one keeping its id
