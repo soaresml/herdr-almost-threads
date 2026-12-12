@@ -1,6 +1,0 @@
-{
-  "place": "none",
-  "title": "Chat",
-  "overlay": { "width": 280, "height": 220 },
-  "palette": [{ "title": "Chat with agent", "command": "mod.open", "args": { "name": "agent-chat" }, "words": "chat conversation claude agent" }]
-}

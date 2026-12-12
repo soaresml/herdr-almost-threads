@@ -1,7 +1,7 @@
 // Chat mode's command list: asks Claude Code itself, the way its SDK does, with an `initialize`
 // request over stream-json. It answers with its commands, skills, models and agents, spends no
 // tokens and writes no session. Once the answer is in, its input is closed and it exits by itself.
-// Run by agent-chat (providers/claude.js): node probe.cjs <folder> <answer file>
+// Run by terminal-chat (providers/claude.js): node probe.cjs <folder> <answer file>
 "use strict";
 const { spawn } = require("child_process");
 const fs = require("fs");

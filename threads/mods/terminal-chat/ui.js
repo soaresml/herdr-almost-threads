@@ -3,7 +3,7 @@
 import { svg, image } from "gpui-kit";
 import { spaces, home, window } from "herdr";
 
-export const ICON = (name) => `mods/agent-chat/icons/${name}.svg`;
+export const ICON = (name) => `mods/terminal-chat/icons/${name}.svg`;
 export const icon = (name, size, color) => {
   const el = svg(ICON(name)).size(size).flex_none();
   return color ? el.text_color(color) : el;

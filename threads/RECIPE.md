@@ -496,13 +496,13 @@ English.
   address}`), across restarts; a chat whose terminal ended goes back to the terminals. A click that
   looks at an agent in such a tab (`jumpTo`) moves the chat to it if it runs Claude, else shows the
   terminals.
-- **How**: the layout's `view` stack holds `main` (the tab's panes) and `chat` (`agent-chat` with
+- **How**: the layout's `view` stack holds `main` (the tab's panes) and `chat` (`terminal-chat` with
   props `{follow: "threads.chat", stack: "view", child: "chat", back: "main"}`, padding [6, 8]); threads-header's 300 ms timer (`actions.js` `guardChat`) selects the one the
   shown tab chose. Files expanded (F11) hides the stack whichever shows. The details card floats
   over the stack (not `main`), so it shows over the chat too. The rows' drawing is `timeline.js`,
   the foot `composer.js`; everything about Claude Code goes through its provider
   (`providers/claude.js`, below).
-- **The mod, on its own** (`agent-chat`, in any layout; Threads uses the same folder): a copy's
+- **The mod, on its own** (`terminal-chat`, in any layout; Threads uses the same folder): a copy's
   props say where it is. `{terminal}`: a pane beside that terminal, shown while its tab shows.
   `{follow, stack, child, back}`: a layout block showing the terminal a shared map (`{tab:
   address}`) names for the shown tab, shown while the stack's active child is `child`; its
@@ -511,8 +511,8 @@ English.
   first; one opens at once as a pane split right of its terminal (`pane.split {pane, mod, props:
   {terminal}}`; an unnamed chat pane is renamed Chat), more list as 30 px rows (program icon, title, status dot) to pick, none says
   "No agent in this tab to chat with". The UI says the provider's name ("Message Claude",
-  "Claude has exited in this terminal"); its own names are neutral: data in `data/agent-chat`,
-  shared `agent-chat.queue`, key actions `agent-chat-up`…, flags `AgentChatUp`.
+  "Claude has exited in this terminal"); its own names are neutral: data in `data/terminal-chat`,
+  shared `terminal-chat.queue`, key actions `terminal-chat-up`…, flags `TerminalChatUp`.
 - **Providers** (`providers/index.js` lists them; `providerOf(agent, terminal)` picks the one
   that `owns` it): a provider is everything the chat knows of one program. Claude Code's
   (`providers/claude.js`, its files in `providers/claude/`): `findSession` and `Log`
@@ -564,7 +564,7 @@ English.
     click shows it large over the chat ("Mermaid diagram"). Show source puts a Source band with
     Copy and the text under the band. It is drawn only once on screen: `tick` (only while the chat
     shows) runs `mermaid/render.cjs` with node, by its path, once for all waiting; the SVG and its
-    size stay in `data/agent-chat/mermaid/<hash>.svg` / `.json` (the hash covers the colours:
+    size stay in `data/terminal-chat/mermaid/<hash>.svg` / `.json` (the hash covers the colours:
     the card's `#0c0c0e`, the code's `#d6d6dc`, the theme's accent, muted and border). render.cjs is
     beautiful-mermaid (flowcharts, sequence, class, state, ER, XY charts) built into one file from
     `threads/build/mermaid-entry.mjs` (licenses in `mermaid/LICENSES.txt`); its SVG is flattened
@@ -650,9 +650,9 @@ English.
     Another dropped file goes in as @path. The textarea takes ↑ ↓ Tab Esc as its own actions, so
     the chat binds them only while it wants them (`keys.js`: a menu open, the history in an empty
     box, something for Esc to close or take back): the composer's key context gets a flag
-    (`AgentChat AgentChatUp`) and the binding's context is `AgentChatUp > Input`. Otherwise
+    (`TerminalChat TerminalChatUp`) and the binding's context is `TerminalChatUp > Input`. Otherwise
     the textarea moves its cursor; an action handed back would go on to Herdr's commands
-    ("unknown command agent-chat-up"). Each agent keeps its own draft (text, pictures and their
+    ("unknown command terminal-chat-up"). Each agent keeps its own draft (text, pictures and their
     tokens, the selection) while the chat switches between them, until Herdr restarts.
   - Usage (usage.js): on the right of the chip row, the context (an 18 px ring, 2.4 px stroke on
     #34343a, filled clockwise from the top in #8fa6ff, then the tokens used: 197K) and, with
@@ -670,12 +670,12 @@ English.
     switch; else it turns the chat's own on, and Turn off usage limits shows under the limits) and
     guesses no limits.
   - "Usage limits in chat" (the layout's `usage_limits` switch, off by default; where a layout
-    has none, the chat's own in `data/agent-chat/options.json`, set by the card's Turn on / Turn
+    has none, the chat's own in `data/terminal-chat/options.json`, set by the card's Turn on / Turn
     off usage limits; a layout's value is kept as the chat's own so another layout doesn't turn
     it off; relay.js): Claude Code hands the limits only to its status line command, so on puts
     the chat's relay in front of that command in Claude's settings.json (CLAUDE_CONFIG_DIR's,
-    else ~/.claude's): `node ".../agent-chat/providers/claude/usage-relay.cjs"
-    "<data>/agent-chat/usage" | <their command>` (`--quiet` alone
+    else ~/.claude's): `node ".../terminal-chat/providers/claude/usage-relay.cjs"
+    "<data>/terminal-chat/usage" | <their command>` (`--quiet` alone
     when they had none; Python or PowerShell when there is no node). The relay passes the text on
     unchanged, so their status line prints as before, and keeps rate_limits and the window in
     `<session>.json`. Only statusLine changes; the file is backed up first; off writes the old
@@ -685,7 +685,7 @@ English.
     otherwise) and when the card opens.
     TRANSITION(0.2): a relay turned on while the chat was `threads-chat` still runs
     `mods/threads-chat/usage-relay.*` into `data/threads-chat/usage`; install.ps1 keeps those
-    files (agent-chat's) while Claude's settings name them, the chat reads both folders (the
+    files (terminal-chat's) while Claude's settings name them, the chat reads both folders (the
     newer file) and that state, and turning the switch off and on moves the command over.
   - Drawers grow from the box's top edge (22 px in, top corners 16, `popover`, 1 px `input`, 17 px
     behind the box; 150 ms fade and 4 px rise): the / menu (Commands, Skills, then those only
@@ -697,7 +697,7 @@ English.
     header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
     the own-words field).
 - **Commands**: the / menu lists what Claude Code offers in that folder (one short `claude -p`,
-  kept 6 hours in `data/agent-chat`), with the skill folders looked at again (20 s at most) so a
+  kept 6 hours in `data/terminal-chat`), with the skill folders looked at again (20 s at most) so a
   new skill shows at once. One that draws a screen in the terminal (/resume, /model with nothing
   after it…) switches the tab there 0.7 s after it is sent; one Claude Code doesn't know (a skill
   added after it started) says so.
@@ -1066,7 +1066,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   - `work` column: `header` (`threads-header`, 52 px, `window_drag`) and `work-body` row with
     the `view` stack of `main` (`tab: "active"`, padding [6, 8], pane frame radius 8, gap 8,
     `veil: 0.3`, header `threads-pane` 30 px, `lone: false`; floating `details` =
-    `threads-details` on the right edge, align start) and `chat` (`agent-chat`, props `follow`, padding [6, 8]),
+    `threads-details` on the right edge, align start) and `chat` (`terminal-chat`, props `follow`, padding [6, 8]),
     and `panel` (hidden column: `panel-tabs` = `threads-panel` 44 px, stack
     `panel-body` of `agents` = `threads-agents`, `mentions` = `threads-mentions`,
     `files` = `threads-files`, `changes` = `threads-changes`, and the run-time `watch` column).
@@ -1081,7 +1081,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   `threads-agents`, `threads-new`, `threads-menu`, `threads-pane` (clone of `pane`),
   `threads-changes` (clone of `changes`), `threads-mentions`, `threads-files` (tree, preview,
   menu and dialogs, `link.js`; `lib/` from huntaway-files), `threads-goto`. `threads-new` has
-  `folders.js` (folder search, from huntaway-newspace). `agent-chat` (chat mode, also a mod
+  `folders.js` (folder search, from huntaway-newspace). `terminal-chat` (chat mode, also a mod
   on its own; no `shared/` files; its rules are tested by `node tests/chat.test.mjs`). `shared/model.js` is the thread model, `shared/actions.js` what
   the mods do to the window (watch, jump, open a file, put text in a prompt), `shared/refs.js`
   finds references in text; `install.ps1` copies them into every mod (mods can't import across

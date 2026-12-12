@@ -1,18 +1,18 @@
 // "Usage limits in chat": puts the chat's status line relay in front of Claude Code's own status
 // line command when on, and puts the person's setting back when off (the text rules are in
 // usage.js). The switch is the layout's "usage_limits" option where the layout has one (Threads,
-// in Settings > Look), else the chat's own (data/agent-chat/options.json, from the usage card); a
+// in Settings > Look), else the chat's own (data/terminal-chat/options.json, from the usage card); a
 // layout's value is kept as the chat's own too, so another layout doesn't turn it off. Each change
 // reads the file, backs it up and writes only if it still reads the same; the state kept in
-// data/agent-chat/usage/relay.json says what was there before. Every copy of the mod may try; each
+// data/terminal-chat/usage/relay.json says what was there before. Every copy of the mod may try; each
 // module does one change at a time.
 import { exec, appHome, home, readTextFile, writeTextFile, window, layoutOptions } from "herdr";
 import { mkdir, unlink, writeFile } from "fs/promises";
 import { wrapSettings, unwrapSettings } from "./usage.js";
 
 const slash = (p) => String(p).replace(/\\/g, "/");
-const HERE = () => `${slash(appHome())}/mods/agent-chat/providers/claude`;
-const DATA = () => `${slash(appHome())}/data/agent-chat`;
+const HERE = () => `${slash(appHome())}/mods/terminal-chat/providers/claude`;
+const DATA = () => `${slash(appHome())}/data/terminal-chat`;
 /** Where the relay keeps one file per session (<session id>.json). */
 export const usageDir = () => `${DATA()}/usage`;
 const STATE = () => `${usageDir()}/relay.json`;

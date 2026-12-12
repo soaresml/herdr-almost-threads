@@ -32,7 +32,7 @@ for the mod API. Many patterns come from the sibling `herdr-huntaway` repo.
   (Apache 2.0; their first line says so).
 - A change in look or behavior also updates `threads/RECIPE.md`, and `README.md` if users see it.
 
-- `agent-chat` (chat mode) also works alone and imports nothing from `threads/shared`; Threads
+- `terminal-chat` (chat mode) also works alone and imports nothing from `threads/shared`; Threads
   shows the same mod in its `view` stack (props `follow`). Anything about one agent program goes in
   its provider (`providers/claude.js` and `providers/claude/`), names elsewhere stay neutral, and
   the UI says the provider's `name`. Rules: `node tests/chat.test.mjs`.

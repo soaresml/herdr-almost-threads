@@ -169,7 +169,7 @@ export default class Header extends View {
         .child(icon("x", 12))));
   }
 
-  /** Chat | Terminal: a tab with a Claude agent shows as a chat or as its terminals (agent-chat).
+  /** Chat | Terminal: a tab with a Claude agent shows as a chat or as its terminals (terminal-chat).
    *  With more than one Claude agent in the tab, a chevron picks which one the chat shows. */
   chatSwitch(t, th) {
     const claude = th.agents.filter((a) => a.app === "claude-code" || a.program?.key === "claude");

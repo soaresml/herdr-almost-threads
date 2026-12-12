@@ -1,4 +1,4 @@
-// Agent chat: an agent's session as a conversation, beside or in place of its terminal. The agent
+// Terminal chat: an agent's session as a conversation, beside or in place of its terminal. The agent
 // keeps running in its terminal: the chat reads its session log and its screen and types into it,
 // all through its provider (providers/: Claude Code's is providers/claude.js). The look follows
 // T3 Code's chat (timeline.js, composer.js).
@@ -23,15 +23,15 @@ import { stemOf, runStart, measureOrder, centerFor, frameOf, followTo } from "./
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
 import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
-const QUEUE = "agent-chat.queue";
+const QUEUE = "terminal-chat.queue";
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const CATALOG_AGE = 6 * 3600 * 1000;      // the command list is asked again after this
 const MEASURE = 40;                         // items measured per frame
 const SKEL = 168;                           // the skeleton standing for what isn't in the list yet (flow.js)
 const squash = (s) => String(s ?? "").replace(/\s+/g, "");
 const zoom = () => settings().zoom ?? 1;
-const dataDir = () => `${appHome().replace(/\\/g, "/")}/data/agent-chat`;
-const modDir = () => `${appHome().replace(/\\/g, "/")}/mods/agent-chat`;
+const dataDir = () => `${appHome().replace(/\\/g, "/")}/data/terminal-chat`;
+const modDir = () => `${appHome().replace(/\\/g, "/")}/mods/terminal-chat`;
 // Mermaid diagrams, made once each for every chat (mermaid.js).
 let diagrams = null;
 const diagramsOf = () => diagrams ??= new Diagrams({
@@ -58,7 +58,7 @@ function shownNow(p) {
   if (p?.follow) { const v = findNode(layout(), p.stack); return v?.active === p.child && !v.hidden; }
   if (!p?.terminal) return false;
   const tab = activeTab();
-  return panes().some((x) => x.mod === "agent-chat" && x.tab === tab);
+  return panes().some((x) => x.mod === "terminal-chat" && x.tab === tab);
 }
 /** Whether a pane of the shown tab already shows a chat (to focus it instead of opening another). */
 
@@ -178,7 +178,7 @@ export default class Chat extends View {
     if (!addr) return;
     // A chat pane is called Chat (Herdr names a mod pane after its folder). Every chat pane gets the
     // same name, so any unnamed one of this tab can be named; one the person renamed keeps theirs.
-    if (this.where.terminal) for (const x of panes()) if (x.mod === "agent-chat" && !x.name && x.tab === activeTab()) run("pane.rename", { pane: x.pane, name: "Chat" });
+    if (this.where.terminal) for (const x of panes()) if (x.mod === "terminal-chat" && !x.name && x.tab === activeTab()) run("pane.rename", { pane: x.pane, name: "Chat" });
     const k = terminals().find((x) => x.address === addr);
     const a = agents().find((x) => x.address === addr);
     this.p = providerOf(a, k) ?? this.p ?? FIRST;
@@ -850,7 +850,7 @@ export default class Chat extends View {
     if (!path) return null;
     const p = String(path).replace(/\\/g, "/");
     const home = dataDir();
-    if (p.toLowerCase().startsWith(home.toLowerCase() + "/")) return `data/agent-chat/${p.slice(home.length + 1)}`;
+    if (p.toLowerCase().startsWith(home.toLowerCase() + "/")) return `data/terminal-chat/${p.slice(home.length + 1)}`;
     if (!IMAGE_EXT.test(p)) return undefined;
     if (thumbs.has(p)) return thumbs.get(p);
     thumbs.set(p, null);
@@ -859,7 +859,7 @@ export default class Chat extends View {
       const bytes = await readFile(path);
       await mkdir(`${home}/thumbs`, { recursive: true }).catch(() => null);
       await writeFile(`${home}/thumbs/${name}`, bytes);
-      thumbs.set(p, `data/agent-chat/thumbs/${name}`); this.forget(); this.redraw = true;
+      thumbs.set(p, `data/terminal-chat/thumbs/${name}`); this.forget(); this.redraw = true;
     })().catch(() => null);
     return null;
   }
@@ -1265,7 +1265,7 @@ export default class Chat extends View {
         .child(div().flex_1().min_w(0).truncate().child(`Can't read new messages: ${this.readError} · trying again`))))
       .when(Boolean(this.note), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(fs(12)).text_color(t.muted).child(icon("circle-alert", 12)).child(div().flex_1().min_w(0).child(this.note))
         .child(div().id("note-x").cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.note = null; cx.notify(); }).child(icon("x", 12)))))
-      .child(KEYS.reduce((el, key) => el.on_action(`agent-chat-${key}`, (_e, cx) => { this.keyDown({ keystroke: key }, cx); }),
+      .child(KEYS.reduce((el, key) => el.on_action(`terminal-chat-${key}`, (_e, cx) => { this.keyDown({ keystroke: key }, cx); }),
         v_flex().id("composer-keys").key_context(keyContext(this.wantedKeys())).w(w).on_key_down((e, cx) => this.keyDown(e, cx)))
         .when(Boolean(drawer), (v) => v.child(drawer))
         .child(composer(this, t, w))
@@ -1301,10 +1301,10 @@ export default class Chat extends View {
   /** The chat as a pane beside the agent's terminal (one already there takes the keyboard). */
   openPane(a) {
     const tab = activeTab();
-    const there = panes().find((x) => x.mod === "agent-chat" && x.tab === tab);
+    const there = panes().find((x) => x.mod === "terminal-chat" && x.tab === tab);
     const term = panes().find((x) => x.terminal === a.address);
     if (there && this.candidates().length === 1) run("pane.focus", { pane: there.pane });
-    else run("pane.split", { direction: "right", ...(term ? { pane: term.pane } : {}), mod: "agent-chat", props: { terminal: a.address } });
+    else run("pane.split", { direction: "right", ...(term ? { pane: term.pane } : {}), mod: "terminal-chat", props: { terminal: a.address } });
     closeOverlay(props()?.overlay);
   }
 

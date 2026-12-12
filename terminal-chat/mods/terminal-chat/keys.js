@@ -1,12 +1,12 @@
 // Chat mode: which of ↑ ↓ Tab Esc the composer takes for itself right now. The textarea binds
 // them as its own actions before any key handler hears them, so ours are bound under key-context
-// flags (`AgentChatUp > Input`…) that render sets only while we want the key. A key we don't
+// flags (`TerminalChatUp > Input`…) that render sets only while we want the key. A key we don't
 // want is then never ours: the textarea moves its cursor as usual. Handing a bound action back
 // (cx.propagate) doesn't reach the textarea in Herdr: it ends at Herdr's command fallback,
-// "agent-chat-up failed: unknown command".
+// "terminal-chat-up failed: unknown command".
 
 export const KEYS = ["up", "down", "tab", "escape"];
-export const flagOf = (key) => `AgentChat${key[0].toUpperCase()}${key.slice(1)}`;
+export const flagOf = (key) => `TerminalChat${key[0].toUpperCase()}${key.slice(1)}`;
 
 /** s: { menu (with items), text, histAt, history (count), preview, usageOpen, sending (a send
  *  in progress), working, justSent }. Answers the keys the composer wants. */
@@ -21,8 +21,8 @@ export function wantedKeys(s) {
   return out;
 }
 
-/** The composer's key_context: "AgentChat" and a flag for each wanted key. */
-export const keyContext = (wanted) => ["AgentChat", ...KEYS.filter((k) => wanted.has(k)).map(flagOf)].join(" ");
+/** The composer's key_context: "TerminalChat" and a flag for each wanted key. */
+export const keyContext = (wanted) => ["TerminalChat", ...KEYS.filter((k) => wanted.has(k)).map(flagOf)].join(" ");
 
 /** What cx.bind_keys gets, once. */
-export const bindings = () => KEYS.map((key) => ({ keystroke: key, action: `agent-chat-${key}`, context: `${flagOf(key)} > Input` }));
+export const bindings = () => KEYS.map((key) => ({ keystroke: key, action: `terminal-chat-${key}`, context: `${flagOf(key)} > Input` }));

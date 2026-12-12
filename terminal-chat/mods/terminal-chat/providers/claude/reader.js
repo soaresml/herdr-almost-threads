@@ -12,7 +12,7 @@ const CHUNK = 1 << 20;          // 1 MiB a read
 const MOST = 6 << 20;           // a single line longer than this is skipped (exec output stops at 8 MiB)
 // The helpers are files beside this one (read.cjs, read.py, read.ps1), run by their path: a long
 // program passed inline (node -e) is the kind of command virus scanners flag.
-const HERE = () => `${appHome().replace(/\\/g, "/")}/mods/agent-chat/providers/claude`;
+const HERE = () => `${appHome().replace(/\\/g, "/")}/mods/terminal-chat/providers/claude`;
 
 // Found once and kept; only a found helper is kept: a search still running when the mod reloads
 // belongs to the stopped build and never ends, and this module can outlive that build.

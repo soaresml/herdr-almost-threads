@@ -1,7 +1,7 @@
 // Mermaid diagrams in the chat: a closed ```mermaid block drawn as a picture. mermaid/render.cjs
 // (beautiful-mermaid in one file, built from threads/build/mermaid-entry.mjs) writes an SVG; it is
 // run with node by its path, only for a diagram on screen that isn't made yet (main.js `tick`, which
-// runs only while the chat shows). Each stays in data/agent-chat/mermaid/<hash>.svg beside
+// runs only while the chat shows). Each stays in data/terminal-chat/mermaid/<hash>.svg beside
 // <hash>.json: { w, h }, or { error, ascii } when it can't be drawn (then the text shows).
 // The block (a header with Show source, a click to enlarge) follows ChmaraX/herdr-chat (MIT,
 // herdr-app/mods/chat/rich.js `mermaid`); mix comes from its host/mermaid.ts.

@@ -1,6 +1,6 @@
-# Agent Chat
+# Terminal Chat
 
-A Claude Code agent as a conversation, for any Herdr layout, laid out like T3 Code's chat: your
+Your terminal agent, as a chat — switch back any time. A Claude Code agent as a conversation, for any Herdr layout, laid out like T3 Code's chat: your
 messages and its replies, the tool calls between them folded into lines you can open, a box with
 `/` commands, `@` files, pasted pictures, model, effort and permission chips, and how full the
 context is. The agent keeps running in its terminal: the chat reads its session log and its
@@ -10,7 +10,7 @@ describes every part of the look and behaviour, which is the same here.
 ## Where it shows
 
 - **A pane** beside the agent's terminal, from the command palette's **Chat with agent**
-  (`mod.open agent-chat`): with one agent in the shown tab its chat opens at once, split right of
+  (`mod.open terminal-chat`): with one agent in the shown tab its chat opens at once, split right of
   its terminal; with several, a 280 x 220 list picks one (program icon, title, status dot). The
   pane's props are `{ "terminal": "<address>" }`; it closes like any pane.
 - **A layout block** that follows a shared map of tab to terminal: props `{ "follow": "<shared
@@ -40,4 +40,4 @@ mod, or Claude Code's status line runs a file that is gone.
 `main.js` (the view), `timeline.js` and `composer.js` (drawing), `rich.js`, `mermaid.js` (diagrams,
 with `mermaid/render.cjs`, needs Node.js), `flow.js`, `pics.js`, `keys.js`, and the helpers any
 agent's chat uses: `text.js`, `menus.js`, `meter.js`, `content.js`, `ui.js`. Data goes in
-`~/.config/herdr-app/data/agent-chat`.
+`~/.config/herdr-app/data/terminal-chat`.

@@ -297,7 +297,7 @@ export function mentionText(path, cwd, line = null, endLine = null) {
   return /\s/.test(text) ? `"${text}"` : text;
 }
 
-// Chat mode (the agent-chat mod): the layout's "view" stack shows "chat" in place of "main" (the tab's
+// Chat mode (the terminal-chat mod): the layout's "view" stack shows "chat" in place of "main" (the tab's
 // terminals) for a tab whose entry in shared "threads.chat" ({ [tab]: address }) names one of its
 // Claude agents. Herdr keeps shared state across restarts, so each tab keeps its choice.
 const CHAT = "threads.chat";

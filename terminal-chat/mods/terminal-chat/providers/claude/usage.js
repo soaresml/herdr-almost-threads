@@ -64,9 +64,9 @@ export function readSaved(text, now = Date.now()) {
 
 // ---------------------------------------------------------------- Claude's settings.json
 
-/** A relay command is the chat's when it runs usage-relay from its folder (agent-chat's
- *  providers/claude, or threads-chat's before it was agent-chat). */
-export const isRelay = (cmd) => /(?:agent-chat[\\/]+providers[\\/]+claude|threads-chat)[\\/]+usage-relay\.(cjs|py|ps1)\b/.test(String(cmd ?? ""));
+/** A relay command is the chat's when it runs usage-relay from its folder (terminal-chat's
+ *  providers/claude, or threads-chat's, an older name). */
+export const isRelay = (cmd) => /(?:terminal-chat[\\/]+providers[\\/]+claude|threads-chat)[\\/]+usage-relay\.(cjs|py|ps1)\b/.test(String(cmd ?? ""));
 
 /** The command to put in statusLine: the relay, then (piped, so it runs in the shell Claude Code
  *  uses, as before) the person's own command. Grouped in ( ) when it chains commands itself. */
