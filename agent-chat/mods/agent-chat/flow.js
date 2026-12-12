@@ -52,3 +52,20 @@ export function frameOf(rows, p) {
   const e = ease(p);
   return rows.map((r) => ({ h: Math.max(0, Math.round(lerp(r.from, r.to, e))), o: r.fade === "in" ? e : r.fade === "out" ? 1 - e : 1 }));
 }
+
+/** While rows open (heights[start..stop), the clicked row first; `offset`, `view`: the list's
+ *  scroll and height): the row to bring on screen so what opened shows down to its bottom, the
+ *  clicked row going no higher than the top; -1 when nothing needs to move. A row below the view
+ *  brought on screen ends at the view's bottom edge, so the answer is the lowest row of the region
+ *  whose bottom lies below the view and no further than a view's height under the clicked row's top. */
+export function followTo(heights, start, stop, offset, view) {
+  let top = 0;
+  for (let i = 0; i < start; i++) top += heights[i];
+  let y = top, k = -1;
+  for (let i = start; i < stop; i++) {
+    y += heights[i];
+    if (y - view > top + 0.5) break;
+    if (y > offset + view + 0.5) k = i;
+  }
+  return k;
+}

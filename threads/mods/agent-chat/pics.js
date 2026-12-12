@@ -68,6 +68,17 @@ export function imageSize(data) {
   return null;
 }
 
+// The large view's frame: a 64 px top bar (name, count, open, close), 48 px page buttons at the
+// sides (only with more than one picture), a 48 px zoom pill 20 px from the bottom. Fit puts the
+// picture in what's left, 20 px clear of each; zoomed, it moves under them.
+export const FRAME = { top: 84, bottom: 96, side: 96, alone: 40 };
+/** The box a picture fits in, in a W×H layer: { x, y, w, h }. */
+export function frameBox(W, H, many) {
+  const s = many ? FRAME.side : FRAME.alone;
+  return { x: s, y: FRAME.top, w: Math.max(60, W - 2 * s), h: Math.max(60, H - FRAME.top - FRAME.bottom) };
+}
+/** The picture a page button or arrow key goes to: no wrapping past the first or last. */
+export const pageTo = (at, n, d) => Math.max(0, Math.min(n - 1, at + d));
 // The large view's zoom: fit (never larger than the picture), or one of these steps.
 export const STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
 export const fitScale = (size, W, H) => (size ? Math.min(1, W / size.w, H / size.h) : 1);

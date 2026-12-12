@@ -8,7 +8,7 @@
 // keeps that map), or an overlay with neither (the palette's), which opens the pane and closes.
 // It does nothing until shown: no reads, no timers, no watches; it stops again when hidden or
 // while the window can't be seen.
-import { View, div, image } from "gpui-kit";
+import { View, div, image, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, InputState, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
 import { theme, layout, shared, setShared, props, terminals, agents, panes, window, hc, exec, run, appHome, watchFolder, closeOverlay, pickFiles, checking, settings, readTextFile, writeTextFile } from "herdr";
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
@@ -19,8 +19,8 @@ import { contentToMessage, messageToContent } from "./content.js";
 import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
-import { stemOf, runStart, measureOrder, centerFor, frameOf } from "./flow.js";
-import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt } from "./pics.js";
+import { stemOf, runStart, measureOrder, centerFor, frameOf, followTo } from "./flow.js";
+import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
 import { composer, slashMenu, atMenu, pickMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
 const QUEUE = "agent-chat.queue";
@@ -102,6 +102,7 @@ export default class Chat extends View {
     // flags the key as wanted (keys.js says why it can't be handed back).
     try { cx.bind_keys(keyBindings()); } catch (e) { this.keysError = String(e?.message ?? e); }
     this.W = 0; this.H = 0; this.footH = 140;
+    this.pvFocus = cx.focus_handle();
   }
 
   /** Forget the shown session (another agent, or none). */
@@ -531,11 +532,7 @@ export default class Chat extends View {
    *  ↑ ↓ in an empty box for the messages sent before, Esc to stop. */
   keyDown(e, cx) {
     const k = e.keystroke ?? e.key;
-    if (this.preview && (k === "escape" || k === "left" || k === "right")) {
-      if (k === "escape") this.preview = null;
-      else this.preview.at = (this.preview.at + (k === "right" ? 1 : this.preview.paths.length - 1)) % this.preview.paths.length;
-      cx.stop_propagation(); cx.notify(); return true;
-    }
+    if (this.preview && k === "escape") { this.closePreview(cx); cx.stop_propagation(); return true; }
     if (this.usageOpen && k === "escape") { this.closeUsage(cx); cx.stop_propagation(); return true; }
     const m = this.menu;
     if (m && m.items.length && (k === "up" || k === "down")) {
@@ -912,7 +909,7 @@ export default class Chat extends View {
   }
 
   /** Pictures shown large over the chat (Esc, a click outside or × closes; ‹ › between them;
-   *  Ctrl+wheel or − ＋ zoom, a drag or the wheel moves a zoomed one). `sizes`: known sizes by path. */
+   *  Ctrl+wheel or − ＋ zoom, a drag or the wheel moves a zoomed one; keys in previewKey). `sizes`: known sizes by path. */
   openPreview(paths, at, cx, label = null, sizes = null) {
     const list = (paths ?? []).filter(Boolean);
     if (!list.length) return;
@@ -923,37 +920,39 @@ export default class Chat extends View {
       pv.sizes.set(p, size);
       if (this.preview === pv) cx.notify();
     });
+    // The view takes the keyboard (Esc, ← →, 0, F) once it's drawn.
+    cx.timer.after(0, () => { if (this.preview === pv) this.pvFocus.focus(); });
     cx.notify();
   }
-  closePreview(cx) { this.preview = null; this.previewShutAt = Date.now(); cx.notify(); }
+  closePreview(cx) { this.preview = null; this.previewShutAt = Date.now(); this.focusInput(); cx.notify(); }
 
   previewLayer(t) {
     const pv = this.preview;
     const path = pv.paths[pv.at];
     const rel = this.thumb(path);
-    const many = pv.paths.length > 1;
-    const go = (d) => (_e, cx) => { cx.stop_propagation(); pv.at = (pv.at + d + pv.paths.length) % pv.paths.length; pv.scale = null; pv.dx = pv.dy = 0; cx.notify(); };
-    const btn = (id, name, f, tip) => div().id(id).size(32).rounded(16).bg("#1d1d22e6").border_1().border_color(t.input).flex().items_center().justify_center()
-      .cursor_pointer().hover((s) => s.bg(t.raised)).tooltip(tip).on_click(f).child(icon(name, 16, t.foreground));
-    // The picture fits inside a margin; zoomed in, it uses the whole layer above the buttons.
-    const BAR = 64, W = Math.max(120, this.W), H = Math.max(120, this.H - BAR), z = this.z || 1;
+    const n = pv.paths.length, many = n > 1;
+    const z = this.z || 1, W = Math.max(160, this.W), H = Math.max(160, this.H);
     const size = pv.sizes.get(path) ?? null;
-    const fit = fitScale(size, W - 120, H - 76), s = pv.scale ?? fit;
-    const dw = size ? size.w * s : W, dh = size ? size.h * s : H;
-    const pan = clampPan(pv.dx, pv.dy, dw, dh, W, H);
+    // Fit keeps the picture clear of the bars (pics.js frameBox); zoomed, it moves under them.
+    const box = frameBox(W, H, many);
+    const fit = fitScale(size, box.w, box.h), s = pv.scale ?? fit;
+    const dw = size ? size.w * s : box.w, dh = size ? size.h * s : box.h;
+    const pan = clampPan(pv.dx, pv.dy, dw, dh, box.w, box.h);
     pv.dx = pan.dx; pv.dy = pan.dy;
-    const left = (W - dw) / 2 + pan.dx, top = (H - dh) / 2 + pan.dy;
-    const zoomTo = (to, px = 0, py = 0) => { if (!size) return; const n = zoomAt(pv, s, to, px, py); pv.scale = to; pv.dx = n.dx; pv.dy = n.dy; };
+    const cxm = box.x + box.w / 2, cym = box.y + box.h / 2;
+    const left = cxm - dw / 2 + pan.dx, top = cym - dh / 2 + pan.dy;
+    const zoomTo = (to, px = 0, py = 0) => { if (!size) return; const m = zoomAt(pv, s, to, px, py); pv.scale = to; pv.dx = m.dx; pv.dy = m.dy; };
+    const stop = (f) => (_e, cx) => { cx.stop_propagation(); f(cx); cx.notify(); };
     // A click carries no place: the press before it does.
     const onPic = (p) => { if (!p) return true; const x = p.x / z, y = p.y / z; return x >= left && x < left + dw && y >= top && y < top + dh; };
-    const big = dw > W + 0.5 || dh > H + 0.5;
-    const view = div().id("pv-view").relative().w(W).h(H).overflow_hidden().when(big, (d) => d.cursor_grab())
+    const big = dw > box.w + 0.5 || dh > box.h + 0.5;
+    const view = div().id("pv-view").absolute().top(0).left(0).w(W).h(H).overflow_hidden().when(big, (d) => d.cursor_grab())
       .on_scroll_wheel((e, cx) => {
         if (!size) return;
         cx.stop_propagation();
         if (e.modifiers?.control) {
-          const lp = e.local_position ?? { x: W * z / 2, y: H * z / 2 };
-          if (e.delta.y) zoomTo(stepFrom(s, e.delta.y > 0 ? 1 : -1), lp.x / z - W / 2, lp.y / z - H / 2);
+          const lp = e.local_position ?? { x: cxm * z, y: cym * z };
+          if (e.delta.y) zoomTo(stepFrom(s, e.delta.y > 0 ? 1 : -1), lp.x / z - cxm, lp.y / z - cym);
         } else { pv.dx += e.delta.x / z; pv.dy += e.delta.y / z; }
         cx.notify();
       })
@@ -972,24 +971,68 @@ export default class Chat extends View {
         if (!moved && !onPic(at)) this.closePreview(cx);
       })
       .child(rel && size ? image(rel).absolute().left(left).top(top).w(dw).h(dh)
-        : rel ? image(rel).w(W).h(H)
-        : div().w(W).h(H).flex().items_center().justify_center().text_size(fs(13)).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture"));
-    const zoomBtn = (id, name, dir, tip) => btn(id, name, (_e, cx) => { cx.stop_propagation(); zoomTo(stepFrom(s, dir)); cx.notify(); }, tip);
-    return v_flex().id("preview").absolute().top(0).left(0).size_full().bg("#000000d9").items_center()
+        : div().absolute().left(box.x).top(box.y).w(box.w).h(box.h).flex().items_center().justify_center()
+          .child(rel ? image(rel).size_full() : div().text_size(fs(13)).text_color(t.dim).child(rel === null ? "Loading…" : "Can't show this picture")));
+    // Round buttons, dark enough to show over a bright picture; one that can't go further stays
+    // where it is, dimmed and dead.
+    const round = (id, name, d, f, tip, off = false) => div().id(id).size(d).rounded(d / 2).flex_none().bg("#232327e6").flex().items_center().justify_center()
+      .when(off, (b) => b.opacity(0.4).on_click((_e, cx) => cx.stop_propagation()))
+      .when(!off, (b) => b.cursor_pointer().hover((x) => x.bg("#ffffff2e")).tooltip(tip).on_click(f))
+      .child(icon(name, 18, "#ededf0"));
+    const go = (d) => stop(() => { const to = pageTo(pv.at, n, d); if (to !== pv.at) { pv.at = to; pv.scale = null; pv.dx = pv.dy = 0; } });
+    const name = pv.label ?? String(path).split(/[\\/]/).pop();
+    const fade = globalThis.window.paint_path(PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build(),
+      Background.linear_gradient(180, "#000000b3", "#00000000")).absolute().top(0).left(0).size_full();
+    const topBar = h_flex().absolute().top(0).left(0).w(W).h(64).pl(28).pr(14).gap(12).items_center()
+      .child(fade)
+      .child(div().min_w(0).truncate().text_size(fs(15)).font_weight(500).text_color("#ededf0").child(name))
+      .when(many, (h) => h.child(div().flex_none().text_size(fs(15)).text_color(t.muted).child(`${pv.at + 1} / ${n}`)))
+      .child(div().flex_1())
+      .when(window()?.platform === "windows", (h) => h.child(round("pv-open", "external-link", 38, stop(() => { exec("explorer.exe", [String(path).replace(/\//g, "\\")]).catch(() => null); }), "Open in the default app")))
+      .child(round("pv-x", "x", 38, stop((cx) => this.closePreview(cx)), "Close (Esc)"));
+    const side = (id, name, d, x) => div().absolute().top(H / 2 - 24).left(x).child(round(id, name, 48, go(d), d < 0 ? "Previous (←)" : "Next (→)", pageTo(pv.at, n, d) === pv.at));
+    const pill = h_flex().absolute().bottom(20).left(0).w(W).justify_center().child(h_flex().id("pv-zoom").h(48).px(5).gap(4).items_center().rounded(24)
+      .bg("#202024f0").border_1().border_color("#ffffff17").on_click((_e, cx) => cx.stop_propagation())
+      .child(round("pv-out", "minus", 38, stop(() => zoomTo(stepFrom(s, -1))), "Zoom out (Ctrl+wheel)", !size))
+      .child(div().id("pv-pct").w(52).h(38).rounded(19).flex().items_center().justify_center().text_size(fs(15)).font_weight(500).text_color("#e6e6ea")
+        .when(Boolean(size), (d) => d.cursor_pointer().hover((x) => x.bg("#ffffff1a")).tooltip("Actual size (0)").on_click(stop(() => zoomTo(1))))
+        .child(size ? `${Math.round(s * 100)}%` : "–"))
+      .child(round("pv-in", "plus", 38, stop(() => zoomTo(stepFrom(s, 1))), "Zoom in (Ctrl+wheel)", !size))
+      .child(div().w(1).h(24).mx(4).bg("#ffffff24"))
+      .child(round("pv-fit", "fullscreen-off", 38, stop(() => { pv.scale = null; pv.dx = pv.dy = 0; }), "Fit to window (F)", !size)));
+    return div().id("preview").absolute().top(0).left(0).size_full().bg("#000000d9").track_focus(this.pvFocus)
+      .on_key_down((e, cx) => { if (this.previewKey(e.keystroke ?? e.key, cx)) cx.stop_propagation(); })
       .on_click((_e, cx) => this.closePreview(cx))
       .on_scroll_wheel((_e, cx) => cx.stop_propagation())
       .child(view)
-      .child(h_flex().h(BAR).pb(16).gap(10).items_center().text_size(fs(12)).text_color(t.muted)
-        .when(many, (h) => h.child(btn("pv-prev", "chevron-left", go(-1), "Previous")))
-        .child(div().max_w(360).truncate().child(`${many ? `${pv.at + 1} / ${pv.paths.length} · ` : ""}${pv.label ?? String(path).split(/[\\/]/).pop()}`))
-        .when(Boolean(size), (h) => h.child(h_flex().gap(4).items_center()
-          .child(zoomBtn("pv-out", "minus", -1, "Zoom out (Ctrl+wheel)"))
-          .child(div().id("pv-pct").w(52).h(32).rounded(16).flex().items_center().justify_center().cursor_pointer().hover((x) => x.bg(t.raised)).text_color(t.foreground)
-            .tooltip("Actual size").on_click((_e, cx) => { cx.stop_propagation(); zoomTo(1); cx.notify(); }).child(`${Math.round(s * 100)}%`))
-          .child(zoomBtn("pv-in", "plus", 1, "Zoom in (Ctrl+wheel)"))
-          .child(btn("pv-fit", "fullscreen-off", (_e, cx) => { cx.stop_propagation(); pv.scale = null; pv.dx = pv.dy = 0; cx.notify(); }, "Fit to window"))))
-        .when(window()?.platform === "windows", (h) => h.child(btn("pv-open", "external-link", (_e, cx) => { cx.stop_propagation(); exec("explorer.exe", [String(path).replace(/\//g, "\\")]).catch(() => null); }, "Open in the picture viewer")))
-        .child(btn("pv-x", "x", (_e, cx) => { cx.stop_propagation(); this.closePreview(cx); }, "Close (Esc)")));
+      .child(topBar)
+      .when(many, (d) => d.child(side("pv-prev", "chevron-left", -1, 24)).child(side("pv-next", "chevron-right", 1, W - 72)))
+      .child(pill);
+  }
+
+  /** The large view's keys: Esc closes, ← → step (no wrapping), 0 is 100%, F fits. */
+  previewKey(k, cx) {
+    const pv = this.preview;
+    if (!pv) return false;
+    if (k === "escape") { this.closePreview(cx); return true; }
+    if (k === "left" || k === "right") {
+      const to = pageTo(pv.at, pv.paths.length, k === "right" ? 1 : -1);
+      if (to !== pv.at) { pv.at = to; pv.scale = null; pv.dx = pv.dy = 0; cx.notify(); }
+      return true;
+    }
+    if (k === "0" || k === "f") {
+      if (k === "f") { pv.scale = null; pv.dx = pv.dy = 0; }
+      else if (pv.sizes.get(pv.paths[pv.at])) {
+        // 100% about the middle of the picture as it shows now.
+        const box = frameBox(Math.max(160, this.W), Math.max(160, this.H), pv.paths.length > 1);
+        const size = pv.sizes.get(pv.paths[pv.at]);
+        const s = pv.scale ?? fitScale(size, box.w, box.h);
+        const m = zoomAt(pv, s, 1, 0, 0); pv.scale = 1; pv.dx = m.dx; pv.dy = m.dy;
+      }
+      cx.notify();
+      return true;
+    }
+    return false;
   }
 
   copy(id, text, cx) {
@@ -1080,13 +1123,16 @@ export default class Chat extends View {
   beginToggle(key, cx) {
     const at = this.lastShown.findIndex((x) => x.it.key === key);
     if (at < 0) return;
-    this.pinned = false;   // the row stays where it is; nothing is scrolled to the end under it
-    this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240 };
+    // The row stays where it is (nothing is scrolled to the end under it), unless what opens runs
+    // off the bottom (animate follows it) or a list held at the end closes a row (it stays there).
+    this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240, pinned: this.pinned };
+    this.pinned = false;
   }
 
   /** One frame of an open/close (flow.js frameOf): rows from the clicked one to the first that
-   *  didn't change, eased from their old heights; rows gone shrink away in place. A frame a
-   *  display tick while it runs; nothing after. */
+   *  didn't change, eased from their old heights; rows gone shrink away in place. The next frame
+   *  is asked for at once (the window draws at the display's pace; a 16 ms timer is two of
+   *  Windows' 15.6 ms ticks, 30 frames a second); nothing after. */
   animate(shown, cx) {
     const a = this.anim;
     if (!a) return shown;
@@ -1111,9 +1157,22 @@ export default class Chat extends View {
     const p = a.at == null ? 0 : Math.min(1, (Date.now() - a.at) / a.ms);
     const f = frameOf(rows, p);
     const out = rows.map((r, i) => ({ ...r.x, slot: f[i].h, o: f[i].o, anim: true }));
-    if (p >= 1) this.anim = null;
-    else cx.timer.after(16, (cx) => cx.notify());
-    return [...shown.slice(0, start), ...out, ...shown.slice(end)];
+    const res = [...shown.slice(0, start), ...out, ...shown.slice(end)];
+    const grow = rows.reduce((d, r) => d + r.to - r.from, 0) > 0;
+    if (grow) this.follow(res, start, start + out.length, cx);
+    else if (a.pinned) this.pinned = true;
+    if (p >= 1) { this.anim = null; this.wheel(cx); }
+    else cx.timer.after(0, (cx) => cx.notify());
+    return res;
+  }
+
+  /** While rows open (res[start..stop) the opening region): what runs off the bottom is followed
+   *  down (flow.js followTo). */
+  follow(res, start, stop, cx) {
+    const z = this.z || 1, V = this.list.viewport_size().height / z, O = this.list.offset().y / z;
+    const k = followTo(res.map((x) => x.slot), start, stop, O, V);
+    if (k < 0) return;
+    try { this.list.scroll_to_item(k, "top"); } catch { cx.timer.after(0, () => this.list.scroll_to_item(k, "top")); }
   }
 
   /** Every drawn height measured again. The measuring wrappers get new ids: one keeping its id

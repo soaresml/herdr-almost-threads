@@ -475,9 +475,11 @@ English.
   redraws at once. The face is the layout's UI font (Herdr's Geist unless the person set
   `ui_font`: the layout sets none); Chinese falls back to Windows' own (Microsoft JhengHei UI on
   Traditional Chinese Windows; a font list can't be given). Code is in the terminal's
-  `font_family`. Inline code: TextView draws its rounded background tight to the letters, so
-  `padCode` puts a space inside each span (a no-break one before, so a wrap never leaves it alone);
-  its size is always 0.8 of the text (TextView's, not settable). A reply is drawn one TextView per
+  `font_family`. Inline code: TextView draws a faint rounded background tight to the letters,
+  so each span (`codeSpans`) gets `highlight_range` in what it sits on 24 lighter (`codeTint`;
+  darker on a light theme), square and as tall as the line; TextView's own shows 3 px past it on
+  either side. No space is put inside: any space there takes a whole cell of the code font. Its
+  size is always 0.8 of the text, its colour the text's (TextView's, not settable). A reply is drawn one TextView per
   paragraph, list, table or heading (`mdChunks`, from ChmaraX/herdr-chat), 12 px apart, 20 above a
   heading and 6 under it (TextView's own gap is under half a line). TeX math (`$…$`, `$$…$$` on
   one line) shows as inline code, its source (`mathCode`: TextView draws no math, and `_` inside
@@ -527,12 +529,18 @@ English.
     pictures as 168×112 thumbnails (radius 10), each where its "[Image k]" mark
     is (sent from here), else over the text. A click on a picture (only on one: the list gives a
     click no place, so the press's place, the scroll and each part's measured size tell which,
-    `pics.js` `picAt`) shows it large over the chat (`#000000d9`; the picture fits 60 px in from
-    the sides; a 64 px bar under it: ‹ › and "1 / 2 · name", − 100% + and `fullscreen-off` Fit,
-    Open in the picture viewer on Windows, ✕). Ctrl+wheel zooms at the pointer (10% to 800%, in
-    steps), the percentage goes back to 100%, Fit never enlarges; zoomed past the layer, the
-    picture uses the whole layer and moves with a drag or the wheel. Esc or a click on the dark
-    closes it (that click opens nothing under it for 0.5 s). A message sent from
+    `pics.js` `picAt`) shows it large over the chat (`#000000d9`). At the top a 64 px bar fading
+    down from `#000000b3`: the name (15 px, 500, `#ededf0`) and "1 / 3" in `muted` 28 px in; on
+    the right Open in the default app (`external-link`, Windows) and ✕, 38 px round buttons
+    (`#232327e6`, 18 px icons). With more than one picture, ‹ › as 48 px round buttons 24 px in
+    from the sides, halfway down; the first's ‹ and the last's › stay, at 40%, and do nothing. At
+    the bottom, centred 20 px up, a 48 px pill (`#202024f0`, 1 px `#ffffff17`): − 100% + | Fit
+    (`fullscreen-off`). The picture fits in what the bars leave (84 px from the top, 96 from the
+    bottom, 96 from the sides with ‹ ›, else 40: `frameBox`), never enlarged; Ctrl+wheel zooms at
+    the pointer (10% to 800%, in steps), the percentage goes back to 100%; zoomed past that, it
+    moves under the bars with a drag or the wheel. The layer takes the keyboard: Esc closes, ← →
+    step (no wrapping), 0 is 100%, F fits. Esc or a click on the dark closes it (that click opens
+    nothing under it for 0.5 s), and the composer has the keyboard again. A message sent from
     here shows at once at 60% with Sending… until the log has it (2 minutes at most); a steered one
     says "Steered · Claude reads it at its next step" and stays while Claude works. Once Claude
     reads a steer, it shows where it landed, splitting that turn.
@@ -592,7 +600,11 @@ English.
   - Opening or closing a row (a fold, a tool, a group, a card, a mermaid source) leaves the
     clicked row where it is (the list lets go of the end): rows from it down to the first
     unchanged one ease from their old heights to their new (240 ms, ease-out cubic), new ones grow
-    from nothing and fade in, gone ones shrink and fade out. Frames are drawn only while it runs.
+    from nothing and fade in, gone ones shrink and fade out. What opens past the bottom is
+    followed down with it until its bottom shows, the clicked row going no higher than the top
+    (`followTo`); closing at the end stays at the end; ending at the end holds it there again.
+    Frames are drawn only while it runs, each asking for the next at once (the window's pace:
+    a 16 ms timer is two of Windows' 15.6 ms ticks, 30 frames a second).
     Measuring wrappers carry a generation in their id (`forget`): when every height is measured
     again (a new width, Herdr's text settings), a wrapper keeping its id and size would report
     nothing.

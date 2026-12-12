@@ -20,61 +20,68 @@ export const scaled = (n, k) => Math.round(n * k * 2) / 2;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 /**
- * Inline code with a space of room inside its background: Herdr's TextView draws the background
- * tight to the letters. The space in front is a no-break space (a plain one would let the line
- * break between it and the code, leaving an empty patch at the line's end), the one after plain;
- * a code span starting with a no-break space keeps both (CommonMark strips plain ones only).
- * Copying a code span alone trims both; fenced blocks stay as they are.
+ * Where the inline code spans are in Markdown: [start, end) offsets (UTF-16, as `highlight_range`
+ * takes them), backticks included. Fenced and indented code blocks have none. Herdr's TextView
+ * draws inline code on a faint background tight to the letters, with no setting for its colour
+ * or room; timeline.js paints a lighter one over each span (rich.js codeTint). Room inside the
+ * span can't be narrowed: any space character in it takes a whole cell of the code font.
  */
-export function padCode(md) {
+export function codeSpans(md) {
   const s = String(md ?? "");
-  if (!s.includes("`")) return s;
   const out = [];
-  let para = [], fence = null;
-  const flush = () => { if (para.length) out.push(padSpans(para.join("\n"))); para = []; };
+  if (!s.includes("`")) return out;
+  let para = null, fence = null, at = 0;
+  const flush = () => { if (para != null) spansIn(s.slice(para, at - 1), para, out); para = null; };
   for (const line of s.split("\n")) {
+    const start = at;
+    at += line.length + 1;
     if (fence) {
-      out.push(line);
       const f = FENCE.exec(line);
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.trim().slice(f[1].length).trim()) fence = null;
       continue;
     }
     const f = FENCE.exec(line);
-    if (f) { flush(); fence = f[1]; out.push(line); continue; }
-    if (!line.trim()) { flush(); out.push(line); continue; }
-    para.push(line);
+    if (f) { flush(); fence = f[1]; continue; }
+    if (!line.trim()) { flush(); continue; }
+    if (para == null && /^(?: {4}|\t)/.test(line)) continue;
+    if (para == null) para = start;
   }
+  at = s.length + 1;
   flush();
-  return out.join("\n");
+  return out;
 }
 
-/** The code spans in one paragraph, padded (a run of n backticks closes at the next run of n). */
-function padSpans(p) {
-  let out = "", i = 0;
+/** The code spans in one paragraph `p` starting at `base` (a run of n backticks closes at the next run of n). */
+function spansIn(p, base, out) {
+  let i = 0;
   while (i < p.length) {
     const c = p[i];
-    if (c === "\\" && i + 1 < p.length) { out += p.slice(i, i + 2); i += 2; continue; }
-    if (c !== "`") { out += c; i++; continue; }
+    if (c === "\\" && i + 1 < p.length) { i += 2; continue; }
+    if (c !== "`") { i++; continue; }
     let j = i;
     while (p[j] === "`") j++;
-    const ticks = p.slice(i, j);
+    const n = j - i;
     let k = j, close = -1;
     while (k < p.length) {
       if (p[k] !== "`") { k++; continue; }
       let e = k;
       while (p[e] === "`") e++;
-      if (e - k === ticks.length) { close = k; break; }
+      if (e - k === n) { close = k; break; }
       k = e;
     }
-    if (close < 0) { out += ticks; i = j; continue; }
-    const body = p.slice(j, close);
-    const flat = body.replace(/\n/g, " ");
-    if (!flat.trim()) { out += ticks + body + ticks; i = close + ticks.length; continue; }
-    const shown = flat.length > 1 && flat[0] === " " && flat[flat.length - 1] === " " ? body.slice(1, -1) : body;
-    out += `${ticks}\u00a0${shown} ${ticks}`;
-    i = close + ticks.length;
+    if (close < 0) { i = j; continue; }
+    if (p.slice(j, close).trim()) out.push([base + i, base + close + n]);
+    i = close + n;
   }
-  return out;
+}
+
+/** The background painted under inline code: 24 lighter than `bg` (darker on a light theme). */
+export function codeTint(bg) {
+  const m = /^#([0-9a-f]{6})/i.exec(String(bg ?? ""));
+  if (!m) return "#ffffff17";
+  const v = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  const d = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 140 ? -24 : 24;
+  return `#${v.map((x) => Math.max(0, Math.min(255, x + d)).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /**

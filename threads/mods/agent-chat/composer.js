@@ -4,10 +4,10 @@
 // virtual list: the permission waiting on a tool, the plan to approve, the queued messages.
 // Drawing only: every handler calls back into the view (main.js).
 import { div, svg, PathBuilder } from "gpui-kit";
-import { v_flex, h_flex, Textarea, Input, TextView } from "gpui-base";
+import { v_flex, h_flex, Textarea, Input } from "gpui-base";
 import { icon, ICON } from "./ui.js";
 import { shortPath } from "./text.js";
-import { MONO, C, fs, lh, padOnce } from "./timeline.js";
+import { MONO, C, fs, lh, markdown } from "./timeline.js";
 import { level, tokens, clock, countdown } from "./meter.js";
 
 const kbd = (t, s) => div().flex_none().px(4).min_w(18).h(16).rounded(4).border_1().border_b_2().border_color(t.input)
@@ -138,7 +138,7 @@ export function askDrawer(view, t) {
       .child(kbd(t, `Alt+${i + 1}`));
   });
   const body = v_flex().px(14).pb(2)
-    .child(div().pt(2).pb(6).child(TextView.markdown(`askq-${tool.id}-${st.q}`, padOnce(q.question)).w_full().text_size(fs(14)).line_height(lh(22.4)).text_color("#ececefd9")))
+    .child(div().pt(2).pb(6).child(markdown(`askq-${tool.id}-${st.q}`, q.question, t.popover).w_full().text_size(fs(14)).line_height(lh(22.4)).text_color("#ececefd9")))
     .children(opts)
     .when(q.multiSelect, (v) => v.child(div().pt(4).text_size(fs(11)).text_color(t.dim).child("Choose any; type below to add your own.")));
   return drawerFrame(view, t, "ask", st.closed ? [head] : [head, body]);
@@ -339,7 +339,7 @@ export function planCard(view, t, w) {
     .child(v_flex().w_full().rounded(16).border_1().border_color("#ffffff1a").bg(t.surface).px(20).py(18)
       .child(h_flex().gap(8).items_center().text_size(fs(14)).font_weight(500).child(icon("list-todo", 14, t.muted)).child("Plan"))
       .child(div().id("plan-body").mt(12).max_h(open ? 420 : 300).overflow_y_scroll()
-        .child(TextView.markdown(`plan-${x.id}-${open ? 1 : 0}`, padOnce(shown.join("\n"))).w_full().text_size(fs(14)).line_height(lh(22.75)).text_color(C.prose)))
+        .child(markdown(`plan-${x.id}-${open ? 1 : 0}`, shown.join("\n"), t.surface).w_full().text_size(fs(14)).line_height(lh(22.75)).text_color(C.prose)))
       .when(long, (v) => v.child(h_flex().mt(8).justify_center().child(h_flex().id("plan-more").h(28).px(10).gap(6).items_center().rounded(7)
         .border_1().border_color(t.input).text_size(fs(12)).cursor_pointer().hover((s) => s.bg(t.raised))
         .on_click((_e, cx) => { if (open) view.open.delete(`plan:${x.id}`); else view.open.add(`plan:${x.id}`); cx.notify(); })

@@ -9,7 +9,7 @@ import { icon, ICON } from "./ui.js";
 import { imageParts } from "./content.js";
 import { THUMB } from "./pics.js";
 import { duration, colorLine, splitMarkdown, shortPath, baseName } from "./text.js";
-import { fontFrom, scaled, padCode, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
+import { fontFrom, scaled, codeSpans, codeTint, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
 import { isMermaid, mmdColors, fitDiagram } from "./mermaid.js";
 
 /** An element id from a key: letters, digits, - and _ only (with "|" or ":" in an id, sizes and
@@ -31,12 +31,18 @@ export const font = () => F;
 export const fs = (n) => scaled(n, F.k);
 export const lh = (n) => `${scaled(n, F.k)}px`;
 const TEXT = () => F.size, LH = () => `${F.lh}px`;
-// Prepared once per text (math as code, then code padded), not on every frame.
-const padded = new Map();
-export function padOnce(text) {
-  let v = padded.get(text);
-  if (v === undefined) { if (padded.size > 600) padded.clear(); v = padCode(mathCode(text)); padded.set(text, v); }
+// Prepared once per text (math as code, then where the code spans are), not on every frame.
+const prepared = new Map();
+function prepOnce(text) {
+  let v = prepared.get(text);
+  if (v === undefined) { if (prepared.size > 600) prepared.clear(); const md = mathCode(text); v = { md, spans: codeSpans(md) }; prepared.set(text, v); }
   return v;
+}
+/** Markdown in a TextView, its inline code on a lighter background than `on`, what it sits on. */
+export function markdown(id, text, on) {
+  const { md, spans } = prepOnce(text);
+  const tint = codeTint(on);
+  return spans.reduce((tv, [s, e]) => tv.highlight_range(s, e, tint), TextView.markdown(id, md));
 }
 const OUT_LINES = 12;                         // a tool's output shown when opened
 const CODE_LINES = 80;                        // a code block's lines drawn
@@ -182,9 +188,9 @@ export function skeleton(t, w) {
 const bubble = (t, w) => v_flex().max_w(Math.floor(w * 0.8)).bg(t.popover).rounded(16).p(12).gap(8)
   .text_size(TEXT()).line_height(LH()).text_color(t.foreground);
 // Markdown in a TextView (its inline code is always 0.8 of `size`, in the terminal's font). `html`
-// false shows tags as text.
-const mdView = (id, text, t, size = TEXT(), lh = LH(), color = null, html = true) =>
-  TextView.markdown(id, padOnce(text)).w_full().text_size(size).line_height(lh).text_color(color ?? t.foreground).raw_html(html);
+// false shows tags as text; `on`: the background it sits on.
+const mdView = (id, text, t, size = TEXT(), lh = LH(), color = null, html = true, on = t.canvas) =>
+  markdown(id, text, on).w_full().text_size(size).line_height(lh).text_color(color ?? t.foreground).raw_html(html);
 /** An answer's prose as its pieces (rich.js mdChunks), with our space between them. */
 function prose(id, text, t, color) {
   const parts = mdChunks(text);
@@ -245,7 +251,7 @@ function drawBody(view, it, t, w) {
           .child(icon("message-circle", 14, t.dim)).child(div().flex_none().text_color(t.foreground).child(who))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(it.open ? "" : first))
           .child(chevron(it.open, 14, t.dim)))
-        .when(it.open, (v) => v.child(mdView(`hc-${it.key}`, r.text, t, TEXT(), LH(), null, false))));
+        .when(it.open, (v) => v.child(mdView(`hc-${it.key}`, r.text, t, TEXT(), LH(), null, false, t.popover))));
     }
     case "cmd-user": {
       const r = it.r;
@@ -267,7 +273,7 @@ function drawBody(view, it, t, w) {
           .when(long, (h) => h.child(h_flex().gap(4).text_size(fs(12)).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
             .child(it.open ? "Show less" : `Show all ${lines.length} lines`).child(chevron(it.open, 12)))))
         .child(o.md != null
-          ? mdView(`cmd-${r.key}-${it.open ? 1 : 0}`, shown.join("\n"), t, fs(13), lh(20), null, false)
+          ? mdView(`cmd-${r.key}-${it.open ? 1 : 0}`, shown.join("\n"), t, fs(13), lh(20), null, false, t.surface)
           : v_flex().font_family(MONO()).text_size(fs(12.5)).line_height(lh(20)).text_color(t.muted).w_full().min_w(0).children(shown.map((l) => div().w_full().min_w(0).child(l || " "))));
     }
     case "bash": {

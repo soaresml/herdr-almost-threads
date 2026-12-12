@@ -18,9 +18,9 @@ import { sendText, sendCommand, answer, interrupt, messageText, askKeys, answerA
 import { contentToMessage, messageToContent, imageParts } from "../threads/mods/agent-chat/content.js";
 import { contextWindow, contextInfo, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/agent-chat/providers/claude/usage.js";
 import { level, tokens, clock, countdown } from "../threads/mods/agent-chat/meter.js";
-import { plainMd, padCode, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/agent-chat/rich.js";
-import { stemOf, runStart, measureOrder, centerFor, ease, frameOf } from "../threads/mods/agent-chat/flow.js";
-import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt } from "../threads/mods/agent-chat/pics.js";
+import { plainMd, codeSpans, codeTint, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/agent-chat/rich.js";
+import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, followTo } from "../threads/mods/agent-chat/flow.js";
+import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "../threads/mods/agent-chat/pics.js";
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/agent-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/agent-chat/mermaid.js";
 import { parseCatalog, opensInTerminal, frontmatter, fallbackCatalog, withFound } from "../threads/mods/agent-chat/providers/claude/catalog.js";
@@ -507,20 +507,28 @@ check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up
 }
 
 // Text: inline code padding and the text settings (rich.js)
-check("pad: a code span gets a space inside", padCode("run `npm install` now"), "run `\u00a0npm install ` now");
-check("pad: several spans, none spanning", padCode("`a` and `b`"), "`\u00a0a ` and `\u00a0b `");
-check("pad: double backticks keep a backtick inside", padCode("`` a`b ``"), "``\u00a0a`b ``");
-check("pad: a span already spaced shows one space", padCode("` x `"), "`\u00a0x `");
-check("pad: escaped backticks are text", padCode("a \\`b\\` c"), "a \\`b\\` c");
-check("pad: an unclosed backtick stays", padCode("it's `open"), "it's `open");
-check("pad: a run of other length doesn't close", padCode("`a``b`"), "`\u00a0a``b `");
-check("pad: only spaces stay as they are", padCode("`  `"), "`  `");
-check("pad: fenced code untouched", padCode("x `y`\n```js\nlet a = `t`;\n```\nz `w`"), "x `\u00a0y `\n```js\nlet a = `t`;\n```\nz `\u00a0w `");
-check("pad: tilde fence untouched", padCode("~~~\n`k`\n~~~"), "~~~\n`k`\n~~~");
-check("pad: a span doesn't cross a blank line", padCode("a `b\n\nc` d"), "a `b\n\nc` d");
-check("pad: a span across a line break", padCode("a `b\nc` d"), "a `\u00a0b\nc ` d");
-check("pad: no backticks, same text", padCode("plain **bold**"), "plain **bold**");
-check("pad: list items", padCode("- use `x`\n- and `y`"), "- use `\u00a0x `\n- and `\u00a0y `");
+const sp = (md) => codeSpans(md).map(([s, e]) => md.slice(s, e));
+check("spans: a code span, backticks included", sp("run `npm install` now"), ["`npm install`"]);
+check("spans: offsets", codeSpans("a `b` c"), [[2, 5]]);
+check("spans: several", sp("`a` and `b`"), ["`a`", "`b`"]);
+check("spans: double backticks keep a backtick inside", sp("`` a`b ``"), ["`` a`b ``"]);
+check("spans: escaped backticks are text", sp("a \\`b\\` c"), []);
+check("spans: an unclosed backtick", sp("it's `open"), []);
+check("spans: a run of other length doesn't close", sp("`a``b`"), ["`a``b`"]);
+check("spans: only spaces is none", sp("`  `"), []);
+check("spans: none in fenced code", sp("x `y`\n```js\nlet a = `t`;\n```\nz `w`"), ["`y`", "`w`"]);
+check("spans: none in a tilde fence", sp("~~~\n`k`\n~~~"), []);
+check("spans: none in an indented block", sp("text\n\n    `k` code\n\nmore `m`"), ["`m`"]);
+check("spans: an indented line continuing a paragraph", sp("text\n    `k` more"), ["`k`"]);
+check("spans: a span doesn't cross a blank line", sp("a `b\n\nc` d"), []);
+check("spans: a span across a line break", sp("a `b\nc` d"), ["`b\nc`"]);
+check("spans: at the very start and end", sp("`x`"), ["`x`"]);
+check("spans: list items", sp("- use `x`\n- and `y`"), ["`x`", "`y`"]);
+check("spans: after a CJK line, UTF-16 offsets", sp("狀態列從 `mods/` 換到 `x` 😀 `y`"), ["`mods/`", "`x`", "`y`"]);
+check("tint: 24 lighter on dark", codeTint("#111113"), "#29292b");
+check("tint: alpha ignored", codeTint("#111113ff"), "#29292b");
+check("tint: darker on light", codeTint("#f4f4f5"), "#dcdcdd");
+check("tint: not a colour", codeTint(null), "#ffffff17");
 check("font: unset is 14 / 400", fontFrom({}), { size: 14, weight: 400, k: 1, lh: 22.75, key: "14/400//" });
 check("font: the terminal's 15 / 500", (({ size, weight, lh }) => [size, weight, lh])(fontFrom({ font_size: 15, font_weight: 500 })), [15, 500, 24.5]);
 check("font: out of range is clamped", (({ size, weight }) => [size, weight])(fontFrom({ font_size: 99, font_weight: 2000 })), [28, 900]);
@@ -620,6 +628,10 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("flow: a frame", frameOf([{ from: 0, to: 100, fade: "in" }, { from: 80, to: 0, fade: "out" }, { from: 24, to: 120, fade: null }], 1),
     [{ h: 100, o: 1 }, { h: 0, o: 0 }, { h: 120, o: 1 }]);
   check("flow: halfway is past half (ease-out)", frameOf([{ from: 0, to: 100, fade: "in" }], 0.5)[0].h > 50, true);
+  check("flow: what opens fits, nothing moves", followTo([100, 100, 50, 40], 2, 4, 0, 300), -1);
+  check("flow: what opens runs off the bottom, followed to its end", followTo([100, 100, 50, 200], 2, 4, 0, 300), 3);
+  check("flow: taller than the view, the clicked row goes no higher than the top", followTo([100, 100, 50, 100, 100, 400], 2, 6, 0, 300), 4);
+  check("flow: already scrolled far enough", followTo([100, 100, 50, 200], 2, 4, 200, 300), -1);
 }
 
 {
@@ -646,6 +658,10 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("pics: fit shrinks", fitScale({ w: 1600, h: 600 }, 800, 600), 0.5);
   check("pics: steps", [stepFrom(0.5, 1), stepFrom(0.6, 1), stepFrom(0.6, -1), stepFrom(8, 1), stepFrom(0.1, -1)], [0.67, 0.67, 0.5, 8, 0.1]);
   check("pics: pan held to the edges", clampPan(500, -500, 1000, 400, 800, 600), { dx: 100, dy: 0 });
+  check("pics: the frame keeps clear of the bars and page buttons", frameBox(1000, 700, true), { x: 96, y: 84, w: 808, h: 520 });
+  check("pics: one picture, no page buttons", frameBox(1000, 700, false), { x: 40, y: 84, w: 920, h: 520 });
+  check("pics: a tiny layer keeps some room", frameBox(100, 100, true).w, 60);
+  check("pics: paging stops at the ends", [pageTo(0, 3, -1), pageTo(2, 3, 1), pageTo(1, 3, 1), pageTo(0, 1, 1)], [0, 2, 2, 0]);
   check("pics: zoom keeps the point under the pointer", zoomAt({ dx: 0, dy: 0 }, 1, 2, 100, 50), { dx: -100, dy: -50 });
 }
 
