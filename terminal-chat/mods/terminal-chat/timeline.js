@@ -260,9 +260,10 @@ function drawBody(view, it, t, w) {
     }
     case "cmd-user": {
       const r = it.r;
-      // A long path or word in it wraps inside the bubble (min_w 0 lets the text shrink to it).
-      return v_flex().w_full().items_end().gap(4).child(bubble(t, w).child(h_flex().min_w(0).gap(6).items_center()
-        .when(r.skill, (h) => h.child(icon("sparkles", 14, t.muted)))
+      // A long path or word in it wraps inside the bubble (min_w 0 lets the text shrink to it); the
+      // skill's ✦ sits 8 px before it, centred on its first line.
+      return v_flex().w_full().items_end().gap(4).child(bubble(t, w).child(h_flex().min_w(0).gap(8).items_start()
+        .when(r.skill, (h) => h.child(div().flex_none().h(F.lh).flex().items_center().child(icon("sparkles", 14, t.muted))))
         .child(div().flex_1().min_w(0).font_family(MONO()).text_size(TS.ui()).child(`${r.name}${r.args ? " " + r.args : ""}`))));
     }
     case "cmd": {

@@ -531,8 +531,10 @@ English.
   (`providers/claude.js`, its files in `providers/claude/`): `findSession` and `Log`
   (`reader.js`, `read.*`), `buildTimeline`, `askQuestions`, `modelLabel` (`parse.js`), `screen`
   (`live.js`: question, spinner, status lines, prompt), `send` (`send.js`), `commands` (`ask`:
-  Claude Code's `initialize` via `probe.cjs`; `scan`: the skill and command folders;
-  `catalog.js`), `usage` (`relay.js`, `usage.js`, `usage-relay.*`). What any agent's chat uses
+  Claude Code's `initialize` via `probe.cjs`, with `--chrome` when Claude in Chrome is on by default,
+  asked again 8 s in for the MCP servers' prompts; `catalog.js` adds the built-ins only the
+  interactive app has and hides those its menu hides, so the list is the terminal's; `scan`: the
+  skill and command folders), `usage` (`relay.js`, `usage.js`, `usage-relay.*`). What any agent's chat uses
   is outside: `text.js` (paths, durations, Markdown parts, code colours), `menus.js` (the / and
   @ rows), `meter.js` (shares, token counts, times), `content.js` (pictures as `[Image k]`).
 - **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
@@ -559,7 +561,8 @@ English.
     here shows at once at 60% with Sending… until the log has it (2 minutes at most); a steered one
     says "Steered · Claude reads it at its next step" and stays while Claude works. Once Claude
     reads a steer, it shows where it landed, splitting that turn.
-  - A slash command: a bubble with the command in 13 px mono (`sparkles` before a skill); a local
+  - A slash command: a bubble with the command in 13 px mono (`sparkles` before a skill, 8 px
+    apart, centred on the first line when it wraps); a local
     command's output (/context, /cost…) under it as a card (`surface`, 1 px `border`, radius 12,
     12×10 px): `terminal`, its name, · Local command, then the output (Markdown at 13 px), cut to 8
     lines (never inside a table) with "Show all n lines". A `!command`: its bubble, then its output
@@ -744,7 +747,9 @@ English.
     Herdr's ease-out arrives sooner) and a sprung 6 px rise): the / menu (Commands, Skills, then those only
     mentioned in the description; each a 32 px row: name with the match in `accent`, argument hint
     in mono, what it does, its source, or Opens in terminal in `working`; ↑ ↓ choose and scroll
-    the list to the choice, Tab completes, Enter runs, Esc closes), the @ menu (the folder's
+    the list to the choice, Tab completes, Enter runs, Esc closes; a / after a space or line break
+    mid-sentence opens it with skills only, as Claude Code runs only those there, and Tab or a
+    click puts the name in; a / inside a word, https:// or C:/, opens nothing), the @ menu (the folder's
     files, the same keys), and Claude's question (AskUserQuestion: its
     header, 1/2 with arrows, fold, skip; radios or boxes in `accent`, each with Alt+n; the box is
     the own-words field). Chip cards: the model card (270 px, 14 px inside; the mock-up's direction B): a

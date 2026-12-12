@@ -81,13 +81,13 @@ export function slashMenu(view, t) {
       .when(!term && c.source !== "Built-in", (h) => h.child(div().flex_none().h(20).px(7).rounded(R.full).bg(t.hover).text_size(TS.tiny()).text_color(t.muted)
         .flex().items_center().child(c.source))));
   });
-  if (!m.items.length) rows.push(div().px(20).pt(14).pb(28).text_size(TS.meta()).text_color(t.dim).child(view.catalogLoading ? "Loading commands…" : "No matching command."));
+  if (!m.items.length) rows.push(div().px(20).pt(14).pb(28).text_size(TS.meta()).text_color(t.dim).child(view.catalogLoading ? "Loading commands…" : m.inline ? "No matching skill (commands work only at the start)." : "No matching command."));
   rows.push(h_flex().px(12).pt(6).gap(14).text_size(TS.tiny()).text_color(t.dim)
     .child(h_flex().gap(4).child(kbd(t, "↑")).child(kbd(t, "↓")).child("choose"))
-    .child(h_flex().gap(4).child(kbd(t, "Tab")).child("complete"))
-    .child(h_flex().gap(4).child(kbd(t, "Enter")).child("run"))
+    .child(h_flex().gap(4).child(kbd(t, "Tab")).child(m.inline ? "insert" : "complete"))
+    .when(!m.inline, (h) => h.child(h_flex().gap(4).child(kbd(t, "Enter")).child("run")))
     .child(h_flex().gap(4).child(kbd(t, "Esc")).child("close"))
-    .child(div().flex_1()).child(`${m.total} commands · ${m.items.length} match`));
+    .child(div().flex_1()).child(m.inline ? `Skills only mid-sentence · ${m.items.length} match` : `${m.total} commands · ${m.items.length} match`));
   keepInView(view, chosen);
   return drawerFrame(view, t, "slash", [v_flex().id("slash-list").max_h(288).overflow_y_scroll().track_scroll(view.menuScroll).children(rows.slice(0, -1)), rows.at(-1)]);
 }

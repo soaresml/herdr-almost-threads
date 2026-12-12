@@ -26,10 +26,8 @@ const TERMINAL = [
   ["doctor", "Check the installation"],
   ["help", "Commands and shortcuts"],
   ["feedback", "Send feedback"],
-  ["release-notes", "What's new"],
   ["statusline", "Set up the status line"],
   ["terminal-setup", "Set up Shift+Enter for new lines"],
-  ["vim", "Turn vim keys on or off"],
   ["btw", "Ask a side question without adding it to the conversation"],
   ["privacy-settings", "Privacy settings"],
   ["model", null, true],
@@ -39,7 +37,51 @@ const TERMINAL = [
   ["output-style", null, true],
   ["agents", null],
 ];
-const TERMINAL_MAP = new Map(TERMINAL.map(([n, d, bare]) => [n, { description: d, bare: Boolean(bare) }]));
+/** Built-in commands the terminal's / menu has that `claude -p` doesn't report (it leaves out what
+ *  only works in the interactive app), as read off Claude Code 2.1.346's menu: name, what it does,
+ *  whether it draws a screen in the terminal (`"bare"`: only without arguments), its argument. */
+const INTERACTIVE = [
+  ["access", "View the verification programs your account is in", true],
+  ["artifacts", "Browse your published and shared artifacts", true],
+  ["autofix-pr", "Monitor and autofix any issues with the current PR"],
+  ["background", "Send this session to the background and free the terminal"],
+  ["branch", "Create a branch of the current conversation at this point"],
+  ["bug", "Report a bug or share your session", true],
+  ["cd", "Move this session to a new working directory", false, "<path>"],
+  ["changelog", "View release notes", true],
+  ["chrome", "Open Claude in Chrome settings", true],
+  ["copy", "Copy the last response to the clipboard (/copy 2 for the one before)", false, "[n]"],
+  ["design-login", "Authorize design-system access for /design-sync", true],
+  ["desktop", "Continue the current session in Claude Desktop"],
+  ["diff", "Toggle the diff panel showing uncommitted changes", true],
+  ["exit", "Exit the CLI"],
+  ["fork", "Copy this conversation into a new background session"],
+  ["install-github-app", "Set up Claude GitHub Actions for a repository", true],
+  ["install-slack-app", "Install the Claude Slack app", true],
+  ["keybindings", "Open your keyboard shortcuts file"],
+  ["mobile", "Show a QR code to download the Claude mobile app", true],
+  ["plan", "Turn on plan mode or view the plan"],
+  ["powerup", "Learn Claude Code features in short lessons", true],
+  ["radio", "Listen to Claude FM lo-fi radio", true],
+  ["rate-limit-options", "Manage usage limits and upgrade options", true],
+  ["remote-control", "Control this session from your phone or claude.ai/code", true],
+  ["remote-env", "Choose the default environment for cloud agents", true],
+  ["scroll-speed", "Adjust mouse wheel scroll speed", true],
+  ["skills", "List available skills", true],
+  ["stickers", "Check Claude Code sticker availability", true],
+  ["subtask", "Send a subagent off with your full context", false, "<task>"],
+  ["teleport", "Resume a cloud session here", true],
+  ["tui", "Set the terminal UI renderer (classic | fullscreen)", "bare", "[classic|fullscreen]"],
+  ["upgrade", "Upgrade your plan for higher rate limits", true],
+  ["voice", "Toggle voice mode"],
+  ["web-setup", "Set up cloud sessions with your GitHub account", true],
+  ["ship", "Open a pull request if there is none, then watch it until it is merged or closed"],
+  ["steward", "Watch this branch's open pull request and handle what comes up"],
+];
+const TERMINAL_MAP = new Map([
+  ...TERMINAL.map(([n, d, bare]) => [n, { description: d, bare: Boolean(bare) }]),
+  ...INTERACTIVE.filter((x) => x[2]).map(([n, d, screen]) => [n, { description: d, bare: screen === "bare" }]),
+]);
 
 /** Whether a command opens a screen in the terminal: `/model` does, `/model sonnet` doesn't. */
 export function opensInTerminal(name, args = "") {
@@ -59,8 +101,14 @@ function sourceOf(c) {
   if (/:/.test(c.name)) return c.name.split(":")[0];
   return "App";
 }
-const cleanDescription = (c) => String(c.description ?? "").replace(/^\([^)]+\)\s*/, "").replace(/\s*\((user|project)\)\s*$/, "").trim();
-const isSkill = (c) => !c.builtin;
+// A bundled skill (claude-api, claude-in-chrome…) is built in but carries the short line the
+// terminal's menu shows (`menuDescription`); a built-in command has none.
+const cleanDescription = (c) => String(c.menuDescription || c.description || "").replace(/^\([^)]+\)\s*/, "").replace(/\s*\((user|project)\)\s*$/, "").trim();
+const isSkill = (c) => !c.builtin || Boolean(c.menuDescription);
+// Built-ins the answer has that the terminal's menu doesn't show.
+const HIDDEN = new Set(["heapdump", "workflow-launch-exec", "design-consent", "design-revoke"]);
+// An MCP server's prompt: "gitnexus:detect_impact (MCP)", typed as /gitnexus:detect_impact.
+const MCP = /\s*\(MCP\)$/;
 
 /**
  * The probe's answer as the menu's catalog: { commands: [{ name, description, hint, source,
@@ -72,14 +120,21 @@ export function parseCatalog(answer) {
   const seen = new Set();
   const commands = [];
   for (const c of a.commands ?? []) {
-    if (!c?.name || c.name.startsWith("__") || /^\(removed\)|^Renamed to /.test(c.description ?? "") || seen.has(c.name)) continue;
-    seen.add(c.name);
-    commands.push({ name: c.name, description: cleanDescription(c), hint: c.argumentHint ?? "", source: sourceOf(c), skill: isSkill(c),
-      terminal: TERMINAL_MAP.has(c.name) && !TERMINAL_MAP.get(c.name).bare, aliases: c.aliases ?? [] });
+    if (!c?.name || c.name.startsWith("__") || HIDDEN.has(c.name) || /^\(removed\)|^Renamed to /.test(c.description ?? "")) continue;
+    const mcp = MCP.test(c.name), name = c.name.replace(MCP, "");
+    if (seen.has(name)) continue;
+    seen.add(name);
+    commands.push({ name, description: cleanDescription(c), hint: c.argumentHint ?? "", source: mcp ? "MCP" : sourceOf(c), skill: !mcp && isSkill(c),
+      terminal: TERMINAL_MAP.has(name) && !TERMINAL_MAP.get(name).bare, aliases: c.aliases ?? [] });
   }
   for (const [name, description] of TERMINAL) {
     if (seen.has(name) || !description) continue;
+    seen.add(name);
     commands.push({ name, description, hint: "", source: "Built-in", skill: false, terminal: true, aliases: [] });
+  }
+  for (const [name, description, screen, hint] of INTERACTIVE) {
+    if (seen.has(name)) continue;
+    commands.push({ name, description, hint: hint ?? "", source: "Built-in", skill: false, terminal: screen === true, aliases: [] });
   }
   const models = (a.models ?? []).map((m) => ({ value: m.value, label: m.displayName ?? m.value, description: m.description ?? "", efforts: m.supportedEffortLevels ?? [] }));
   return { commands, models, agents: (a.agents ?? []).map((x) => ({ name: x.name, description: x.description ?? "" })), version: a.claude_code_version ?? null, mode: a.current_permission_mode ?? null };

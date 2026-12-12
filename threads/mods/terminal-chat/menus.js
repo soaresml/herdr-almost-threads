@@ -5,8 +5,11 @@
  * The / menu's rows for what is typed after "/": commands first, then skills; a name that starts
  * with the query before one that only contains it, then by name. `limit` rows at most.
  */
-export function menuItems(catalog, query, limit = 50) {
+export function menuItems(catalog, query, limit = 50, { inline = false } = {}) {
   const q = String(query ?? "").toLowerCase();
+  // Mid-sentence only skills do anything (Claude Code runs a command only at the start; an MCP
+  // prompt too): the rest isn't offered there.
+  const usable = (c) => !inline || (c.skill && c.source !== "MCP");
   const score = (c) => {
     const names = [c.name, ...(c.aliases ?? [])].map((x) => x.toLowerCase());
     const bare = names.map((x) => x.split(":").pop());
@@ -17,7 +20,7 @@ export function menuItems(catalog, query, limit = 50) {
     if (c.description.toLowerCase().includes(q)) return 4;
     return -1;
   };
-  return (catalog?.commands ?? [])
+  return (catalog?.commands ?? []).filter(usable)
     .map((c) => ({ c, s: score(c) }))
     .filter((x) => x.s >= 0)
     .sort((a, b) => Number(a.s > 3) - Number(b.s > 3) || Number(a.c.skill) - Number(b.c.skill) || a.s - b.s || a.c.name.localeCompare(b.c.name))
@@ -26,11 +29,15 @@ export function menuItems(catalog, query, limit = 50) {
 }
 
 /** What the composer's text means for the menus: the / menu while it is one line starting with
- *  "/" (and no space yet), the @ menu while the word at the end starts with "@". */
+ *  "/" (and no space yet), or (`inline`, skills only) while the word at the end starts with "/"
+ *  after a space or line break, as @ does; the @ menu while the word at the end starts with "@".
+ *  A / inside a word (https://, C:/, a/b) is no menu. */
 export function menuOf(text) {
   const s = String(text ?? "");
   const slash = /^\/([^\s/]*)$/.exec(s);
   if (slash) return { kind: "slash", query: slash[1] };
+  const mid = /\s\/([^\s/]*)$/.exec(s);
+  if (mid) return { kind: "slash", query: mid[1], start: s.length - mid[1].length - 1, inline: true };
   const at = /(^|\s)@([^\s@]*)$/.exec(s);
   if (at) return { kind: "at", query: at[2], start: s.length - at[2].length - 1 };
   return null;

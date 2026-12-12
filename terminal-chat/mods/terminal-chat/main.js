@@ -28,6 +28,8 @@ import { composer, slashMenu, atMenu, askDrawer, approval, planCard, queued, oth
 const QUEUE = "terminal-chat.queue";
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const CATALOG_AGE = 6 * 3600 * 1000;      // the command list is asked again after this
+// The saved list's shape: an older one (before the terminal-only commands were added) is asked again.
+const CATALOG_V = 2;
 const MEASURE = 40;                         // items measured per frame
 const SKEL = 168;                           // the skeleton standing for what isn't in the list yet (flow.js)
 const squash = (s) => String(s ?? "").replace(/\s+/g, "");
@@ -345,26 +347,38 @@ export default class Chat extends View {
       const file = `${dataDir()}/catalog.json`;
       let cache = {};
       try { cache = JSON.parse((await readTextFile(file)) ?? "{}") ?? {}; } catch { cache = {}; }
-      const hit = cache[cwd];
+      const hit = cache[cwd]?.v === CATALOG_V ? cache[cwd] : null;
       if (hit?.catalog) catalogs.set(cwd, { at: hit.at, catalog: hit.catalog });
+      const store = async (catalog) => {
+        catalogs.set(cwd, { at: Date.now(), catalog });
+        let old = null;
+        try { old = await readTextFile(file); } catch { old = null; }
+        let all = {};
+        try { all = JSON.parse(old ?? "{}") ?? {}; } catch { all = {}; }
+        const keep = Object.entries(all).filter(([k, v]) => k !== cwd && v?.catalog).sort((a, b) => b[1].at - a[1].at).slice(0, 5);
+        await mkdir(dataDir(), { recursive: true }).catch(() => null);
+        await writeTextFile(file, JSON.stringify(Object.fromEntries([[cwd, { at: Date.now(), v: CATALOG_V, catalog }], ...keep])), old).catch(() => null);
+      };
+      let asked = false;
       if (!hit || Date.now() - hit.at > CATALOG_AGE) {
         const catalog = await this.p.commands.ask(cwd, { dataDir: dataDir(), modDir: modDir() });
-        if (catalog) {
-          catalogs.set(cwd, { at: Date.now(), catalog });
-          let old = null;
-          try { old = await readTextFile(file); } catch { old = null; }
-          let all = {};
-          try { all = JSON.parse(old ?? "{}") ?? {}; } catch { all = {}; }
-          const keep = Object.entries(all).filter(([k, v]) => k !== cwd && v?.catalog).sort((a, b) => b[1].at - a[1].at).slice(0, 5);
-          await mkdir(dataDir(), { recursive: true }).catch(() => null);
-          await writeTextFile(file, JSON.stringify(Object.fromEntries([[cwd, { at: Date.now(), catalog }], ...keep])), old).catch(() => null);
-        } else if (!catalogs.get(cwd)) {
+        if (catalog) { await store(catalog); asked = true; }
+        else if (!catalogs.get(cwd)) {
           catalogs.set(cwd, { at: Date.now() - CATALOG_AGE + 600000, catalog: this.p.commands.fallback(await this.p.commands.scan(cwd)) });
         }
       }
       this.catalogLoading = false;
       if (this.menu?.kind === "slash") this.updateMenu();
       cx.notify();
+      // Asked again once the MCP servers have connected: their prompts join the list.
+      if (asked) {
+        const late = await this.p.commands.ask(cwd, { dataDir: dataDir(), modDir: modDir(), late: true });
+        if (late && late.commands.length > (catalogs.get(cwd)?.catalog?.commands.length ?? 0)) {
+          await store(late);
+          if (this.menu?.kind === "slash") this.updateMenu();
+          cx.notify();
+        }
+      }
     });
   }
 
@@ -569,8 +583,9 @@ export default class Chat extends View {
     const cwd = this.sess?.cwd;
     if (m.kind === "slash") {
       const cat = this.p.commands.withFound(catalogs.get(cwd)?.catalog, onDisk.get(cwd)?.found);
-      const list = menuItems(cat, m.query, 60);
-      this.menu = { kind: "slash", query: m.query, items: list, at: Math.min(this.menu?.kind === "slash" ? this.menu.at : 0, Math.max(0, list.length - 1)), total: cat?.commands.length ?? 0 };
+      const list = menuItems(cat, m.query, 60, { inline: Boolean(m.inline) });
+      const total = m.inline ? (cat?.commands ?? []).filter((c) => c.skill && c.source !== "MCP").length : cat?.commands.length ?? 0;
+      this.menu = { kind: "slash", query: m.query, start: m.start, inline: Boolean(m.inline), items: list, at: Math.min(this.menu?.kind === "slash" ? this.menu.at : 0, Math.max(0, list.length - 1)), total };
     } else {
       const list = fileItems(fileLists.get(cwd)?.files ?? [], m.query, 40);
       this.menu = { kind: "at", query: m.query, start: m.start, items: list, at: 0 };
@@ -597,7 +612,12 @@ export default class Chat extends View {
     if (!m) return;
     const item = m.items[i];
     if (item == null) return;
-    if (m.kind === "slash") {
+    if (m.kind === "slash" && m.inline) {
+      // Mid-sentence: the skill's name goes in where the / is, as Claude Code's Tab puts it.
+      const cur = this.text();
+      this.menu = null; this.drawerOn = null; this.drawerWant = null;
+      this.setText(`${cur.slice(0, m.start)}/${item.name} `, cx);
+    } else if (m.kind === "slash") {
       const v = `/${item.name} `;
       this.menu = null; this.drawerOn = null; this.drawerWant = null;
       if (run && !item.hint && !this.p.commands.opensInTerminal(item.name, "x")) { this.setText(`/${item.name}`, cx); this.submit(cx); return; }

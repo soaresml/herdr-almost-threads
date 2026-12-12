@@ -377,14 +377,25 @@ check("plugin skill", [named("mattpocock-skills:tdd").source, named("mattpocock-
 check("terminal-only added", [named("resume")?.terminal, named("rewind")?.terminal], [true, true]);
 check("models", cat.models.map((m) => m.value).slice(0, 2), ["default", "opus"]);
 check("opens in the terminal", [opensInTerminal("/resume"), opensInTerminal("model"), opensInTerminal("model", "sonnet"), opensInTerminal("compact")], [true, true, false, false]);
-check("menu: prefix first", menuItems(cat, "co").map((c) => c.name).slice(0, 4), ["code-review", "compact", "config", "context"]);
+check("menu: prefix first", menuItems(cat, "co").map((c) => c.name).slice(0, 4), ["compact", "config", "context", "copy"]);
+check("bundled skills are skills, with the terminal's short line", [named("code-review").skill, named("code-review").source, named("compact").skill], [true, "Built-in", false]);
+check("interactive-only built-ins added", [named("copy")?.source, named("copy")?.terminal, named("branch")?.skill, named("skills")?.terminal, opensInTerminal("tui"), opensInTerminal("tui", "classic")], ["Built-in", false, false, true, true, false]);
+{
+  const mcp = parseCatalog({ commands: [{ name: "gitnexus:detect_impact (MCP)", description: "Analyze the impact", argumentHint: "" }, { name: "claude-in-chrome", description: "Automates your Chrome browser…", builtin: true, menuDescription: "Let Claude browse and interact with pages in your Chrome" }] });
+  const n2 = (n) => mcp.commands.find((c) => c.name === n);
+  check("an MCP prompt: its name as typed, source MCP, not a skill", [n2("gitnexus:detect_impact")?.source, n2("gitnexus:detect_impact")?.skill], ["MCP", false]);
+  check("claude-in-chrome: a skill with its menu line", [n2("claude-in-chrome")?.skill, n2("claude-in-chrome")?.description], [true, "Let Claude browse and interact with pages in your Chrome"]);
+  check("mid-sentence: skills only", menuItems(mcp, "", 50, { inline: true }).map((c) => c.name), ["claude-in-chrome"]);
+}
 check("menu: alias", menuItems(cat, "tdd")[0].name, "mattpocock-skills:tdd");
 check("menu: name matches before description matches", menuItems(cat, "con").findIndex((c) => c.loose) > menuItems(cat, "con").findLastIndex((c) => !c.loose), true);
 check("menu: description matches marked", menuItems(cat, "con").some((c) => c.loose && !c.name.includes("con")), true);
 check("found: new skill added", withFound(cat, [{ name: "say-hello", description: "Greets", hint: "<name>", source: "Project", skill: true }, { name: "compact", source: "Project" }]).commands.filter((c) => c.name === "say-hello" || c.name === "compact").map((c) => `${c.name}:${c.source}`), ["compact:Built-in", "say-hello:Project"]);
 check("found: nothing new keeps the catalog", withFound(cat, []) === cat, true);
-check("menu: commands before skills", menuItems(cat, "").findIndex((c) => c.skill) > menuItems(cat, "").findIndex((c) => !c.skill), true);
+check("menu: commands before skills", menuItems(cat, "", 500).findIndex((c) => c.skill) > menuItems(cat, "", 500).findIndex((c) => !c.skill), true);
 check("menu of text", [menuOf("/mo"), menuOf("/model x"), menuOf("look at @src/a"), menuOf("hi")], [{ kind: "slash", query: "mo" }, null, { kind: "at", query: "src/a", start: 8 }, null]);
+check("mid-sentence /: after a space or line break", [menuOf("use /her"), menuOf("line\n/sk"), menuOf("use /")], [{ kind: "slash", query: "her", start: 4, inline: true }, { kind: "slash", query: "sk", start: 5, inline: true }, { kind: "slash", query: "", start: 4, inline: true }]);
+check("no / menu inside a word", [menuOf("see https://ex"), menuOf("at C:/Us"), menuOf("a/b"), menuOf("use /usr/lo")], [null, null, null, null]);
 check("files", fileItems(["src/app.ts", "lib/x/app.test.ts", "README.md", "docs/apple.md"], "app"), ["src/app.ts", "docs/apple.md", "lib/x/app.test.ts"]);
 check("frontmatter", frontmatter("---\nname: tidy\ndescription: \"Tidy up\"\n---\nbody"), { name: "tidy", description: "Tidy up" });
 check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up", source: "Project" }]).commands.find((c) => c.name === "tidy").source, "Project");

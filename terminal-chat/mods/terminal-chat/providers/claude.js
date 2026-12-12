@@ -17,11 +17,12 @@ const slash = (p) => String(p).replace(/\\/g, "/");
 
 /** Claude Code's commands for a folder, asked of Claude Code itself (`initialize` in a short
  *  `claude -p`, about 2 s): a catalog ({ commands }), or null when it can't be asked. */
-async function askCommands(cwd, { dataDir, modDir }) {
-  const out = `${dataDir}/catalog-${Date.now()}.json`;
+async function askCommands(cwd, { dataDir, modDir, late = false }) {
+  const out = `${dataDir}/catalog-${Date.now()}${late ? "-late" : ""}.json`;
   await mkdir(dataDir, { recursive: true }).catch(() => null);
   // A file run by its path (probe.cjs), not a program passed inline: virus scanners flag those.
-  const r = await exec("node", [`${modDir}/providers/claude/probe.cjs`, cwd, out], { timeout: 40000 }).catch(() => null);
+  // `late`: asked again 8 s in, when the MCP servers have connected (their prompts are commands).
+  const r = await exec("node", [`${modDir}/providers/claude/probe.cjs`, cwd, out, ...(late ? ["8000"] : [])], { timeout: late ? 50000 : 40000 }).catch(() => null);
   const text = r?.code === 0 ? await readTextFile(out).catch(() => null) : null;
   unlink(out).catch(() => null);
   let answer = null;
