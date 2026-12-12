@@ -16,10 +16,10 @@ import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, fin
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
 import { menuItems, menuOf, fileItems, effortsOf, MODE_LIST, placeholders } from "./menus.js";
 import { contentToMessage, messageToContent, isFileToken } from "./content.js";
-import { COL, items as listItems, draw, drawPart, partWidth, CARD_TOP, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
+import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
-import { stemOf, runStart, measureOrder, centerFor, frameOf, followTo, cards, partAt } from "./flow.js";
+import { stemOf, runStart, measureOrder, centerFor, frameOf, followTo, edges, snapStep, snap } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
 import { composer, slashMenu, atMenu, pickMenu, modeMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
 
@@ -114,7 +114,7 @@ export default class Chat extends View {
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0; this.diagrams = diagramsOf();
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
-    this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.geo = new Map(); this.partH = new Map(); this.downAt = null;
+    this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.geo = new Map(); this.downAt = null;
     this.firstStem = null; this.stemH = new Map(); this.anim = null; this.atTop = false; this.lastShown = [];
     this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
@@ -984,7 +984,6 @@ export default class Chat extends View {
   // ------------------------------------------------------------------ the list
 
   clicked(key, cx) {
-    if (key.startsWith("card|")) { const p = this.cardPart(key); if (!p || p.kind === "detail") return; key = p.key; }
     const [kind, id] = key.split("|");
     const flip = (set, k) => { if (set.has(k)) set.delete(k); else set.add(k); };
     if (["hc", "cmd", "group", "tool", "fold", "mmdh"].includes(kind)) this.beginToggle(key, cx);
@@ -1015,18 +1014,6 @@ export default class Chat extends View {
   }
 
   /** Which picture of a row the last press was on (pics.js), from where the press was in the list. */
-  /** The part of tool card `key` the pointer went down on (its rows' heights measured with it). */
-  cardPart(key) {
-    const d = this.downAt, z = this.z || 1;
-    const it = this.items().find((x) => x.key === key);
-    if (!d || !it || Date.now() - d.at > 3000) return null;
-    const top = rowTop(this.shownKeys ?? [], this.shownHeights ?? [], key);
-    if (top == null) return null;
-    const y = d.y + this.list.offset().y / z - top - (it.above ?? 0);
-    const i = partAt(y, it.parts.map((p) => this.partH.get(p.key)), it.parts.map((p) => p.above), CARD_TOP);
-    return i >= 0 ? it.parts[i] : null;
-  }
-
   picClicked(key) {
     const d = this.downAt, geo = this.geo.get(key), z = this.z || 1;
     if (!d || !geo || Date.now() - d.at > 3000) return null;
@@ -1251,10 +1238,8 @@ export default class Chat extends View {
 
   /** A click that opens or closes a row: what the list showed from that row down, to ease from. */
   beginToggle(key, cx) {
-    // A tool's row is a part of its card: the card is the row that changes.
-    const at = this.lastShown.findIndex((x) => x.it.key === key || x.it.parts?.some((p) => p.key === key));
+    const at = this.lastShown.findIndex((x) => x.it.key === key);
     if (at < 0) return;
-    key = this.lastShown[at].it.key;
     // The row stays where it is (nothing is scrolled to the end under it), unless what opens runs
     // off the bottom (animate follows it) or a list held at the end closes a row (it stays there).
     this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240, pinned: this.pinned };
@@ -1316,9 +1301,9 @@ export default class Chat extends View {
     if (!this.addr) return [];
     const list = listItems(this);
     list.forEach((it, i) => { it.above = gapOf(it, list[i - 1]); it.below = padOf(it, list[i + 1]); });
-    const out = cards(list);
-    for (const it of out) it.hk = `${it.key}#${it.above},${it.below}`;
-    return out;
+    edges(list);
+    for (const it of list) it.hk = `${it.key}#${it.above},${it.below},${it.edge ?? ""}`;
+    return list;
   }
 
   empty(t) {
@@ -1361,13 +1346,10 @@ export default class Chat extends View {
     // Items waiting for their height, drawn where nothing shows at the real width. Each wrapper has
     // an id of its own (letters and digits: "|" or ":" in one and no size comes): without one a size
     // is matched by place, and an item taking the place of one as tall reports nothing, so never shows.
+    const step = snapStep(z);
     const measure = div().absolute().top(0).left(0).w(w).opacity(0).children(pending.map((it) =>
-      div().id(`m${this.mgen ?? 0}-${idOf(it.hk)}`).w(w).on_size_change((size, cx) => { const h = Math.max(0, Math.ceil(size.height / z)); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
-        .child(draw(this, { ...it, measuring: true }, t, w)))
-      // A tool card's parts alone too, for finding the one clicked (cardPart).
-      .concat(pending.filter((it) => it.parts).flatMap((it) => it.parts.map((p) =>
-        div().id(`mp${this.mgen ?? 0}-${idOf(p.key)}`).w(partWidth(w)).on_size_change((size) => { this.partH.set(p.key, size.height / z); })
-          .child(drawPart(this, p, t, w))))));
+      div().id(`m${this.mgen ?? 0}-${idOf(it.hk)}`).w(w).on_size_change((size, cx) => { const h = snap(Math.max(0, Math.ceil(size.height / z - 0.01)), step); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
+        .child(draw(this, { ...it, measuring: true }, t, w))));
     // The list spans the pane (its scrollbar at the pane's edge); each item centres the column.
     this.z = z; this.shownKeys = shown.map((x) => x.it.key); this.shownHeights = shown.map((x) => x.slot);
     const list = div().relative().w_full().h(listH).flex_none().mt(TOP)
@@ -1375,7 +1357,9 @@ export default class Chat extends View {
       .on_mouse_down("left", (e) => { const p = e.local_position ?? e.position; this.downAt = { x: p.x / z, y: p.y / z, at: Date.now() }; })
       .child(v_virtual_list("chat-rows", shown.length, shown.map((x) => x.slot), (i) => shown[i].it.key,
         (range) => shown.slice(range.start, range.end).map((x) => {
-          const row = h_flex().w_full().justify_center().child(x.it.kind === "skel" ? skeleton(t, w) : draw(this, x.it, t, w));
+          // A card's piece fills its slot (its height snapped past what it measured).
+          const row = h_flex().w_full().justify_center().when(Boolean(x.it.edge), (h) => h.h(x.h).items_start())
+            .child(x.it.kind === "skel" ? skeleton(t, w) : draw(this, x.it, t, w));
           // A row that opens or closes: its height eased, what is past it clipped (flow.js).
           return x.anim ? div().w_full().h(x.slot).overflow_hidden().opacity(x.o).child(row) : row;
         }))

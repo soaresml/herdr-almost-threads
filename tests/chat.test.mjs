@@ -19,7 +19,7 @@ import { contentToMessage, messageToContent, imageParts, isFileToken } from "../
 import { contextWindow, contextInfo, limitOf, readSaved, relayCommand, ownCommand, isRelay, wrapSettings, unwrapSettings, members } from "../threads/mods/terminal-chat/providers/claude/usage.js";
 import { level, tokens, clock, countdown } from "../threads/mods/terminal-chat/meter.js";
 import { plainMd, codeSpans, codeTint, mathCode, fontFrom, scaled, mdChunks, chunkGap } from "../threads/mods/terminal-chat/rich.js";
-import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, followTo, cards, partAt } from "../threads/mods/terminal-chat/flow.js";
+import { stemOf, runStart, measureOrder, centerFor, ease, frameOf, followTo, edges, snapStep, snap } from "../threads/mods/terminal-chat/flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "../threads/mods/terminal-chat/pics.js";
 import { wantedKeys, keyContext, bindings as keyBindings } from "../threads/mods/terminal-chat/keys.js";
 import { isMermaid, mmdHash, mix, mmdColors, fitDiagram, entryOf, Diagrams } from "../threads/mods/terminal-chat/mermaid.js";
@@ -696,10 +696,10 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("tool time", [toolTime({ at: 1000, end: 1300 }), toolTime({ at: 0, end: 90000 }), toolTime({ at: 1000, end: null })], ["0.3s", "", ""]);
   check("tool time long", toolTime({ at: 1, end: 90001 }), "1m 30s");
   const it = (kind, id, above = 0, below = 0) => ({ kind, key: `${kind}|${id}|0`, above, below });
-  const made = cards([it("fold", "f"), it("tool", "a", 0), it("detail", "a", 2), it("tool", "b", 0, 8), it("md", "m", 8), it("tool", "c", 4, 0), it("step", "s")]);
-  check("cards: runs become one item", made.map((x) => x.kind), ["fold", "card", "md", "card", "step"]);
-  check("cards: parts, spacing, stem", [made[1].parts.length, made[1].above, made[1].below, made[1].key.split("|").slice(0, 2).join("|")], [3, 0, 8, "card|tool~a"]);
-  check("card part at y", [partAt(2, [32, 32, 100], [0, 0, 2], 5), partAt(10, [32, 32, 100], [0, 0, 2], 5), partAt(40, [32, 32, 100], [0, 0, 2], 5), partAt(80, [32, 32, 100], [0, 0, 2], 5), partAt(500, [32, 32, 100], [0, 0, 2], 5), partAt(40, [32, null], [0, 0], 5)], [-1, 0, 1, 2, -1, -1]);
+  const made = edges([it("fold", "f"), it("tool", "a", 0), it("detail", "a", 2), it("tool", "b", 0, 8), it("md", "m", 8), it("tool", "c", 4, 0), it("step", "s")]);
+  check("card rows stay items, told their place", made.map((x) => x.edge ?? null), [null, "first", "mid", "last", null, "only", null]);
+  check("snap step: whole screen pixels", [snapStep(1), snapStep(1.25), snapStep(1.5), snapStep(2), snapStep(1.1)], [4, 4, 2, 2, 1]);
+  check("snap", [snap(32, 4), snap(33, 4), snap(35.0000001, 1), snap(0, 4)], [32, 36, 35, 0]);
   const content = { text: "see @a.md and IMG", tokens: [{ range: { start: 4, end: 9 }, token: { id: "file-1", text: "@a.md", label: "a.md" } }, { range: { start: 14, end: 17 }, token: { id: "img-2", text: "C:/p.png", label: "Image 1" } }] };
   check("file chips send as @path", contentToMessage(content), { text: "see @a.md and [Image 1]", images: ["C:/p.png"] });
   check("file token", [isFileToken({ id: "file-3" }), isFileToken({ id: "img-3" })], [true, false]);

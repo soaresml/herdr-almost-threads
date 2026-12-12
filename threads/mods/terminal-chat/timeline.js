@@ -169,13 +169,12 @@ export function padOf(it, next) {
 
 /** One item at width `w`; `it.above` / `it.below`: its space above and below (gapOf, padOf). */
 export function draw(view, it, t, w) {
-  const body = drawBody(view, it, t, w);
-  const el = div().w(w).pt(it.above ?? 0).pb(it.below ?? 0).child(body);
+  const el = it.edge ? cardPiece(view, it, t, w) : div().w(w).pt(it.above ?? 0).pb(it.below ?? 0).child(drawBody(view, it, t, w));
   // A new item fades in (and a reply's parts one after another), as T3's 600 ms ease-out.
   const born = view.born.get(it.key);
   if (born == null) return el;
   const ease = { duration: born.ms ?? 600, delay: born.delay ?? 0, easing: "ease-out" };
-  return div().id(`in-${idOf(it.key)}`).w(w).relative().top(born.on ? 0 : M.rise).opacity(born.on ? 1 : 0)
+  return div().id(`in-${idOf(it.key)}`).w(w).when(Boolean(it.edge) && !it.measuring, (d) => d.h_full()).relative().top(born.on ? 0 : M.rise).opacity(born.on ? 1 : 0)
     .transition("opacity", ease).transition("top", ease).child(el);
 }
 
@@ -307,7 +306,6 @@ function drawBody(view, it, t, w) {
         .child(clock(r.at));
     }
     case "fold": return foldRow(view, it, t);
-    case "card": return toolCard(view, it, t, w);
     case "tool": return toolRow(view, it, t);
     case "group": {
       const g = it.g;
@@ -366,18 +364,19 @@ function workLine(t, { icon: name, children, open = false, expandable = false, r
     .when(expandable, (h) => h.child(div().opacity(0.7).child(chevron(open, 12, t.dim))));
 }
 
-/** A run of tools (and groups, and what is opened under them) in one rounded box: one list item,
- *  so nothing shows between its rows. A list's rows can't hold click handlers, so main.js finds
- *  the row clicked from where the pointer went down and each part's measured height (partAt). */
-function toolCard(view, it, t, w) {
-  return v_flex().w_full().p(SP.cardPad).rounded(R.card).border_1().border_color(K.line).bg(mix("#ffffff", K.card, t.canvas))
-    .children(it.parts.map((p, i) => div().w_full().pt(i ? p.above ?? 0 : 0).child(drawBody(view, p, t, w))));
+/** One row of a tool card (flow.js edges): the card's fill and side lines, its top edge on the
+ *  first row and its bottom on the last. The space above the first and below the last stays outside
+ *  it; the rest is inside. It fills its slot (rows' heights are snapped, flow.js snap). */
+function cardPiece(view, it, t, w) {
+  const top = it.edge === "first" || it.edge === "only", end = it.edge === "last" || it.edge === "only";
+  const line = mix("#ffffff", parseInt(K.line.slice(7), 16) / 255, t.canvas);
+  const piece = v_flex().w_full().px(SP.cardPad).bg(mix("#ffffff", K.card, t.canvas)).border_l_1().border_r_1().border_color(line)
+    .when(!it.measuring, (v) => v.flex_1())
+    .pt((top ? SP.cardPad : 0) + (top ? 0 : it.above ?? 0)).pb((end ? SP.cardPad : 0) + (end ? 0 : it.below ?? 0))
+    .when(top, (v) => v.border_t_1().rounded_t(R.card)).when(end, (v) => v.border_b_1().rounded_b(R.card))
+    .child(drawBody(view, it, t, w));
+  return v_flex().w(w).when(!it.measuring, (v) => v.h_full()).pt(top ? it.above ?? 0 : 0).pb(end ? it.below ?? 0 : 0).child(piece);
 }
-
-/** A card's part alone, for measuring its height (main.js), and the width it has in the card. */
-export const drawPart = (view, p, t, w) => drawBody(view, p, t, w);
-export const partWidth = (w) => w - 2 * (SP.cardPad + 1);
-export const CARD_TOP = SP.cardPad + 1;
 
 /** A tool card's row: a 16 px mark, what it says, something at the end, then a chevron. */
 function cardLine(t, open, mark, kids, end) {

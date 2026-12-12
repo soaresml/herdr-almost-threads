@@ -581,15 +581,17 @@ English.
     ("Ran 1 command, edited 1 file"). Thinking alone gets no line. Copy and the time sit under the
     turn's last text only. The running turn's is open (closed on a click): a spinner and Working
     for 0:42 pulsing (1.2 s), ↓ n tokens, or Waiting for approval / Waiting for your answer while
-    Claude asks. Open, calls in a row sit in one tool card (one list item, so no seam between its
-    rows: 2% white over the background, 1 px #ffffff17, radius 12, 4 px padding); each call a
+    Claude asks. Open, calls in a row sit in one tool card drawn across their rows (2% white over the
+    background, 1 px #ffffff17 made opaque, radius 12, 4 px padding): each row stays a list item
+    of its own, drawing its piece (`flow.js` `edges`: first, mid, last), and every row's height is
+    rounded up to a step that lands on whole screen pixels (4 at zoom 1, `snapStep`), so the
+    pieces meet with no seam at 100–175 % scaling; each call a
     32 px row (radius 8, `hover`): a 16 px mark (`circle-check` green when it worked, `circle-x`
     red with "exit n" or its error's first line when it failed, a spinner while it runs, a 6 px
     `dim` dot when the turn ended with no result, the same dot and "declined" when turned down),
     the tool's name in mono 600 `foreground`, its target in mono `dim` truncated, +n −n for an
-    edit, how long it took on the right (0.3s), a chevron. The list can't hold a handler per row,
-    so a click finds the row from where the pointer went down and each row's measured height
-    (`flow.js` `partAt`). Calls of one kind in a row group into one line ("Read 4 files"), its
+    edit, how long it took on the right (0.3s), a chevron. A click on a row is the list's
+    `on_item_click` with that row's key: nothing is worked out from where the pointer was. Calls of one kind in a row group into one line ("Read 4 files"), its
     calls under it 24 px in. Thinking pulses; while it works, its todo list (○ ◌ ✓). A click on a call opens it
     in the card, 32 px in: an edit's diff (1 px `border`, radius 8, a `surface` band with the path and +n −n,
     lines on green or red at 10%, 60 at most), a command and its first 12 output lines, a

@@ -72,33 +72,23 @@ export function followTo(heights, start, stop, offset, view) {
 
 const CARD = new Set(["tool", "group", "detail"]);
 
-/** Which part of a card is at `y` (from the card's top edge, past its border and padding `top`):
- *  parts' heights `hs` and the space above each (`aboves`, the first's not counted). -1: none. */
-export function partAt(y, hs, aboves, top = 0) {
-  let at = top;
-  for (let i = 0; i < hs.length; i++) {
-    if (hs[i] == null) return -1;
-    if (i) at += aboves[i] ?? 0;
-    if (y >= at && y < at + hs[i]) return i;
-    at += hs[i];
+/** Runs of tools, groups and what is opened under them are one card drawn across their rows:
+ *  each stays an item of its own (clicked as itself), told its place in the run (`edge`: "first",
+ *  "mid", "last", or "only"), which draws that piece's edges. */
+export function edges(list) {
+  for (let i = 0; i < list.length; i++) {
+    if (!CARD.has(list[i].kind)) continue;
+    const first = !CARD.has(list[i - 1]?.kind), last = !CARD.has(list[i + 1]?.kind);
+    list[i].edge = first && last ? "only" : first ? "first" : last ? "last" : "mid";
   }
-  return -1;
+  return list;
 }
 
-/** Runs of tools, groups and what is opened under them, each as one "card" item (`parts`, each
- *  keeping its `above`), keyed by its first part's stem so it stays the same row as it changes.
- *  Items already have `above` / `below`; the card takes its first's and its last's. */
-export function cards(list) {
-  const out = [];
-  for (let i = 0; i < list.length; i++) {
-    if (!CARD.has(list[i].kind)) { out.push(list[i]); continue; }
-    let j = i;
-    while (j + 1 < list.length && CARD.has(list[j + 1].kind)) j++;
-    const parts = list.slice(i, j + 1);
-    const tag = (k) => String(k).split("|").join("~");
-    out.push({ kind: "card", key: `card|${tag(stemOf(parts[0].key))}|${parts.map((p) => tag(p.key)).join(";")}`, parts,
-      above: parts[0].above, below: parts.at(-1).below });
-    i = j;
-  }
-  return out;
+/** The step rows' heights are rounded up to at zoom `z`, so every row starts on a whole pixel of the
+ *  screen (at 125 % and 175 % display scaling too, when a step of 4 or less does it) and a card's
+ *  pieces meet with no seam: 4 at zoom 1. */
+export function snapStep(z) {
+  for (const [k, most] of [[4, 4], [1, 8]]) for (let n = 1; n <= most; n++) { const v = (n * z) / k; if (Math.abs(v - Math.round(v)) < 0.01) return n; }
+  return 1;
 }
+export const snap = (h, step) => Math.ceil(h / step - 1e-6) * step;
