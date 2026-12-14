@@ -27,7 +27,7 @@ function drawerFrame(view, t, id, children) {
   const on = view.drawerOn === id;
   return div().id(`drawer-${id}`).relative().mx(22).mb(-17).top(on ? 0 : M.rise).opacity(on ? 1 : 0)
     .transition("opacity", M.fade).spring("top", M.pop)
-    .child(v_flex().w_full().pt(6).px(4).pb(23).rounded_t(R.md).border_1().border_b_0().border_color(K.lineStrong).bg(t.popover).children(children));
+    .child(v_flex().w_full().pt(6).px(4).pb(23).rounded_t(R.md).shadow_lg().border_1().border_b_0().border_color(K.lineStrong).bg(t.popover).children(children));
 }
 
 /** A chip's card (ChatGPT's): popped up right over its chip and lined up with it (gpui's Popup,
@@ -70,7 +70,7 @@ export function slashMenu(view, t) {
       : [div().child("/" + c.name)];
     const term = c.terminal || view.p.commands.opensInTerminal(c.name, "");
     rows.push(h_flex().id(`mi-${i}`).h(S.row).flex_none().px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
-      .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
       .on_click((_e, cx) => view.pickMenu(i, cx))
       .child(icon(c.skill ? "sparkles" : "terminal", 14, on ? t.muted : t.dim))
       .child(h_flex().flex_none().max_w(260).overflow_hidden().text_size(TS.ui()).font_weight(500).text_color(t.foreground).children(name))
@@ -82,12 +82,19 @@ export function slashMenu(view, t) {
         .flex().items_center().child(c.source))));
   });
   if (!m.items.length) rows.push(div().px(20).pt(14).pb(28).text_size(TS.meta()).text_color(t.dim).child(view.catalogLoading ? "Loading commands…" : m.inline ? "No matching skill (commands work only at the start)." : "No matching command."));
-  rows.push(h_flex().px(12).pt(6).gap(14).text_size(TS.tiny()).text_color(t.dim)
-    .child(h_flex().gap(4).child(kbd(t, "↑")).child(kbd(t, "↓")).child("choose"))
-    .child(h_flex().gap(4).child(kbd(t, "Tab")).child(m.inline ? "insert" : "complete"))
-    .when(!m.inline, (h) => h.child(h_flex().gap(4).child(kbd(t, "Enter")).child("run")))
-    .child(h_flex().gap(4).child(kbd(t, "Esc")).child("close"))
-    .child(div().flex_1()).child(m.inline ? `Skills only mid-sentence · ${m.items.length} match` : `${m.total} commands · ${m.items.length} match`));
+  // Reserve the count before laying out the hints. Very narrow panes use a second line.
+  const width = view.mw / fs(14) * 14;
+  const small = width < 610, compact = width < 425;
+  const count = small ? `${m.items.length} / ${m.total ?? m.items.length}`
+    : `${m.inline ? "Skills only" : `${m.total} commands`} · ${m.items.length} match${m.items.length === 1 ? "" : "es"}`;
+  const hint = (key, label) => h_flex().flex_none().gap(4).child(kbd(t, key))
+    .when(!compact, (h) => h.child(label));
+  rows.push(h_flex().w_full().flex_none().px(10).pt(6).pb(2).gap(small ? 6 : 12).flex_wrap().text_size(TS.tiny()).text_color(t.muted)
+    .child(h_flex().flex_none().gap(4).child(kbd(t, "↑")).child(kbd(t, "↓")).when(!small, (h) => h.child("choose")))
+    .child(hint("Tab", m.inline ? "insert" : "complete"))
+    .when(!m.inline, (h) => h.child(hint("Enter", "run")))
+    .child(hint("Esc", "close"))
+    .child(div().flex_1()).child(div().flex_none().whitespace_nowrap().child(count)));
   keepInView(view, chosen);
   return drawerFrame(view, t, "slash", [v_flex().id("slash-list").max_h(288).overflow_y_scroll().track_scroll(view.menuScroll).children(rows.slice(0, -1)), rows.at(-1)]);
 }
@@ -99,7 +106,7 @@ export function atMenu(view, t) {
     const on = i === m.at;
     const slash = p.lastIndexOf("/");
     return h_flex().id(`fi-${i}`).h(S.row).flex_none().px(SP.menuX).gap(SP.row).items_center().rounded(R.menuRow).cursor_pointer()
-      .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .when(on, (h) => h.bg(t.selected)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
       .on_click((_e, cx) => view.pickMenu(i, cx))
       .child(icon("file", 14, t.dim))
       .child(div().flex_none().text_size(TS.meta()).font_weight(500).text_color(t.foreground).child(p.slice(slash + 1)))
@@ -337,17 +344,20 @@ export function composer(view, t, w) {
   const model = line.model ?? (view.model ? view.p.modelLabel(view.model) : null);
   const mode = view.modeNow();
   const [modeLabel, modeIcon] = MODES[mode] ?? MODES.default;
-  const chip = (id, kids, action, tip, color) => h_flex().id(id).h(28).px(8).gap(6).items_center().rounded(R.sm).text_size(TS.ui()).text_color(color ?? t.muted)
-    .cursor_pointer().hover((s) => s.bg(t.raised).text_color(color ?? t.foreground)).when(Boolean(tip), (h) => h.tooltip(tip)).on_click(action).children(kids);
+  // Keep the same controls and hit targets when a split leaves little room.
+  const compact = w < fs(600), icons = w < fs(395);
+  const modelLabel = line.effort ? `${model} · ${effortName(line.effort)}` : model;
+  const chip = (id, kids, action, tip, color) => h_flex().id(id).h(28).px(compact ? 4 : 8).gap(compact ? 4 : 6).items_center().rounded(R.sm).text_size(TS.ui()).text_color(color ?? t.muted)
+    .cursor_pointer().hover((s) => s.bg(t.raised).text_color(color ?? t.foreground)).active((s) => s.bg(t.selected)).when(Boolean(tip), (h) => h.tooltip(tip)).on_click(action).children(kids);
   const sendIcon = working ? (view.steerDefault ? "corner-up-right" : "list-plus") : "arrow-up";
   const send = div().id("send").size(32).flex_none().rounded(R.full).flex().items_center().justify_center()
     .bg(empty ? "#ececef1f" : t.accent).text_color(empty ? t.dim : "#ffffff")
-    .when(!empty, (b) => b.cursor_pointer().hover((s) => s.opacity(0.9)))
+    .when(!empty, (b) => b.cursor_pointer().hover((s) => s.opacity(0.9)).active((s) => s.opacity(0.7)))
     .tooltip(working ? (view.steerDefault ? "Steer now (Enter)" : "Queue: sent when this turn ends (Enter) · Ctrl+Enter steers now") : view.status === "blocked" ? "Send" : "Send (Enter)")
     .on_click((e, cx) => view.submit(cx, { steer: Boolean(e?.modifiers?.control || e?.modifiers?.platform) }))
     .child(view.sending ? spinnerIcon(14, empty ? t.dim : "#ffffff") : icon(sendIcon, 14, empty ? t.dim : "#ffffff"));
   const stop = div().id("stop").size(32).flex_none().rounded(R.full).bg(t.blocked).flex().items_center().justify_center().cursor_pointer()
-    .tooltip("Stop (Esc)").on_click((_e, cx) => view.stopTurn(cx)).child(div().size(8).rounded(1.5).bg("#ffffff"));
+    .active((s) => s.opacity(0.72)).tooltip("Stop (Esc)").on_click((_e, cx) => view.stopTurn(cx)).child(div().size(8).rounded(1.5).bg("#ffffff"));
   const editor = view.slash
     ? Input.new(view.single).w_full().text_size(TS.body()).text_color(t.foreground)
     : Textarea.new(view.input).w_full().text_size(TS.body()).text_color(t.foreground).token(imageToken(view, t))
@@ -365,14 +375,15 @@ export function composer(view, t, w) {
     // One line high to start (main.js set_auto_grow), 8 px over the chips under it.
     .child(div().relative().w_full().px(16).pt(14).pb(4).text_size(TS.body()).line_height(lh(22.75))
       .child(editor))
-    .child(h_flex().h(44).px(8).pb(8).gap(6).items_center()
+    .child(h_flex().min_h(44).px(8).pb(8).gap(compact ? 3 : 6).items_center().flex_wrap()
       .child(chip("attach", [icon("paperclip", 16, t.dim)], (_e, cx) => view.attach(cx), "Attach files or pictures"))
-      .when(Boolean(model), (h) => h.child(withCard("model", chip("model", [icon("bot", 14, t.dim), div().child(line.effort ? `${model} · ${effortName(line.effort)}` : model), icon("chevron-down", 12, t.dim)],
-        (_e, cx) => view.openPick("model", cx), "Model and effort"), view.menu?.kind === "model" ? pickMenu(view, t) : null)))
-      .child(withCard("mode", chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), div().child(modeLabel)], (_e, cx) => view.openMode(cx),
-        "Permission mode (Shift+Tab: the next one)", mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working), view.menu?.kind === "mode" ? modeMenu(view, t) : null))
+      .when(Boolean(model), (h) => h.child(withCard("model", chip("model", [icon("bot", 14, t.dim),
+        ...(icons ? [] : [div().max_w(compact ? fs(104) : fs(210)).truncate().child(compact ? model : modelLabel), icon("chevron-down", 12, t.dim)])],
+        (_e, cx) => view.openPick("model", cx), compact ? modelLabel : "Model and effort"), view.menu?.kind === "model" ? pickMenu(view, t) : null)))
+      .child(withCard("mode", chip("mode", [icon(modeIcon, 14, mode === "default" ? t.dim : t.working), ...(compact ? [] : [div().child(modeLabel)])], (_e, cx) => view.openMode(cx),
+        `${modeLabel} (Shift+Tab: the next mode)`, mode === "default" ? null : mode === "plan" ? "#9fb4ff" : t.working), view.menu?.kind === "mode" ? modeMenu(view, t) : null))
       .child(div().flex_1())
-      .when(Boolean(u.ctx), (h) => h.child(withCard("ctx", chip("ctx", [ring(u.ctx.pct, u.ctx.level), div().child(tokens(u.ctx.used))], (_e, cx) => view.toggleUsage(cx, "ctx"),
+      .when(Boolean(u.ctx), (h) => h.child(withCard("ctx", chip("ctx", [ring(u.ctx.pct, u.ctx.level), ...(compact ? [] : [div().child(tokens(u.ctx.used))])], (_e, cx) => view.toggleUsage(cx, "ctx"),
         `Context: ${tokens(u.ctx.used)} of ${tokens(u.ctx.window)}`, TONE(u.ctx.level)), usage("ctx"), true)))
       .when(!u.ctx && line.context != null, (h) => h.child(withCard("ctx", chip("ctx", [div().text_size(TS.meta()).child(`${line.context}%`)], (_e, cx) => view.toggleUsage(cx, "ctx"), "Context used"), usage("ctx"), true)))
       .when(Boolean(u.five), (h) => h.child(withCard("five", chip("five", [div().child(`5h ${u.five.passed ? 0 : u.five.pct}%`)], (_e, cx) => view.toggleUsage(cx, "five"),
@@ -401,10 +412,10 @@ export function approval(view, t, w) {
     .child(h_flex().min_h(24).gap(6).items_center().text_size(TS.body())
       .child(div().w(24).flex().justify_center().child(icon(known ? x.icon : "shield-alert", 16, t.working)))
       .child(div().min_w(0).truncate().text_color(t.foreground).child(verb)))
-    .when(Boolean(text), (v) => v.child(div().ml(30).mt(4).px(10).py(8).rounded(8).border_1().border_color(t.border).bg(C.code)
+    .when(Boolean(text), (v) => v.child(div().id("approval-command").min_w(0).max_h(Math.max(72, view.H * 0.23)).overflow_y_scrollbar().ml(30).mt(4).px(10).py(8).rounded(8).border_1().border_color(t.border).bg(C.code)
       .font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).text_color(t.foreground).child(String(text).split("\n").slice(0, 8).join("\n"))))
-    .when(Boolean(diff), (v) => v.child(v_flex().ml(30).mt(4).rounded(8).border_1().border_color(t.border).overflow_hidden()
-      .children(diff.map((l) => div().px(10).font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).min_w(0)
+    .when(Boolean(diff), (v) => v.child(v_flex().id("approval-diff").min_w(0).max_h(Math.max(72, view.H * 0.28)).overflow_y_scrollbar().ml(30).mt(4).rounded(8).border_1().border_color(t.border)
+      .children(diff.map((l) => div().w_full().flex_none().px(10).font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).min_w(0)
         .when(l[0] === "+", (e) => e.bg(C.addBg).text_color(C.addFg)).when(l[0] === "-", (e) => e.bg(C.delBg).text_color(C.delFg))
         .when(l[0] !== "+" && l[0] !== "-", (e) => e.text_color(C.diffFg)).child(l || " ")))))
     .when(Boolean(why), (v) => v.child(div().ml(30).mt(6).text_size(TS.meta()).text_color(t.muted).child(why)))
@@ -431,7 +442,7 @@ export function planCard(view, t, w) {
     .child(v_flex().w_full().rounded(R.md).border_1().border_color(K.lineStrong).bg(t.surface).px(20).py(18)
       .child(h_flex().gap(8).items_center().text_size(TS.body()).font_weight(500).child(icon("list-todo", 14, t.muted)).child("Plan"))
       .child(div().id("plan-body").mt(12).max_h(open ? 420 : 300).overflow_y_scroll()
-        .child(markdown(`plan-${x.id}-${open ? 1 : 0}`, shown.join("\n"), t.surface).w_full().text_size(TS.body()).line_height(lh(22.75)).text_color(C.prose)))
+        .child(markdown(`plan-${x.id}-${open ? 1 : 0}`, shown.join("\n"), t.surface).w_full().text_size(TS.body()).line_height(lh(22.75)).text_color(t.messageText)))
       .when(long, (v) => v.child(h_flex().mt(8).justify_center().child(h_flex().id("plan-more").h(28).px(10).gap(6).items_center().rounded(R.sm)
         .border_1().border_color(t.input).text_size(TS.meta()).cursor_pointer().hover((s) => s.bg(t.raised))
         .on_click((_e, cx) => { if (open) view.open.delete(`plan:${x.id}`); else view.open.add(`plan:${x.id}`); cx.notify(); })
@@ -481,9 +492,9 @@ export function otherDialog(view, t, w) {
   if (d.raw) {
     // Not one the chat can read: the terminal's own lines, as drawn.
     return card
-      .child(v_flex().w_full().rounded(R.sm).bg(C.code).px(10).py(8).font_family(MONO()).text_size(TS.meta()).line_height(lh(19)).text_color(t.muted)
-        .children(d.raw.map((l) => div().w_full().min_w(0).child(l || " "))))
-      .child(h_flex().gap(8)
+      .child(v_flex().id("terminal-dialog").w_full().min_w(0).max_h(Math.max(72, view.H * 0.33)).overflow_y_scrollbar().rounded(R.sm).bg(C.code).px(10).py(8).font_family(MONO()).text_size(TS.meta()).line_height(lh(19)).text_color(t.muted)
+        .children(d.raw.map((l) => div().w_full().flex_none().min_w(0).child(l || " "))))
+      .child(h_flex().gap(8).flex_wrap()
         .child(btn("other-term", [icon("terminal", 12), div().child("Answer in the terminal")], (cx) => view.toTerminal(cx), true))
         .child(btn("other-esc", [div().child("Cancel"), key("Esc")], (cx) => view.cancelDialog(cx))));
   }

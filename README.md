@@ -50,8 +50,10 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   too: it puts a small relay in front of the status line command in Claude Code's settings.json
   (your status line looks the same), and turning it off puts your setting back. Turn it off before
   removing Threads or its chat mod (`terminal-chat`): otherwise Claude Code's status line runs a file
-  that is gone and stops showing. The text follows Herdr's text size and weight, as your terminal
-  does. Mermaid diagrams in a reply are drawn as pictures (a click shows one large, Show source its
+  that is gone and stops showing.
+  In **Settings > Look > Chat appearance**, **Default** gives messages their own 14 px type.
+  **Follow terminal** matches the terminal font, size and weight. Both keep the reading column centred.
+  Mermaid diagrams in a reply are drawn as pictures (a click shows one large, Show source its
   text; drawing them needs Node.js), and math shows as its TeX source. Your own messages show as you typed them. A pasted or dropped picture sits where the cursor was, and
   a click on one shows it large (Ctrl+wheel or − + zoom, drag to move); each agent keeps its own
   unsent text when you switch between them; Esc right after sending takes the message back into the box, as in
@@ -130,6 +132,14 @@ terminal. The agent keeps running in its terminal; the chat reads its session an
 
 - **Open it** from the command palette: **Chat with agent**. With one Claude Code agent in the
   tab, its chat opens right of its terminal; with several, you pick one. Close it like any pane.
+- **Appearance**. Layouts that offer **Chat appearance** in Settings > Look can switch between
+  **Default** and **Follow terminal**. Other layouts use Default.
+- **Reading**. Messages use a centred column, code wraps without changing what Copy takes, and
+  sub-agent reports open from compact cards. Click a file row below a message to open it in
+  Threads' Files panel or, in a standalone chat, to open or locate it on this machine.
+- **Delivery**. Esc and Stop can interrupt a send. Commands such as `/compact` can show Running…
+  before a receipt arrives. If a message says Not confirmed, check the terminal or dismiss the
+  bubble. Neither action resends it.
 - **Usage limits**: in a layout without the Settings switch, the context card has **Turn on usage
   limits** (and Turn off once on). It changes Claude Code's status line setting the same way.
 - **Agents**: it works with Claude Code today. I plan to add Codex, Gemini and others, and pull

@@ -66,11 +66,10 @@ const KEYWORDS = new Set(("as async await break case catch class const continue 
   "where while with yield and None True False param foreach elseif fi then esac local echo").split(" "));
 const TOKEN = /(\/\/.*$|#(?![\w{[]).*$|--\s.*$|\/\*.*?\*\/|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?|\b\d[\d_.xXa-fA-F]*\b|\b[A-Za-z_$][\w$]*\b(?=\s*\()|\b[A-Za-z_$][\w$]*\b)/g;
 const HASH_COMMENT = /^(py|python|sh|bash|zsh|shell|ps1|powershell|pwsh|rb|ruby|yaml|yml|toml|r|perl|pl|make|makefile|dockerfile|conf|ini)$/i;
-/** One line of code as [{ text, kind }] runs: kind keyword | string | comment | number | function | null. */
-/** A fenced block of words, not code (no language, text, plain, markdown): its long lines wrap.
- *  Code keeps its lines as written and scrolls sideways. */
-export const wrapsCode = (lang) => /^(|text|txt|plain|plaintext|markdown|md)$/i.test(String(lang ?? "").trim());
+/** Language-less fences and prose need no syntax colouring. */
+export const plainCode = (lang) => /^(|text|txt|plain|plaintext|markdown|md)$/i.test(String(lang ?? "").trim());
 
+/** One line of code as [{ text, kind }] runs: kind keyword | string | comment | number | function | null. */
 export function colorLine(line, lang = "") {
   const out = [];
   let at = 0;
@@ -93,4 +92,50 @@ export function colorLine(line, lang = "") {
   }
   if (at < s.length) out.push({ text: s.slice(at), kind: null });
   return out;
+}
+
+/** Soft rows for highlighted code. A flex row of coloured runs cannot wrap a long token
+ *  by itself. Keep the runs' colour across breaks and leave the source untouched for Copy. */
+export function codeRows(line, lang, columns) {
+  const rows = [[]];
+  const runs = plainCode(lang) ? [{ text: line }] : colorLine(line, lang);
+  let used = 0;
+  for (const run of runs) {
+    let part = "";
+    for (const c of run.text) {
+      const n = c.codePointAt(0);
+      const width = n >= 0x1100 && (n <= 0x11ff || n >= 0x2e80) ? 2 : 1;
+      if (used + width > columns && used) {
+        if (part) rows.at(-1).push({ kind: run.kind, text: part });
+        rows.push([]);
+        part = ""; used = 0;
+      }
+      part += c; used += width;
+    }
+    if (part) rows.at(-1).push({ kind: run.kind, text: part });
+  }
+  return rows;
+}
+
+/** Keep a minified file from building millions of native elements in one virtual item.
+ *  The original code remains on the reply for Copy, including tabs and hidden rows. */
+export function codePreview(code, lang, columns, most = 80) {
+  const source = String(code);
+  const lines = source.slice(0, 65536).replace(/\t/g, "  ").split("\n");
+  const rows = [];
+  let remaining = 4096;
+  for (const line of lines.slice(0, most)) {
+    const limit = Math.min(16384, (320 - rows.length) * columns);
+    if (!limit) return { rows, clipped: true };
+    const prefix = line.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+    let indent = false;
+    for (const runs of codeRows(prefix, lang, columns)) {
+      remaining -= runs.length;
+      if (rows.length >= 320 || remaining < 0) return { rows, clipped: true };
+      rows.push({ runs, indent });
+      indent = true;
+    }
+    if (line.length > prefix.length) return { rows, clipped: true };
+  }
+  return { rows, clipped: source.length > 65536 || lines.length > most };
 }

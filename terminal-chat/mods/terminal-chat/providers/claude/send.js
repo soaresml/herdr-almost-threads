@@ -29,6 +29,22 @@ export const cleanText = (text) => String(text ?? "").replace(/\r\n?/g, "\n").re
 const parseJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const dash = (text) => (text.startsWith("-") ? ["--"] : []);
 
+/** /clear starts a different transcript instead of leaving a receipt in the old one. */
+export const startsNewSession = (text) => /^\/clear(?:\s|$)/.test(text);
+
+/** A terminal draft is not necessarily a take-back. Match the user's own words before
+ *  clearing it. A short skill name can come back qualified, e.g. /plugin:run for /run.
+ *  Opaque paste placeholders and images can only be identified by an observed work cycle. */
+export function returnedPrompt(job, prompt) {
+  const typed = cleanText(job.text), received = cleanText(prompt);
+  if (!received) return false;
+  if (received === typed) return true;
+  if (typed.startsWith("/") && received.replace(/^\/[\w.-]+:/, "/") === typed) return true;
+  return job.sawWork && (/^\[Pasted text #\d+/.test(received) ||
+    (job.images?.length && /^\[Image #\d+\]/.test(received)) ||
+    (received.includes("\n") && received.replace(/\s+/g, "") === typed.replace(/\s+/g, "")));
+}
+
 /** What a message pastes as: each picture's path on its own line, then the text. */
 export function messageText(text, images = []) {
   const t = cleanText(text);
@@ -62,11 +78,13 @@ export async function sendText(io, terminal, raw, { images = [], steer = false }
   const text = messageText(raw, images);
   if (!text) return refuse("empty");
   const now = await stateOf(io, terminal);
+  if (io.cancelled?.()) return refuse("cancelled");
   if (!now.live) return refuse("gone");
   if (now.status === "blocked") return refuse("blocked");
   if (now.status === "working" && !steer) return refuse("working");
   const screen = await readScreen(io, terminal);
   const body = promptBody(screen);
+  if (io.cancelled?.()) return refuse("cancelled");
   if (!body) return refuse("blocked");
   let aside = false;
   if (body.text) {
@@ -87,7 +105,9 @@ export async function sendText(io, terminal, raw, { images = [], steer = false }
     return refuse("cancelled");
   }
   io.typing?.();
-  const sent = await io.hc(["send", terminal, ...dash(text), text]).catch(() => null);
+  const submitted = io.hc(["send", terminal, ...dash(text), text]).catch(() => null);
+  io.dispatched?.();
+  const sent = await submitted;
   if (sent?.code !== 0) {
     if (aside) await io.hc(["keys", terminal, "ctrl+s"]).catch(() => null);
     return refuse(/blocked/i.test(sent?.stderr ?? "") ? "blocked" : "failed");
@@ -104,18 +124,30 @@ export async function sendCommand(io, terminal, command) {
   const before = count(await readScreen(io, terminal));
   const r = await sendText(io, terminal, command);
   if (!r.ok) return r;
-  await io.pause(900);
-  if (count(await readScreen(io, terminal)) > before) return { ok: false, reason: "unknown", note: `Claude Code doesn't know /${name}. A skill added after Claude started shows once it restarts.` };
+  const check = async (next) => {
+    await next.pause(900);
+    if (count(await readScreen(next, terminal)) > before) return { ok: false, reason: "unknown", note: `Claude Code doesn't know /${name}. A skill added after Claude started shows once it restarts.` };
+    return r;
+  };
+  // The optional screen check must never hold the typing lane or block Esc.
+  if (!io.followUp) return check(io);
+  io.followUp(check);
   return r;
 }
 
 /** Stops the running turn (the stop key, as Esc in the terminal). Never into a question. */
-export async function interrupt(io, terminal) {
+export async function interrupt(io, terminal, { pending = false } = {}) {
   const now = await stateOf(io, terminal);
   if (!now.live) return refuse("gone");
   if (now.status === "blocked") return refuse("blocked");
-  if (now.status !== "working") return { ok: true };
-  const r = await io.hc(["interrupt", "--json", "--timeout", "2", terminal]).catch(() => null);
+  if (now.status !== "working" && !pending) return { ok: true };
+  // Some dialogs (for example Switch model?) do not report blocked. Only an actual
+  // prompt can receive a pending Esc before Herdr has noticed a running turn.
+  if (now.status !== "working" && !promptBody(await readScreen(io, terminal))) return refuse("blocked");
+  if (io.cancelled?.()) return refuse("cancelled");
+  if (now.status === "working") io.working?.();
+  const args = now.status === "working" ? ["interrupt", "--json", "--timeout", "2", terminal] : ["keys", terminal, "esc"];
+  const r = await io.hc(args).catch(() => null);
   return r?.code === 0 ? { ok: true } : refuse("failed");
 }
 
@@ -174,9 +206,10 @@ export async function answer(io, terminal, sig, n) {
 
 /** Closes the question on screen with Esc, only if it is still the question `sig`. */
 export async function cancelDialog(io, terminal, sig) {
+  if (!(await stateOf(io, terminal)).live) return refuse("gone");
   const screen = await readScreen(io, terminal);
   const d = parseDialog(screen) ?? rawDialog(screen);
-  if (!d || d.sig !== sig) return refuse("changed");
+  if (!d || d.sig !== sig || io.cancelled?.()) return refuse("changed");
   const r = await io.hc(["keys", terminal, "esc"]).catch(() => null);
   return r?.code === 0 ? { ok: true } : refuse("failed");
 }
@@ -186,12 +219,15 @@ export async function cancelDialog(io, terminal, sig) {
 export async function declineWith(io, terminal, sig, text) {
   const d = parseDialog(await readScreen(io, terminal));
   if (!d || d.sig !== sig) return refuse("changed");
+  if (io.cancelled?.()) return refuse("cancelled");
   // A plan takes the words with its "Tell Claude what to change" row: they go with the no.
   const change = cleanText(text) && d.options.find((o) => /tell Claude what to change|keep planning/i.test(o.label));
   if (change) {
     const k = await io.hc(["keys", terminal, String(change.n)]).catch(() => null);
     if (k?.code !== 0) return refuse("failed");
     await io.pause(350);
+    if (io.cancelled?.()) return refuse("cancelled");
+    io.typing?.();
     const s = await io.hc(["send", "--force", terminal, ...dash(cleanText(text)), cleanText(text)]).catch(() => null);
     return s?.code === 0 ? { ok: true } : refuse("failed");
   }

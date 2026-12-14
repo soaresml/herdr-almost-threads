@@ -3,9 +3,8 @@
 // ChmaraX/herdr-chat (MIT, herdr-app/mods/chat/rich.js).
 
 /**
- * The chat's text follows Herdr's text settings, as the terminal does: `font_size` (14 when
- * unset) is the body size and `font_weight` its weight; every other size scales with the body
- * (`k`). `lh` is the body's line height, 1.625 times the size (as ChatGPT's answers, measured).
+ * Normalize terminal settings for Follow terminal. The controls also use this scale (k)
+ * and line height (lh) with a capped size. Message typography is resolved in appearance.js.
  */
 export function fontFrom(s) {
   const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -119,7 +118,7 @@ export function mdChunks(text) {
 }
 
 /** The space above a piece (at a 14 px body), after `prev` (null: the first). */
-export const chunkGap = (heading, prev) => (prev == null ? 0 : heading ? 20 : prev.heading ? 6 : 12);
+export const chunkGap = (heading, prev, paragraph = 12) => (prev == null ? 0 : heading ? 20 : prev.heading ? 6 : paragraph);
 
 /** A person's message as Markdown that shows exactly what they typed: every mark escaped, leading
  *  spaces kept (no-break spaces, so they don't make a code block), each line its own line and

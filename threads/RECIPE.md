@@ -466,17 +466,19 @@ same thing on an Agents card, a details-card row, a Mentions row and a Go to res
 A tab whose agent runs Claude Code can show as a conversation in place of its terminals. Claude
 keeps running in its terminal; the chat reads its session log and its screen and types into it, so
 switching back and forth never restarts or interrupts it. Peek and the side panel stay terminals.
-The look follows T3 Code's chat (the approved mock-up: a 736 px column, 14 px text); its words are
-English.
+The chat keeps T3 Code's folding work cards and a centred reading column. Its labels are English.
 
-- **Text** follows Herdr's text settings, as the terminal does (`rich.js` `fontFrom`): the body is
-  `font_size` (14 when unset) at `font_weight`, on lines 1.625 times as tall (15 px on 24.5 px, as
-  ChatGPT's answers); every
-  size below is given at a 14 px body and scales with it (`timeline.js` `fs` / `lh`), and a change
-  redraws at once. The face is the layout's UI font (Herdr's Geist unless the person set
-  `ui_font`: the layout sets none); Chinese falls back to Windows' own (Microsoft JhengHei UI on
-  Traditional Chinese Windows; a font list can't be given). Code is in the terminal's
-  `font_family`. Inline code is TextView's own (design spec v1, option 1): its rounded background
+- **Chat appearance** in Settings > Look offers Default and Follow terminal (`chat_appearance`).
+  Default uses independent typography. Follow terminal uses Herdr's `font_family`, `font_size`
+  and `font_weight` for messages. Layouts without this option use Default.
+- **Text** starts at 14 px with a 1.6 line height and 14 px between paragraphs. Each native
+  TextView uses one family. English uses Segoe UI at weight 400. Chinese and mixed blocks
+  use Noto Sans TC at 400, leaving bold emphasis to the native Markdown renderer.
+  Missing fonts fall back to available local families. Code blocks
+  use 12 px Consolas. Tool output keeps JetBrains Mono. In Threads dark the chat uses `#f3f3f3`
+  message text on `#181818` and `#2f2f2f` bubbles. Other themes retain their own colours.
+  Controls scale up to a 16 px base. A change in reading style invalidates row measurements.
+  Inline code is TextView's own (design spec v1, option 1): its rounded background
   and room, nothing painted over it or put inside. That background is the theme's `hover`, which
   is why `hover` is 8% white (the owner's pick: a soft grey pill on canvas, cards and menus alike; every hover and the
   few rows marked with it are that bright too). Its size is always 0.8 of the text, its colour
@@ -489,7 +491,7 @@ English.
   menu, a popped card, a permission or plan card); colours the theme's first (`working` for
   "needs you" and 70%, `blocked` for 90%, `accent`). Pictures shown large keep their own dark
   toolbar colours (they sit on a picture, not the theme). A reply is drawn one TextView per
-  paragraph, list, table or heading (`mdChunks`, from ChmaraX/herdr-chat), 12 px apart, 20 above a
+  paragraph, list, table or heading (`mdChunks`, from ChmaraX/herdr-chat), 14 px apart by default, 20 above a
   heading and 6 under it (TextView's own gap is under half a line). TeX math (`$…$`, `$$…$$` on
   one line) shows as inline code, its source (`mathCode`: TextView draws no math, and `_` inside
   would turn italic); a `$$` block on lines of its own is TextView's code block; "$5 and $10"
@@ -538,9 +540,11 @@ English.
   is outside: `text.js` (paths, durations, Markdown parts, code colours), `menus.js` (the / and
   @ rows), `meter.js` (shares, token counts, times), `content.js` (pictures as `[Image k]`),
   `sent.js` (what became of a message sent from here: by order and the terminal).
-- **The list**: `canvas`, radius 8. A column 736 px wide at most (48 px less than the pane),
-  centred, 24 px from the top; the list spans the pane, its scrollbar at the pane's edge.
-  - Your messages: right, a bubble at most 80% wide, `popover`, radius 16, 12 px in, body text
+- **The list** has an 8 px radius. The centred column is capped at 768 px including
+  16 px on each side, leaving up to 736 px for messages. Side insets shrink to 12 px in panes
+  under 520 px. The scrollbar runs along the pane edge. When reading older messages the bottom
+  fades into the composer.
+  - Your messages: right, a bubble at most 80% wide, radius 16, 12 px in, body text
     as typed (no Markdown: `rich.js` `plainMd` escapes it, keeps leading spaces and blank lines;
     a web address stays unescaped, a link as typed); a long path, address or word wraps inside the
     bubble (a command's and a `!command`'s too), nothing cut off;
@@ -559,12 +563,11 @@ English.
     moves under the bars with a drag or the wheel. The layer takes the keyboard: Esc closes, ← →
     step (no wrapping), 0 is 100%, F fits. Esc or a click on the dark closes it (that click opens
     nothing under it for 0.5 s), and the composer has the keyboard again. A message sent from
-    here shows at once at 60% with Sending… until the log has the next message, command or
-    !command logged after it, which takes its place by order as Claude Code logged it (its words
-    are never compared: a skill's short name comes back in full, a paste as a placeholder;
-    `sent.js`; 2 minutes at most); a steered one
-    says "Steered · Claude reads it at its next step" and stays while Claude works. Once Claude
-    reads a steer, it shows where it landed, splitting that turn.
+    here appears with Sending… and can show Running… as soon as the prompt clears and the agent
+    works, even before a local command like `/compact` makes the log. Each new user record after
+    typing starts replaces one waiting bubble in order, including steers and expanded skills.
+    Loading earlier history leaves this position unchanged. Idle without a receipt shows
+    Not confirmed with Show the terminal and Dismiss. No timer discards the bubble.
   - A slash command: a bubble with the command in 13 px mono (`sparkles` before a skill, 8 px
     apart, centred on the first line when it wraps); a local
     command's output (/context, /cost…) under it as a card (`surface`, 1 px `border`, radius 12,
@@ -575,13 +578,21 @@ English.
     name, its first line in `muted`, a chevron; a click opens the whole text. Herdr's own notes (an
     `<hc>` with no from: "t42 gl-228 hit an error…", "… exited") are the same card, named by the
     address and name they start with (the text goes on after them), else "Herdr".
+    A sub-agent's report uses the same fold. The delivery envelope stays out of the text,
+    input history and send receipts. A compaction boundary and summary share one divider.
+  - **Local files** in a message or reply have individual clickable rows underneath. TextView
+    keeps web links inline. `file-links.js` recognises Windows paths with either slash and resolves
+    relative paths from the session folder. `open-link.js` uses the Threads Files panel when
+    available. In a standalone chat it opens supported documents or reveals other files locally.
+    Remote paths never launch a local viewer.
   - Claude's reply: Markdown in `#e3e3e6`, 4 px in, each paragraph block an item; under the final
     one, at 75% until hovered, Interrupted (when stopped), copy (`check` for 1.5 s) and its time. A
     code block: a 28 px band (the language, 12 px `dim`; Copy on the right, Copied for 1.5 s) over
     the code on `#0c0c0e` (13 px mono on 20.8 px lines, 14×12 px in, keywords, strings, comments,
     functions and numbers coloured; 80 lines drawn, Copy takes all), 1 px `border`, radius 8.
-    Code keeps its lines and scrolls sideways (a thin bar); a block of words (no language, text,
-    plain, markdown) wraps instead. Nothing is cut off.
+    Long code lines wrap with indented continuations, including unbroken identifiers.
+    Large previews also have row, character and syntax run limits. A note flags shortened
+    previews and Copy always uses the original block.
   - A mermaid block (closed; `mermaid.js`): the same card, its band saying mermaid (· drawing…, ·
     shown as text) with Show source / Show diagram on the right (a click flips it), over the
     diagram, 14 px in, at its own size or smaller (the column's width, 560 px tall at most); a
@@ -618,7 +629,7 @@ English.
     in the card, 32 px in: an edit's diff (1 px `border`, radius 8, a `surface` band with the path and +n −n,
     lines on green or red at 10%, 60 at most), a command and its first 12 output lines, a
     question's answers, a plan, a sub-agent's task and result. Long lines there wrap inside the
-    column; code in a reply scrolls sideways instead.
+    column. Tool and diff previews mark shortened lines.
   - Quiet 12 px `dim` lines: dividers between rules (Conversation compacted…), notes with
     `circle-x`.
   - What arrived since the last read fades in and rises 6 px (native transitions, 600 ms, a
@@ -633,7 +644,7 @@ English.
     centre, Scroll to end (· n new), goes back.
   - Opening or closing a row (a fold, a tool, a group, a card, a mermaid source) leaves the
     clicked row where it is (the list lets go of the end): rows from it down to the first
-    unchanged one ease from their old heights to their new (240 ms, ease-out cubic), new ones grow
+    unchanged one ease from the currently displayed frame even when reversed mid-motion. New rows grow
     from nothing and fade in, gone ones shrink and fade out. Nothing scrolls, during or after
     (ChatGPT's rule): what opens grows below, off the bottom if it must, and the person scrolls to
     see it. Once it's done the list follows what comes next only if its view's bottom is the
@@ -641,7 +652,7 @@ English.
     Frames are drawn only while it runs, each asking for the next at once (the window's pace:
     a 16 ms timer is two of Windows' 15.6 ms ticks, 30 frames a second).
     Measuring wrappers carry a generation in their id (`forget`): when every height is measured
-    again (a new width, Herdr's text settings), a wrapper keeping its id and size would report
+    again (a new width or reading style), a wrapper keeping its id and size would report
     nothing.
 - **Under the list**, the column's width, 16 px from the bottom:
   - While Claude asks for a permission: the tool's line as in the list (its icon in `working`),
@@ -663,7 +674,7 @@ English.
     Cancel `Esc` (Esc in the box does it too). Options without numbers show the question's terminal
     lines as drawn (mono, on `#0c0c0e`) with Answer in the terminal and Cancel. While any question
     is up nothing is typed into the terminal: messages and commands (the model card's too) wait in
-    the queue and go once it closes; the screen is read every second for 8 s after a send.
+    the queue and go once it closes. Long terminal questions scroll above their action buttons.
   - Messages queued while Claude works: right-aligned bubbles, 1 px dashed 16% white, radius 12, no fill,
     radius 16; under each a clock and "Queued · next" (#n), Steer now (the first), Edit (back into
     the box) and Remove; past two, "Show all n queued". The first goes once Claude is free. Leaving
@@ -692,14 +703,11 @@ English.
     (32 px round `blocked`, a white square) while it works, and Send (32 px round, 4 px further, `accent` when
     there is something to send: `arrow-up`, `list-plus` while it works). Enter sends, Shift+Enter
     is a new line; while Claude works Enter queues and Ctrl+Enter steers (the placeholder and Send's
-    tooltip say so); Esc stops, and right after a send takes it back as in the terminal (not typed yet: not
-    sent; typed: the terminal's Esc follows). Taken back is read off the terminal, not the words:
-    Claude not working and its prompt holding text again while the bubble has no row yet (over
-    1.5 s after it was typed; not when the send set the terminal's own half-typed line aside), or
-    while the row it became is still the last, unanswered (30 s). The bubble or row leaves the
-    list, what was sent here returns to the box (above anything typed since) and the
-    terminal's copy is cleared with one Ctrl+C; a message taken back stays out of the list, as
-    the log keeps it as a branch the next message doesn't grow from); ↑ ↓ in an empty box bring
+    tooltip say so). Esc or Stop interrupts immediately, independently of typing and command
+    checks. Esc before typing cancels the pending send. A return from working or a stop with a
+    receipt can restore the draft only after a fresh log read rules out a response or interruption.
+    The returned prompt must still match when checked again before Ctrl+C clears it. Pictures and
+    the original command spelling return above any newer draft. ↑ ↓ in an empty box bring
     back the messages sent before. Pasting a picture (Windows) or dropping one puts it at the
     cursor; sent, the pictures go first, each path on a line of its own (Claude Code takes a
     picture only so, and puts them first anyway), and the text keeps "[Image k]" where each was.
@@ -752,7 +760,7 @@ English.
   - Drawers grow from the box's top edge, for what typing opens (22 px in, top corners 16,
     `popover`, 1 px `input`, 17 px behind the box; 220 ms fade (a mock-up's 150 ms times 1.5:
     Herdr's ease-out arrives sooner) and a sprung 6 px rise): the / menu (Commands, Skills, then those only
-    mentioned in the description; each a 32 px row: name with the match in `accent`, argument hint
+    mentioned in the description, with a compact match count on narrow panes. Each 32 px row shows name with the match in `accent`, argument hint
     in mono, what it does, its source, or Opens in terminal in `working`; ↑ ↓ choose and scroll
     the list to the choice, Tab completes, Enter runs, Esc closes; a / after a space or line break
     mid-sentence opens it with skills only, as Claude Code runs only those there, and Tab or a
@@ -794,10 +802,12 @@ English.
   changed (and every 3 s while Claude works or asks), only what was added, by a small helper (node,
   Python, else PowerShell: `read.cjs`, `read.py`, `read.ps1`) that returns whole lines with pasted
   images emptied; the newest 1 MiB first, 1 MiB more each time you scroll to the top. The screen is
-  read every 2 s while Claude works, 1.5 s while it asks, 20 s otherwise. Hidden or the window
+  read every second during delivery, every 2 s while Claude works, 1.5 s while it asks, 20 s otherwise. Hidden or the window
   asleep, it stops. The list is virtual: each item is measured once at the column's width, 40 a
   frame, where nothing shows (each measured under an id of letters and digits only: gpui sends
-  no size to one with `|` or `:`, and one without an id is matched by place).
+  no size to one with `|` or `:`, and one without an id is matched by place). Large Markdown rows
+  wait for the native text to lay out before caching their height. Path discovery works backwards
+  from the newest messages in batches, with results kept for the current conversation.
 - **Empty**: the agent's icon, its name (26 px) and "Ask Claude anything in <folder>" in the
   middle (Reading the conversation… while reading; This Claude's conversation log wasn't found when
   Claude Code saves none; Can't read the conversation… when reading failed).

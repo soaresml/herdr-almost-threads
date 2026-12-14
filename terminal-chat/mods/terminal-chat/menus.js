@@ -61,6 +61,11 @@ export function fileItems(paths, query, limit = 40) {
 export function placeholders(name) {
   return {
     idle: `Message ${name}`,
+    compactWorking: "Queue a message",
+    compactSteer: "Steer now",
+    compactAsk: "Your answer",
+    compactPermission: "Decline with feedback",
+    compactPlan: "Request changes",
     working: `Queue a message for ${name} · Ctrl+Enter to steer now`,
     steer: `Steer ${name} · it reads this at its next step`,
     ask: "Type your own answer, or send nothing to use the selected option",

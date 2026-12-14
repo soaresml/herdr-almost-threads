@@ -10,6 +10,16 @@
   "preview": "layouts/threads.svg",
   "link_handlers": ["threads-files"],
   "options": {
+    "chat_appearance": {
+      "kind": "choice",
+      "label": "Chat appearance",
+      "description": "Use chat’s own typography or match the terminal’s font, size and weight.",
+      "default": "default",
+      "choices": [
+        { "value": "default", "label": "Default" },
+        { "value": "terminal", "label": "Follow terminal" }
+      ]
+    },
     "usage_limits": {
       "kind": "switch",
       "label": "Usage limits in chat",

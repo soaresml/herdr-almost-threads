@@ -9,7 +9,7 @@ export const KEYS = ["up", "down", "left", "right", "tab", "escape", "shift-tab"
 export const flagOf = (key) => `TerminalChat${key.split("-").map((p) => p[0].toUpperCase() + p.slice(1)).join("")}`;
 
 /** s: { menu (with items), text, histAt, history (count), preview, usageOpen, sending (a send
- *  in progress), working, justSent }. Answers the keys the composer wants. */
+ *  in progress), working, pending }. Answers the keys the composer wants. */
 export function wantedKeys(s) {
   const out = new Set();
   const menu = s.menu ?? null;
@@ -19,7 +19,7 @@ export function wantedKeys(s) {
   if (!menu && (s.history ?? 0) > 0 && (!String(s.text ?? "").trim() || (s.histAt ?? -1) >= 0)) { out.add("up"); out.add("down"); }
   if (menu) out.add("tab");
   if (!s.slash) out.add("shift-tab");          // the next permission mode, as in the terminal
-  if (s.preview || s.usageOpen || menu || s.sending || s.working || s.justSent || s.asking) out.add("escape");
+  if (s.preview || s.usageOpen || menu || s.sending || s.working || s.pending || s.asking) out.add("escape");
   return out;
 }
 

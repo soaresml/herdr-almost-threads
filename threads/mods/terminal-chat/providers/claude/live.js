@@ -20,8 +20,8 @@ export function promptBody(screen) {
   if (!/^❯/.test(rows[0] ?? "")) return null;
   const clean = rows.map((r, i) => (i ? r.replace(/^ {1,2}/, "") : r.replace(/^❯[  ]?/, "")));
   let text = clean.join("\n").trim();
-  // An empty prompt in a new session shows a hint, not typed text.
-  if (clean.length === 1 && /^Try ".*"$/.test(text)) text = "";
+  // An empty prompt can show a hint on startup or while a command runs with queued work.
+  if (clean.length === 1 && /^(?:Try ".*"|Press up to edit queued messages)$/.test(text)) text = "";
   return { text, lines: clean };
 }
 

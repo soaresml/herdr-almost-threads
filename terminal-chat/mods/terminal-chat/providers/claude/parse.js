@@ -60,12 +60,24 @@ const time = (rec) => { const t = Date.parse(rec?.timestamp ?? ""); return Numbe
 
 
 const SHOWN = 400;    // lines kept of a tool's output or a diff
-const clip = (l) => (l.length > 400 ? l.slice(0, 399) + "…" : l);
+const LINE_CHARS = 4096, OUTPUT_CHARS = 80 * 1024;  // bound both a single line and an entire preview
+function shownLines(lines, most = SHOWN) {
+  const out = [];
+  let left = OUTPUT_CHARS;
+  for (const line of lines) {
+    if (out.length >= most || left <= 0) break;
+    const cap = Math.min(left, LINE_CHARS);
+    const s = line.length <= cap ? line : line.slice(0, cap).replace(/[\uD800-\uDBFF]$/, "") + "… [truncated]";
+    out.push(s);
+    left -= s.length;
+  }
+  return out;
+}
 /** Text as lines to show, at most SHOWN, and how many there were. */
 export function textLines(s, most = SHOWN) {
   const t = stripAnsi(String(s ?? "")).replace(/\r\n?/g, "\n").replace(/^(\s*\n)+/, "").replace(/\s+$/, "");
   const all = t ? t.split("\n") : [];
-  return { lines: all.slice(0, most).map(clip), total: all.length };
+  return { lines: shownLines(all, most), total: all.length };
 }
 
 /** A tool result's text (its blocks joined; an image is "[image]"). */
@@ -120,7 +132,7 @@ export function editDiff(name, input = {}, result = null) {
     });
   }
   const add = lines.filter((l) => l[0] === "+").length, del = lines.filter((l) => l[0] === "-").length;
-  return { lines: lines.slice(0, SHOWN).map(clip), total: lines.length, add, del };
+  return { lines: shownLines(lines), total: lines.length, add, del };
 }
 
 /**
@@ -213,6 +225,31 @@ const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
 const tag = (s, name) => { const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(s); return m ? m[1].trim() : null; };
 const HIDDEN = /^<(task-notification|system-reminder|local-command-caveat|artifact-content-authored-by-others|user-prompt-submit-hook)\b/;
 
+// A peer can arrive as a queued prompt (while working) or a system-authored user record
+// (while idle). Prefer the report itself: the surrounding text is Claude's delivery notice.
+function peerNote(rec, raw) {
+  const origin = rec.attachment?.origin ?? rec.origin;
+  if (origin?.kind === "peer" && origin.handback && typeof origin.handbackReportText === "string") {
+    return { kind: "hc", from: { address: origin.from ?? null, name: "Sub-agent" }, text: origin.handbackReportText, raw };
+  }
+  if (rec.promptSource === "user" || origin?.kind === "user") return null;
+  // Older logs without origin: match the whole frame, before removing paste markers. The
+  // indented report may itself quote a closing tag. Remove only the two spaces Claude added.
+  const peer = /^<agent-message\s+from="([^"]+)"[^>]*>\s*\[Subagent hand-back\]/.exec(raw);
+  if (peer && raw.endsWith("</agent-message>")) {
+    const text = raw.slice(peer[0].length, -"</agent-message>".length).replace(/\r\n?/g, "\n")
+      .replace(/^[^\n]*?The report follows:[ \t]*\n|^[ \t]*\n?/, "").replace(/^  /gm, "").trimEnd();
+    return { kind: "hc", from: { address: peer[1], name: "Sub-agent" }, text, raw };
+  }
+  // Earlier Claude versions deliver a completed task in an XML notice. Keep routine
+  // background status notifications (no result) out of the conversation.
+  if (raw.startsWith("<task-notification>") && raw.endsWith("</task-notification>")) {
+    const id = tag(raw, "task-id"), summary = tag(raw, "summary"), result = tag(raw, "result");
+    if (id && summary && result) return { kind: "hc", from: { address: id, name: "Task" }, text: summary + "\n\n" + result, raw };
+  }
+  return null;
+}
+
 /** The text of a record's content: a string, or its text blocks joined. */
 function contentText(c) {
   if (typeof c === "string") return c;
@@ -223,7 +260,7 @@ function contentText(c) {
 /**
  * What a person's (or Claude Code's own) line is:
  * - { kind: "user", text, images }       a prompt (images: how many pictures it carried)
- * - { kind: "hc", from, text }           another agent's message (hc send)
+ * - { kind: "hc", from, text }           an agent message or notification
  * - { kind: "command", name, args }      a slash command or skill (/compact x)
  * - { kind: "output", text }             a local command's printed output
  * - { kind: "bash", command }            ! in the prompt   - { kind: "bash-out", text, error }
@@ -235,6 +272,11 @@ export function userEntry(rec) {
   if (rec.isSidechain) return null;
   if (Array.isArray(c) && c.some((b) => b?.type === "tool_result")) return null;
   let text = contentText(c);
+  const images = Array.isArray(c) ? c.filter((b) => b?.type === "image").length : 0;
+  if (!images && !rec.isVisibleInTranscriptOnly) {
+    const note = peerNote(rec, text.trim());
+    if (note) return note;
+  }
   if (rec.isMeta) {
     const paths = text.split("\n").map((l) => IMAGE_SOURCE.exec(l.trim())?.[1]).filter(Boolean);
     if (paths.length) return { kind: "images", paths };
@@ -243,7 +285,6 @@ export function userEntry(rec) {
     return null;
   }
   if (rec.isVisibleInTranscriptOnly) return null;
-  const images = Array.isArray(c) ? c.filter((b) => b?.type === "image").length : 0;
   text = text.replace(PASTED, "").trim();
   if (INTERRUPTED.test(text)) return { kind: "interrupted" };
   const hc = HC.exec(text);
@@ -252,6 +293,8 @@ export function userEntry(rec) {
   const note = HC_NOTE.exec(text);
   if (note) { const from = noteSender(note[1]); return { kind: "hc", from, text: (from.address ? note[1].trim().replace(/^\S+\s+\S+\s+/, "") : note[1]).trim(), raw: text }; }
   if (HIDDEN.test(text)) return null;
+  // A prompt discussing a frame may quote a command in its report. Keep that example literal.
+  if (text.includes("<agent-message") && !/^<(?:command-|local-command-|bash-)/.test(text)) return { kind: "user", text, images };
   const cmd = tag(text, "command-name");
   if (cmd) return { kind: "command", name: cmd.startsWith("/") ? cmd : "/" + cmd, args: tag(text, "command-args") ?? "" };
   const out = tag(text, "local-command-stdout") ?? tag(text, "local-command-stderr");
@@ -298,6 +341,7 @@ export function withdrawn(records) {
   for (const r of records) {
     if (r.type === "assistant" && !r.isSidechain) last = null;
     else if (prompt(r)) {
+      if (peerNote(r, contentText(r.message.content).trim())) continue;
       if (last && last.parent != null && r.parentUuid === last.parent) out.add(last.uuid);
       last = { uuid: r.uuid, parent: r.parentUuid };
     }
@@ -310,6 +354,8 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
   const tools = new Map();
   let turn = null, model = null, title = null, mode = null, usage = null, todos = null, n = 0;
   let lastCommand = null, lastUser = null;
+  // Positions in the current record buffer let sends match replies without wall clocks.
+  let lastResponse = -1;
   const history = [];
   const key = (p, rec) => `${p}:${rec?.uuid ?? n++}`;
 
@@ -354,12 +400,14 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
   const open = (rec) => { turn = { key: key("t", rec), steps: [], start: time(rec), end: time(rec), ms: null, interrupted: false }; };
 
   const gone = withdrawn(records);
-  for (let rec of records) {
+  for (let [recordIndex, rec] of records.entries()) {
     if (rec.uuid && gone.has(rec.uuid)) continue;
     // A message typed while Claude worked (a steer) is logged as an attachment when Claude takes it
     // in: shown where it landed, as the person's message, splitting the turn there.
-    if (rec.type === "attachment" && rec.attachment?.type === "queued_command" && rec.attachment.commandMode === "prompt" && rec.attachment.prompt != null) {
-      rec = { ...rec, type: "user", message: { role: "user", content: rec.attachment.prompt } };
+    if (rec.type === "attachment" && rec.attachment?.type === "queued_command") {
+      const { commandMode, prompt } = rec.attachment;
+      if (prompt == null || (commandMode !== "prompt" && commandMode !== "task-notification")) continue;
+      rec = { ...rec, type: "user", message: { role: "user", content: prompt } };
     }
     const type = rec.type;
     if (type === "ai-title" && rec.aiTitle) { title = rec.aiTitle; continue; }
@@ -373,7 +421,7 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
         for (let i = rows.length - 1; i >= 0 && rows[i].kind !== "user" && rows[i].kind !== "hc"; i--) if (rows[i].kind === "turn") { rows[i].ms = rec.durationMs ?? rows[i].ms; break; }
         continue;
       }
-      if (rec.subtype === "compact_boundary") { close(false); rows.push({ kind: "divider", key: key("d", rec), text: "Conversation compacted" }); continue; }
+      if (rec.subtype === "compact_boundary") { lastResponse = recordIndex; close(false); rows.push({ kind: "divider", key: key("d", rec), text: "Conversation compacted" }); continue; }
       if (rec.subtype !== "local_command") continue;
     }
     if (type === "user" || type === "system") {
@@ -386,11 +434,16 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
         if (turn) turn.end = time(rec) ?? turn.end;
       }
       const e = userEntry(rec);
-      if (!e) continue;
+      if (!e || (rec.attachment?.commandMode === "task-notification" && e.kind !== "hc")) continue;
+      if (e.kind === "interrupted" || e.kind === "output" || e.kind === "bash-out" || e.kind === "compacted") lastResponse = recordIndex;
       switch (e.kind) {
         case "images": if (lastUser && lastUser.images.every((p) => p == null)) lastUser.images = lastUser.images.map((_, i) => e.paths[i] ?? null); continue;
         case "interrupted": if (turn) { turn.interrupted = true; turn.end = time(rec) ?? turn.end; } else rows.push({ kind: "note", key: key("n", rec), text: "Interrupted" }); continue;
-        case "compacted": close(false); rows.push({ kind: "divider", key: key("d", rec), text: "Conversation compacted" }); continue;
+        case "compacted":
+          close(false);
+          // A boundary and its summary describe the same compaction. A page may start on either.
+          if (rows.at(-1)?.kind !== "divider") rows.push({ kind: "divider", key: key("d", rec), text: "Conversation compacted" });
+          continue;
         case "output": if (lastCommand && !lastCommand.output && e.text) lastCommand.output = { text: e.text }; continue;
         case "meta": if (lastCommand && (!lastCommand.output || lastCommand.output.text != null) && !lastCommand.skill) lastCommand.output = { md: e.text }; continue;
         case "bash-out": {
@@ -403,22 +456,23 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
       close(false);
       const at = time(rec);
       if (e.kind === "command") {
-        lastCommand = { kind: "command", key: key("c", rec), name: e.name, args: e.args, output: null, skill: false, at };
+        lastCommand = { kind: "command", recordIndex, key: key("c", rec), name: e.name, args: e.args, output: null, skill: false, at };
         rows.push(lastCommand);
         history.push(`${e.name}${e.args ? " " + e.args : ""}`);
         open(rec);
         continue;
       }
       lastCommand = null;
-      if (e.kind === "bash") { rows.push({ kind: "bash", key: key("b", rec), command: e.command, output: null, error: false, at }); history.push(`!${e.command}`); open(rec); continue; }
+      if (e.kind === "bash") { rows.push({ kind: "bash", recordIndex, key: key("b", rec), command: e.command, output: null, error: false, at }); history.push(`!${e.command}`); open(rec); continue; }
       if (e.kind === "hc") { rows.push({ kind: "hc", key: key("h", rec), from: e.from, text: e.text, raw: e.raw, at }); lastUser = null; open(rec); continue; }
-      lastUser = { kind: "user", key: key("u", rec), text: e.text, images: Array.from({ length: e.images }, () => null), at };
+      lastUser = { kind: "user", recordIndex, key: key("u", rec), text: e.text, images: Array.from({ length: e.images }, () => null), at };
       rows.push(lastUser);
       if (e.text) history.push(e.text);
       open(rec);
       continue;
     }
     if (type !== "assistant") continue;
+    lastResponse = recordIndex;
     const msg = rec.message ?? {};
     if (msg.model && msg.model !== "<synthetic>") {
       model = msg.model;
@@ -450,7 +504,7 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
   let pending = null;
   if (running) for (let i = turn.steps.length - 1; i >= 0; i--) { const s = turn.steps[i]; if (s.kind === "tool") { if (s.tool.status === "running") pending = s.tool; break; } }
   close(running);
-  return { rows, model, title, mode, usage, todos, history, pending };
+  return { rows, model, title, mode, usage, todos, history, pending, lastResponse };
 }
 
 /** A turn's steps as fold items: runs of reading, searching and commands become one group

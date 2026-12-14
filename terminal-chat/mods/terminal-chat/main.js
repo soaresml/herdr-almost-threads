@@ -10,18 +10,20 @@
 // while the window can't be seen.
 import { View, div, image, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, InputState, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
-import { theme, layout, shared, setShared, props, terminals, agents, panes, window, hc, exec, run, appHome, watchFolder, closeOverlay, pickFiles, checking, settings, readTextFile, writeTextFile } from "herdr";
+import { theme, layout, shared, setShared, props, terminals, agents, panes, window, hc, exec, run, appHome, watchFolder, closeOverlay, pickFiles, checking, settings, layoutOptions, fonts, readTextFile, writeTextFile } from "herdr";
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, findNode } from "./ui.js";
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
 import { menuItems, menuOf, fileItems, effortsOf, effortAt, stepAt, modelName, MODE_LIST, placeholders } from "./menus.js";
 import { contentToMessage, messageToContent, isFileToken } from "./content.js";
-import { claimRows, takenBack, backInBox } from "./sent.js";
-import { COL, items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, TS, diagramColors, skeleton } from "./timeline.js";
+import { claimRows, takenBack, prependDraft, deliveryState } from "./sent.js";
+import { chatTheme, readingColumn, resolveAppearance } from "./appearance.js";
+import { items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, TS, diagramColors, skeleton } from "./timeline.js";
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
 import { LOOK } from "./look.js";
-import { stemOf, runStart, measureOrder, centerFor, frameOf, atEnd, edges, snapStep, snap } from "./flow.js";
+import { openChatFile } from "./open-link.js";
+import { deliveryButtons, layoutSize, stemOf, runStart, measureOrder, centerFor, frameOf, atEnd, edges, snapStep, snap } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
 import { EFFORT_TRACK } from "./composer.js";
 import { composer, slashMenu, atMenu, askDrawer, approval, planCard, queued, otherDialog } from "./composer.js";
@@ -115,10 +117,12 @@ export default class Chat extends View {
     this.rows = []; this.tl = null; this.dirty = true; this.readAt = 0;
     this.model = null; this.usage = null; this.todos = null; this.pendingTool = null;
     this.screenAt = 0; this.dialog = null; this.dialogAt = 0; this.dialogKind = null; this.line = {}; this.spin = null; this.bg = null;
+    this.sendJob = null; this.interrupting = false; this.lane = null;
     this.status = null; this.pending_sends = []; this.note = null; this.sending = false; this.gone = false; this.readError = null;
     this.open = new Set(); this.shut = new Set(); this.heights = new Map(); this.mw = 0; this.diagrams = diagramsOf();
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
     this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.claimed = new Set(); this.lastSent = null; this.sendSeq = 0; this.geo = new Map(); this.downAt = null;
+    this.measureJobs = new Map(); this.lastFrame = []; this.fileIndex = new Map();
     this.firstStem = null; this.stemH = new Map(); this.anim = null; this.atTop = false; this.lastShown = [];
     this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
@@ -144,20 +148,21 @@ export default class Chat extends View {
     const q = this.queue().map(asMessage);
     if (!this.addr || !q.length) return;
     this.setQueue([]);
-    (async () => { for (const m of q) { const text = this.p.send.messageText(m.text, m.images); await hc(["send", this.addr, ...(text.startsWith("-") ? ["--"] : []), text]).catch(() => null); } })();
+    const { addr, p } = this;
+    (async () => { for (const m of q) { const text = p.send.messageText(m.text, m.images); await hc(["send", addr, ...(text.startsWith("-") ? ["--"] : []), text]).catch(() => null); } })();
   }
 
   watch(cx) {
-    const dir = this.sess?.dir, path = this.log?.path;
+    const dir = this.sess?.dir, path = this.log?.path, loop = this.loop;
     if (!dir || this.watching === dir) return;
     this.watchHandle?.cancel();
     this.watching = dir;
     const norm = (s) => String(s).replace(/\\/g, "/").toLowerCase();
     cx.spawn(async (cx) => {
-      while (this.loop && this.watching === dir) {
+      while (loop && this.loop === loop && this.watching === dir && this.log?.path === path) {
         this.watchHandle = watchFolder(dir);
         const paths = await this.watchHandle;
-        if (!this.loop || this.watching !== dir) break;
+        if (this.loop !== loop || this.watching !== dir || this.log?.path !== path) break;
         if (!paths.length) { await cx.sleep(1000); continue; }
         if (paths.some((x) => norm(x) === norm(path) || norm(x) === norm(dir))) { this.dirty = true; this.tick(cx); }
       }
@@ -203,34 +208,31 @@ export default class Chat extends View {
       const s = await this.p.findSession(k?.foreground?.pid ?? k?.pid, this.sess, k?.cwd ?? k?.foreground?.cwd);
       if (s && (s.id !== this.sess?.id || s.path !== this.sess?.path)) {
         const had = Boolean(this.sess?.id) && this.sess.id !== s.id;
-        this.sess = s; this.log = s.path ? new this.p.Log(s.path) : null; this.dirty = true; this.lastSent = null;
-        this.rows = []; this.forget(); this.pinned = true; this.watching = null; this.seen = null; this.born.clear(); this.watch(cx);
+        if (had) {
+          // A command such as /clear can start a new log. Its history cannot confirm an old send.
+          this.pending_sends = this.pending_sends.filter((p) => !this.p.send.startsNewSession?.(p.text));
+          for (const p of this.pending_sends) { p.retired = true; p.state = "unconfirmed"; }
+          this.withdrawn.clear(); this.claimed.clear(); this.lastSent = null;
+        }
+        this.sess = s; this.log = s.path ? new this.p.Log(s.path) : null; this.dirty = true;
+        this.tl = null;
+        this.rows = []; this.fileIndex.clear(); this.forget(); this.pinned = true; this.watching = null; this.seen = null; this.born.clear();
         this.firstStem = null; this.stemH.clear(); this.anim = null;
         if (had) this.note = "A new conversation started here (/clear or /resume)";
         changed = true;
         this.loadCatalog(cx);
       } else if (!s && !this.sess) { this.sess = { missing: true }; changed = true; }
     }
+    // A hidden view drops its watch. On return the session can be identical but the log newer.
+    if (this.loop && this.log && !this.watching) { this.watch(cx); this.dirty = true; this.screenAt = 0; }
     // The log: when the folder watch says it changed, and now and then while Claude works.
     if (this.log && (this.dirty || moved || ((status === "working" || status === "blocked") && now - this.readAt > 3000))) {
-      this.dirty = false; this.readAt = now;
-      const first = this.log.end == null;
-      if (first) { this.loading = true; cx.notify(); }
-      try {
-        const more = await this.log.more();
-        if (more || first || moved) { this.rebuild(cx); changed = true; }
-        if (this.readError) { this.readError = null; changed = true; }
-      } catch (e) {
-        // Shown, and read again next time: a failed read never leaves the chat stuck.
-        this.readError = String(e?.message ?? e); this.dirty = true; changed = true;
-      }
-      this.loading = false;
+      if (await this.readLog(cx, moved)) changed = true;
     }
     // The screen: the question while it asks, the spinner while it works, the status lines.
-    // Soon after a send too: a command can open a question ("Switch model?") Herdr doesn't report.
-    const justSent = this.pending_sends.some((p) => now - p.at < 8000);
-    const every = justSent ? 1000 : raw === "working" ? 2000 : status === "blocked" || this.dialog ? 1500 : 20000;
-    if (!gone && (moved || now - this.screenAt > every)) {
+    // Until delivery is resolved, keep checking even when the initial hc send is still pending.
+    const every = this.activeSend() ? 1000 : raw === "working" ? 2000 : status === "blocked" || this.dialog ? 1500 : 20000;
+    if (!gone && (moved || now - this.screenAt >= every)) {
       this.screenAt = now;
       const screen = await this.p.send.readScreen(ioOf(cx), addr);
       if (raw === "working") {
@@ -248,7 +250,7 @@ export default class Chat extends View {
       // (its own words, like "Switching to Sonnet 5.5", aren't the status line).
       const line = d ? {} : this.p.screen.statusLine(screen);
       if (line.model || line.mode) this.line = { ...this.line, ...Object.fromEntries(Object.entries(line).filter(([, v]) => v != null)) };
-      if (status !== "working" && status !== "blocked") this.takeBack(screen, cx);
+      if (!this.held()) await this.checkDelivery(screen, cx);
       await this.readLimits();
       changed = true;
     }
@@ -256,14 +258,10 @@ export default class Chat extends View {
     if (this.p.usage.result() !== this.relay) { this.relay = this.p.usage.result(); changed = true; }
     // The queue: the next message once Claude is free.
     const q = this.queue();
-    if (q.length && !gone && !this.sending && status !== "working" && status !== "blocked" && !this.dialog && this.editing == null) {
-      const m = asMessage(q[0]);
-      this.sending = true;
-      const at = Date.now();
-      const r = await this.p.send.sendText(ioOf(cx), addr, m.text, { images: m.images });
-      this.sending = false;
-      if (r.ok) { this.setQueue(this.queue().slice(1)); this.addPending(m, { at, sentAt: Date.now(), aside: r.aside }); this.pinned = true; }
-      else if (r.reason !== "working" && r.reason !== "blocked") this.note = r.note;
+    if (q.length && !gone && !this.sending && !this.takingBack && status !== "working" && !this.held() && this.editing == null) {
+      // Use the same lane, cursor, Esc and unknown-command check as a direct submission.
+      this.setQueue(q.slice(1));
+      this.sendNow(q[0], cx, false, { queued: true });
       changed = true;
     }
     // A running turn's clock: a frame a second while it shows. A picture copied for its thumbnail.
@@ -271,6 +269,23 @@ export default class Chat extends View {
     // Diagrams scrolled into view and not made yet (mermaid.js): made now, the chat redrawn after.
     if (this.diagrams.waiting) cx.spawn(async (cx) => { if (await this.diagrams.run()) cx.notify(); });
     if (changed) cx.notify();
+  }
+
+  async readLog(cx, moved = false) {
+    this.dirty = false; this.readAt = Date.now();
+    const first = this.log.end == null;
+    if (first) { this.loading = true; cx.notify(); }
+    try {
+      const more = await this.log.more();
+      if (more || first || moved) this.rebuild(cx);
+      const recovered = this.readError != null;
+      this.readError = null;
+      return more || first || moved || recovered;
+    } catch (e) {
+      this.readError = String(e?.message ?? e);
+      this.dirty = true;
+      return true;
+    } finally { this.loading = false; }
   }
 
   rebuild(cx) {
@@ -296,59 +311,99 @@ export default class Chat extends View {
     if ([...this.born.values()].some((b) => !b.on)) cx?.timer.after(32, (cx) => { for (const b of this.born.values()) b.on = true; cx.notify(); cx.timer.after(1800, (cx) => { this.born.clear(); cx.notify(); }); });
   }
 
-  /** A message or command sent from here: a bubble until Claude Code logs the next one. */
-  addPending(m, extra = {}) {
-    const p = { id: ++this.sendSeq, text: m.text, images: m.images ?? [], at: Date.now(), ...extra };
-    this.pending_sends.push(p);
-    return p;
-  }
   dropPending(p) { this.pending_sends = this.pending_sends.filter((x) => x !== p); }
+  dismissPending(p, cx) { this.dropPending(p); cx.notify(); }
 
-  /**
-   * Sent bubbles give way by order, not by their words (Claude Code logs /chrome-browser as
-   * /anthropic-skills:chrome-browser, a paste as a placeholder…): each message, command or !command
-   * logged at or after a bubble was sent, not yet given to one, takes the oldest waiting bubble and
-   * shows as Claude Code logged it. One typed in the terminal while nothing waits just shows. A
-   * bubble nothing takes goes after 2 minutes (a steer: once Claude stops).
-   */
+  /** The most recent typed message, including one logged before the terminal replied.
+   *  A dismissed or unconfirmed bubble never keeps Esc bound or the fast poll running. */
+  activeSend() {
+    return this.pending_sends.findLast((p) => p.position != null && p.state !== "unconfirmed") ?? this.lastSent;
+  }
+
   claimSent() {
-    const now = Date.now();
-    for (const { row, bubble } of claimRows(this.rows, this.pending_sends, this.claimed)) {
+    const above = this.log.prepended ?? 0;
+    for (const { row, bubble } of claimRows(this.rows, this.pending_sends, this.claimed, above)) {
       this.claimed.add(row.key);
       this.dropPending(bubble);
-      this.lastSent = { key: row.key, text: bubble.text, images: bubble.images, at: now };
+      bubble.state = "recorded";
+      bubble.key = row.key;
+      bubble.recordIndex = row.recordIndex - above;
+      this.lastSent = bubble;
     }
-    this.pending_sends = this.pending_sends.filter((p) => now - p.at < 120000 || (p.steer && this.status === "working"));
+    if (this.lastSent && (this.tl.lastResponse - above >= this.lastSent.recordIndex ||
+        !this.rows.some((r) => r.key === this.lastSent.key))) this.lastSent = null;
   }
 
-  /**
-   * Taken back: Esc right after a send (or anything else that refuses it) puts the text back in
-   * Claude Code's prompt. Seen by the terminal, not by words: Claude isn't working, its prompt holds
-   * text again, and either a bubble sent from here (over 1.5 s ago) has no row yet, or the row it
-   * became is still the last one, unanswered (logged before the Esc). The bubble or row goes, what
-   * was sent comes back to the box (ahead of anything typed since), and the terminal's copy is
-   * cleared (one Ctrl+C, only while its prompt still holds text), so it can't go twice.
-   */
-  takeBack(screen, cx) {
-    if (this.takingBack) return;
-    const ls = this.lastSent;
-    const got = takenBack({ prompt: this.p.screen.promptBody(screen)?.text, working: this.status === "working", bubbles: this.pending_sends, lastSent: ls, lastRowKey: this.rows.at(-1)?.key, now: Date.now() });
-    if (!got) return;
-    const back = got.bubble ?? ls;
-    if (got.bubble) this.dropPending(got.bubble);
-    else { const row = this.rows.at(-1); this.withdrawn.add(row.key); this.rows = this.rows.filter((r) => r !== row); this.lastSent = null; }
-    const typed = this.text().trim();
-    this.setText(backInBox(back.text, this.text()), cx, [...(back.images ?? []), ...(typed ? this.images : [])].filter(Boolean));
+  /** Observe the prompt while a message is in flight. A local command may be working well
+   *  before it's logged. Once idle, read the transcript AFTER the screen: a fast reply can
+   *  already have left a grey suggestion in the box before the folder watch fires. */
+  async checkDelivery(screen, cx) {
+    const p = this.activeSend() ?? this.pending_sends.findLast((x) => x.state === "unconfirmed" && !x.retired);
+    if (!p) return;
+    const prompt = this.p.screen.promptBody(screen)?.text;
+    const working = this.status === "working" || Boolean(this.p.screen.spinner(screen));
+    // A delivery acknowledgement can precede the first working status, especially for local commands.
+    if (!working && p.state === "unconfirmed") return;
+    if (working) p.sawWork = true;
+    if (working || !p.submitted || prompt == null) {
+      p.state = deliveryState(p, { working, prompt });
+      return;
+    }
+    if (this.log) {
+      await this.readLog(cx);
+      if (this.readError || this.dirty || this.log.end !== this.log.size || p !== this.activeSend()) return;
+    }
+    if (this.interrupting) return;
+    if (this.log && takenBack({ candidate: p, prompt, working, lastResponse: this.tl.lastResponse - (this.log.prepended ?? 0) }) &&
+        this.p.send.returnedPrompt(p, prompt)) {
+      await this.takeBack(p, prompt, cx);
+      return;
+    }
+    for (const waiting of this.pending_sends) waiting.state = deliveryState(waiting, { working, prompt });
+    if (p === this.lastSent) this.lastSent = null;
+  }
+
+  finishTracking(p) {
+    if (p === this.lastSent) this.lastSent = null;
+    else { p.state = "unconfirmed"; p.retired = true; }
+  }
+
+  restore(p, cx) {
+    const draft = prependDraft(p, { text: this.text(), images: this.images });
+    this.setText(draft.text, cx, draft.images);
     this.focusInput();
-    this.note = typed ? "Taken back: the message is in the box again, above what you were typing" : "Taken back: the message is in the box again";
+  }
+
+  /** A take-back is inferred, so leave a different/newly edited prompt alone. No key is
+   *  delivered to another terminal, a question or a turn that has started in the meantime. */
+  async takeBack(p, prompt, cx) {
+    const io = ioOf(cx), addr = this.addr, current = this.currentTarget();
     this.takingBack = true;
-    cx.spawn(async (cx) => {
-      const io = ioOf(cx);
-      const again = this.p.screen.promptBody(await this.p.send.readScreen(io, this.addr));
-      if (again?.text) await io.hc(["keys", this.addr, "ctrl+c"]).catch(() => null);
-      this.takingBack = false; this.screenAt = 0;
-      cx.notify();
-    });
+    try {
+      const now = await this.p.send.stateOf(io, addr);
+      if (!now.live || now.status === "working" || now.status === "blocked") return;
+      const again = this.p.screen.promptBody(await this.p.send.readScreen(io, addr));
+      if (!current() || p !== this.activeSend()) return;
+      // Do not let a later poll turn a newly typed draft into our returned message.
+      if (again?.text !== prompt) { this.finishTracking(p); return; }
+      if (this.dirty || this.sending) return;
+      const cleared = await io.hc(["keys", addr, "ctrl+c"]).catch(() => null);
+      if (p !== this.activeSend()) return;
+      if (cleared?.code !== 0) {
+        this.finishTracking(p);
+        this.note = "Couldn't clear the returned text. Check the terminal.";
+        return;
+      }
+      this.dropPending(p);
+      if (p.key) {
+        this.withdrawn.add(p.key);
+        this.rows = this.rows.filter((r) => r.key !== p.key);
+        this.lastSent = null;
+      }
+      const typed = this.text().trim();
+      this.restore(p, cx);
+      this.note = typed ? "Taken back: the message is in the box again, above what you were typing" : "Taken back: the message is in the box again";
+    } finally { this.takingBack = false; this.screenAt = 0; }
   }
 
   queue() { return ((shared(QUEUE) ?? {})[this.addr] ?? []).map(asMessage); }
@@ -465,12 +520,16 @@ export default class Chat extends View {
 
   /** What the empty box says: what a message does now (queue, decline, answer, keep planning). */
   placeholderNow() {
+    const short = this.mw > 0 && this.mw < fs(510);
     if (this.status === "blocked" && this.dialog) {
-      if (this.askPending) return "ask";
-      if (this.dialogKind === "permission") return "permission";
-      if (this.dialogKind === "plan") return "plan";
+      if (this.askPending) return short ? "compactAsk" : "ask";
+      if (this.dialogKind === "permission") return short ? "compactPermission" : "permission";
+      if (this.dialogKind === "plan") return short ? "compactPlan" : "plan";
     }
-    if (this.status === "working") return this.steerDefault ? "steer" : "working";
+    if (this.status === "working") {
+      if (this.steerDefault) return short ? "compactSteer" : "steer";
+      return short ? "compactWorking" : "working";
+    }
     return "idle";
   }
 
@@ -514,9 +573,13 @@ export default class Chat extends View {
   /** Leaving an agent: what is in the box is kept for it (text, picture chips where they sit, cursor). */
   keepDraft() {
     if (!this.addr) return;
-    const text = this.text();
-    if (!text.trim() && !this.images.length) { drafts.delete(this.addr); return; }
-    drafts.set(this.addr, { text, images: [...this.images], slash: this.slash, sel: (this.slash ? this.single : this.input).selected_range() });
+    let draft = { text: this.text(), images: [...this.images] };
+    // A preflight still in progress cannot send once we switch agents. Keep those words too.
+    const typing = this.pending_sends.filter((p) => p.position == null);
+    for (const p of typing.reverse()) draft = prependDraft(p, draft);
+    if (!draft.text.trim() && !draft.images.length) { drafts.delete(this.addr); return; }
+    if (!typing.length) { draft.slash = this.slash; draft.sel = (this.slash ? this.single : this.input).selected_range(); }
+    drafts.set(this.addr, draft);
   }
   /** Coming to an agent: its own draft back, or an empty box. */
   takeDraft(cx) {
@@ -675,7 +738,7 @@ export default class Chat extends View {
   wantedKeys() {
     return wantedKeys({ menu: this.menu, slash: this.slash, text: this.text(), histAt: this.histAt, history: this.tl?.history?.length ?? 0, preview: this.preview,
       usageOpen: this.usageOpen, sending: Boolean(this.sendJob), working: this.status === "working", asking: this.dialogKind === "other",
-      justSent: this.pending_sends.some((p) => !p.steer && Date.now() - p.at < 8000) });
+      pending: Boolean(this.activeSend()) });
   }
 
   /** The composer's keys: the menus' ↑ ↓ Tab Enter Esc, Alt+digit for a question's options,
@@ -711,12 +774,9 @@ export default class Chat extends View {
       cx.stop_propagation();
       return true;
     }
-    // Esc right after a send counts too: Claude may not show as working yet (the terminal's Esc
-    // then takes the message back, which takeBack sees).
-    const job = this.sendJob;
-    if (!m && k === "escape" && job) { if (job.typing) job.escAfter = true; else job.cancelled = true; cx.stop_propagation(); return true; }
-    const justSent = this.pending_sends.some((p) => !p.steer && Date.now() - p.at < 8000);
-    if (!m && k === "escape" && (this.status === "working" || justSent)) { this.stopTurn(cx); cx.stop_propagation(); return true; }
+    if (!m && k === "escape" && (this.sendJob || this.status === "working" || this.activeSend())) {
+      this.stopTurn(cx); cx.stop_propagation(); return true;
+    }
     return false;
   }
 
@@ -739,6 +799,10 @@ export default class Chat extends View {
     const text = this.p.send.cleanText(raw);
     const images = [...this.images];
     if (!this.addr) return;
+    if (images.length && this.status === "blocked" && (this.askPending || this.dialogKind === "permission" || this.dialogKind === "plan")) {
+      this.note = "This answer only takes text. Send pictures after the question closes.";
+      cx.notify(); return;
+    }
     if (this.status === "blocked" && this.askPending) { this.askSubmit(text, cx); return; }
     if (!text && !images.length) return;
     const clear = () => {
@@ -752,11 +816,7 @@ export default class Chat extends View {
     if (this.status === "blocked" && this.dialog && (this.dialogKind === "permission" || this.dialogKind === "plan")) {
       if (this.settling()) return;
       clear();
-      this.busy(cx, async (io) => {
-        const r = await this.p.send.declineWith(io, this.addr, this.dialog.sig, text);
-        if (r.ok && text) this.addPending({ text, images: [] }, { sentAt: Date.now() });
-        return r;
-      });
+      this.sendNow({ text, images: [] }, cx, false, { decline: this.dialog.sig });
       return;
     }
     if (text.startsWith("/") && !images.length) { clear(); this.sendCommand(text, cx); return; }
@@ -768,25 +828,56 @@ export default class Chat extends View {
     this.sendNow({ text, images }, cx, false);
   }
 
-  sendNow(m, cx, steer) {
-    // Esc while this is on its way (keyDown): not typed yet, it isn't sent; being typed, the
-    // terminal's Esc follows it, which takes it back as Claude Code does.
-    const job = { typing: false, cancelled: false, escAfter: false };
+  sendNow(m, cx, steer, { queued = false, decline = null } = {}) {
+    if (!decline && (!this.sess || this.loading || this.takingBack)) {
+      this.setQueue([...this.queue(), m]); cx.notify(); return;
+    }
+    const addr = this.addr, provider = this.p, current = this.currentTarget();
+    const command = !decline && !steer && m.text.startsWith("/") && !m.images.length;
+    const [name, ...args] = command ? m.text.slice(1).split(/\s+/) : [];
+    const term = command && provider.commands.opensInTerminal(name, args.join(" "));
+    const job = { ...m, steer, at: ++this.sendSeq, state: "sending" };
     this.sendJob = job;
-    const p = this.addPending(m, { steer });
+    if (!term) this.pending_sends.push(job);
     this.pinned = true;
-    cx.notify();
-    this.busy(cx, async (io) => {
-      io.cancelled = () => job.cancelled;
-      io.typing = () => { job.typing = true; };
-      const r = await this.p.send.sendText(io, this.addr, m.text, { images: m.images, steer });
+    this.busy(cx, async (io, task) => {
+      io.cancelled = () => job.cancelled || !current();
+      io.typing = () => {
+        // Snapshot immediately before hc send, not on enqueue and not after its promise.
+        job.position = (this.log?.records.length ?? 0) - (this.log?.prepended ?? 0);
+        this.lastSent = null;
+        for (const p of this.pending_sends) if (p.state === "unconfirmed") p.retired = true;
+        this.screenAt = 0;
+      };
+      if (term) io.dispatched = () => { if (current()) this.toTerminal(); };
+      io.followUp = (check) => task.spawn(async (next) => {
+        const result = await check(ioOf(next));
+        if (!result.ok && this.addr === addr && this.pending_sends.includes(job)) {
+          this.dropPending(job); this.note = result.note; next.notify();
+        }
+      });
+      let r;
+      try {
+        if (io.cancelled()) r = { ok: false, reason: "cancelled", note: provider.send.NOTES.cancelled };
+        else if (decline) r = await provider.send.declineWith(io, addr, decline, m.text);
+        else if (command && !term) r = await provider.send.sendCommand(io, addr, m.text);
+        else r = await provider.send.sendText(io, addr, m.text, { images: m.images, steer });
+      } catch (e) {
+        r = { ok: false, note: String(e?.message ?? e) };
+      }
+      if (addr !== this.addr) return r;
       if (this.sendJob === job) this.sendJob = null;
-      if (r.ok) { p.sentAt = Date.now(); p.aside = r.aside; }
-      if (r.ok && job.escAfter) { await this.p.send.pressKey(io, this.addr, "esc"); return { ok: true }; }
-      if (!r.ok) {
-        this.dropPending(p);
-        if (r.reason === "working" || r.reason === "blocked") { this.setQueue([...this.queue(), m]); return { ok: true }; }
-        if (!this.text()) { this.setText(m.text, cx, m.images); this.focusInput(); }
+      if (r.ok) {
+        job.submitted = true; job.aside = r.aside;
+        if (!this.log) this.sessAt = 0;
+      } else {
+        this.dropPending(job);
+        if (this.lastSent === job) this.lastSent = null;
+        if (r.reason === "working" || r.reason === "blocked") {
+          this.setQueue(queued ? [m, ...this.queue()] : [...this.queue(), m]);
+          return { ok: true };
+        }
+        this.restore(job, task);
       }
       return r;
     });
@@ -799,49 +890,37 @@ export default class Chat extends View {
   cancelDialog(cx) {
     const d = this.dialog;
     if (!d || this.settling()) return;
-    this.busy(cx, async (io) => { const r = await this.p.send.cancelDialog(io, this.addr, d.sig); if (r.ok) this.dialog = null; return r; });
+    this.dispatchStop(cx, (io, addr) => this.p.send.cancelDialog(io, addr, d.sig));
   }
 
   /** A slash command: sent like a message (queued while Claude works); one that draws a screen
    *  in the terminal (/resume, /model with nothing after it) switches the tab there. */
   sendCommand(command, cx) {
-    const [name, ...rest] = command.slice(1).split(" ");
-    const args = rest.join(" ").trim();
-    if (this.status === "working" || this.held()) { this.setQueue([...this.queue(), { text: command, images: [] }]); cx.notify(); return; }
-    const term = this.p.commands.opensInTerminal(name, args);
-    const p = term ? null : this.addPending({ text: command, images: [] });
-    this.busy(cx, async (io) => {
-      // One that draws in the terminal switches at once; the others are watched for "Unknown command".
-      const r = term ? await this.p.send.sendText(io, this.addr, command) : await this.p.send.sendCommand(io, this.addr, command);
-      if (p && r.ok) { p.sentAt = Date.now(); p.aside = r.aside; }
-      if (p && r.reason === "unknown") this.dropPending(p);
-      // A question came up first (or Claude started): it waits in the queue, never typed into it.
-      if (r.reason === "blocked" || r.reason === "working") {
-        if (p) this.dropPending(p);
-        this.setQueue([...this.queue(), { text: command, images: [] }]);
-        return { ok: true };
-      }
-      return r;
-    }, { started: () => { if (term) this.toTerminal(); } });
+    const m = { text: command, images: [] };
+    if (this.status === "working" || this.held() || this.queue().length) {
+      this.setQueue([...this.queue(), m]); cx.notify(); return;
+    }
+    this.sendNow(m, cx, false);
   }
 
-  /** Runs one step that types into the terminal, showing "sending" meanwhile and its note after.
-   *  `started`: called once the step is past its checks. hc send waits up to 5 s for the turn it
-   *  starts, which a command (/context, /resume) never does: past 0.7 s it counts as sent. */
-  busy(cx, step, { started } = {}) {
+  /** Serializes typing steps. Esc and supplemental screen checks run outside this lane. */
+  busy(cx, step) {
+    const addr = this.addr;
     this.sending = true;
     cx.notify();
     cx.spawn(async (cx) => {
       // One step at a time: a model then its effort, picked quickly, must not type over each other.
       const prev = this.lane;
-      const run = (async () => { await prev; try { return await step(ioOf(cx)); } catch (e) { return { ok: false, note: String(e?.message ?? e) }; } })();
-      this.lane = run.catch(() => null);
-      if (started) {
-        const first = await Promise.race([run, cx.sleep(700).then(() => null)]);
-        if (!first || first.ok) { started(); this.sending = false; cx.notify(); }
-      }
+      const run = (async () => {
+        await prev;
+        if (this.addr !== addr) return null;
+        try { return await step(ioOf(cx), cx); }
+        catch (e) { return { ok: false, note: String(e?.message ?? e) }; }
+      })();
+      this.lane = run;
       const r = await run;
-      this.sending = false;
+      if (this.addr !== addr) return;
+      if (this.lane === run) { this.sending = false; this.lane = null; }
       if (r && !r.ok && r.note) this.note = r.note;
       this.dirty = true; this.screenAt = 0;
       cx.notify();
@@ -899,9 +978,43 @@ export default class Chat extends View {
   /** Every provider's status line follows the switch (each does nothing while it is unchanged). */
   syncUsage() { for (const p of PROVIDERS) p.usage?.sync?.(); }
 
+  /** A tab or its session may change while hc checks whether a key is still appropriate. */
+  currentTarget() {
+    const { addr, sess, claimed } = this;
+    return () => Boolean(addr && this.claimed === claimed && this.addr === addr && wanted(this.where) === addr &&
+      (!sess?.id || sess.id === this.sess?.id));
+  }
+
+  /** Esc and Stop do not wait on a paste, an unknown-command probe or a settings change. */
   stopTurn(cx) {
-    const early = this.status !== "working";
-    this.busy(cx, (io) => (early ? this.p.send.pressKey(io, this.addr, "esc") : this.p.send.interrupt(io, this.addr)));
+    const job = this.sendJob;
+    if (job && job.position == null) { job.cancelled = true; return; }
+    const pending = this.activeSend();
+    if (!pending && this.status !== "working") return;
+    this.dispatchStop(cx, async (io, addr) => {
+      io.working = () => { if (pending) pending.sawWork = true; };
+      const r = await this.p.send.interrupt(io, addr, { pending: Boolean(pending && !pending.stopRequested) });
+      if (r.ok && pending) pending.stopRequested = true;
+      return r;
+    });
+  }
+
+  dispatchStop(cx, stop) {
+    if (this.interrupting) return;
+    const addr = this.addr, current = this.currentTarget();
+    if (!current()) return;
+    this.interrupting = true;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await stop({ ...ioOf(cx), cancelled: () => !current() }, addr);
+        if (current() && !r.ok && r.note) this.note = r.note;
+      } finally {
+        if (addr === this.addr) {
+          this.interrupting = false; this.dirty = true; this.screenAt = 0;
+          cx.notify();
+        }
+      }
+    });
   }
 
   /** The permission mode chip's menu: each mode and what it does, the current one ticked.
@@ -1005,11 +1118,7 @@ export default class Chat extends View {
     this.busy(cx, async (io) => this.p.send.answerAsk(io, this.addr, d.sig, qs, answers));
   }
 
-  askSkip(cx) {
-    const d = this.dialog;
-    if (!d) return;
-    this.busy(cx, async (io) => { const r = await io.hc(["keys", this.addr, "esc"]).catch(() => null); return r?.code === 0 ? { ok: true } : { ok: false, note: this.p.send.NOTES.failed }; });
-  }
+  askSkip(cx) { this.cancelDialog(cx); }
 
   /** The model chip's menu: Claude Code's models (the current one ticked), and under them the
    *  current model's effort levels as one segmented row. Each pick is typed as a command. */
@@ -1139,6 +1248,20 @@ export default class Chat extends View {
     const [kind, id] = key.split("|");
     const flip = (set, k) => { if (set.has(k)) set.delete(k); else set.add(k); };
     if (["hc", "cmd", "group", "tool", "fold", "mmdh"].includes(kind)) this.beginToggle(key, cx);
+    if (kind === "file") {
+      const file = this.lastShown.find((x) => x.it.key === key)?.it.file;
+      if (file) openChatFile(file, this, cx);
+      return;
+    }
+    if (kind === "resolve") {
+      const p = this.pending_sends.find((x) => String(x.at) === id);
+      if (p?.state !== "unconfirmed" || !this.downAt || Date.now() - this.downAt.at > 3000) return;
+      const right = (this.W + this.mw) / 2 - this.downAt.x;
+      const { show, dismiss, gap } = deliveryButtons(this.mw, font().size);
+      if (right >= 0 && right < dismiss) this.dismissPending(p, cx);
+      if (right >= dismiss + gap && right < dismiss + gap + show) this.toTerminal();
+      return;
+    }
     if (kind === "user" || kind === "p") {
       // A picture of a message, itself (not the row around it): shown large. The click that
       // closed the large view lands here too (the layer over the list doesn't stop it).
@@ -1359,6 +1482,10 @@ export default class Chat extends View {
       - this.list.offset().y / (this.z || 1);
     first = runStart(n, first, showable, this.pinned || this.atTop);
     const pending = measureOrder(n, first, (i) => this.heights.has(items[i].hk), MEASURE).map((i) => items[i]);
+    if (this.measureJobs.size) {
+      const active = new Set(pending.map((it) => it.hk));
+      for (const key of this.measureJobs.keys()) if (!active.has(key)) this.measureJobs.delete(key);
+    }
     for (const it of items) { const h = this.heights.get(it.hk); if (h != null) this.stemH.set(stemOf(it.key), h); }
     this.firstStem = first < n ? stemOf(items[first].key) : null;
     const skel = first > 0 || this.log?.start > 0;
@@ -1377,6 +1504,7 @@ export default class Chat extends View {
     if (this.pinned && shown.length) { try { this.list.scroll_to_bottom(); } catch { cx.timer.after(0, () => this.list.scroll_to_bottom()); } }
     // Little to show and older messages unread: read them (no scroll will ask).
     if (this.log?.start > 0 && !this.older && shown.reduce((a, x) => a + x.slot, 0) < this.H) cx.timer.after(0, (cx) => this.loadOlder(cx));
+    this.lastFrame = shown;
     this.lastShown = shown.filter((x) => !x.ghost);
     return { shown, pending };
   }
@@ -1390,12 +1518,12 @@ export default class Chat extends View {
 
   /** A click that opens or closes a row: what the list showed from that row down, to ease from. */
   beginToggle(key, cx) {
-    const at = this.lastShown.findIndex((x) => x.it.key === key);
+    const at = this.lastFrame.findIndex((x) => x.it.key === key && !x.ghost);
     if (at < 0) return;
     // Nothing scrolls (ChatGPT's rule): the row clicked stays under the pointer and what opens grows
     // below it, the whole way through. The list follows what comes next again only if, once it's
     // done, its bottom is the content's bottom (wheel, flow.js atEnd): closing what opened at the end.
-    this.anim = { from: this.lastShown.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240 };
+    this.anim = { from: this.lastFrame.slice(at), clicked: stemOf(key), made: Date.now(), at: null, ms: 240 };
     this.pinned = false;
   }
 
@@ -1418,8 +1546,8 @@ export default class Chat extends View {
     for (const o of a.from.slice(1)) { const st = stemOf(o.it.key); if (st === endStem) break; if (!now.has(st)) ghosts.push(o); }
     const region = shown.slice(start, end);
     const rows = [
-      ...region.map((x) => { const o = before.get(stemOf(x.it.key)); return { x, from: o ? o.h : 0, to: x.h, fade: o ? null : "in" }; }),
-      ...ghosts.map((o) => ({ x: { ...o, ghost: true }, from: o.h, to: 0, fade: "out" })),
+      ...region.map((x) => { const o = before.get(stemOf(x.it.key)); return { x, from: o?.slot ?? 0, to: x.h, opacity: o?.o, fade: o ? null : "in" }; }),
+      ...ghosts.map((o) => ({ x: { ...o, ghost: true }, from: o.slot, to: 0, opacity: o.o, fade: "out" })),
     ];
     // The clock starts once every new row is measured (a frame or two), else from what was.
     const ready = (!this.measuring && region.every((x) => this.heights.has(x.it.hk))) || Date.now() - a.made > 300;
@@ -1435,12 +1563,50 @@ export default class Chat extends View {
 
   /** Every drawn height measured again. The measuring wrappers get new ids: one keeping its id
    *  and its size reports nothing, so it would never get its height back. */
-  forget() { this.heights.clear(); this.mgen = (this.mgen ?? 0) + 1; }
+  forget() { this.measureJobs.clear(); this.heights.clear(); this.mgen = (this.mgen ?? 0) + 1; }
+
+  // TextView parses large inputs asynchronously. Keep measuring the same native elements
+  // until all their bodies contribute height. A final callback coalesces child and row signals.
+  measure(it, t, w, z, step) {
+    const key = it.hk, jobs = this.measureJobs;
+    let job = jobs.get(key);
+    if (!job) { job = { bodies: new Map() }; jobs.set(key, job); }
+    const finish = (cx) => {
+      job.queued = false;
+      if (jobs.get(key) !== job) return;
+      const h = layoutSize(job.h, job.bodies);
+      if (h == null) {
+        // A Markdown block made entirely of invisible markup may legitimately stay empty.
+        if (!job.waiting) {
+          job.waiting = true;
+          cx.timer.after(1200, (cx) => { if (jobs.get(key) === job) { job.bodies.clear(); finish(cx); } });
+        }
+        return;
+      }
+      jobs.delete(key);
+      this.heights.set(key, h);
+      cx.notify();
+    };
+    const changed = (cx) => {
+      if (job.queued) return;
+      job.queued = true;
+      cx.timer.after(0, finish);
+    };
+    const id = `m${this.mgen ?? 0}-${idOf(key)}`;
+    const observe = (part, el) => {
+      if (!job.bodies.has(part)) job.bodies.set(part, 0);
+      return el.id(`${id}-${idOf(part)}`).on_size_change((s, cx) => { job.bodies.set(part, s.height); changed(cx); });
+    };
+    return div().id(id).w(w).on_size_change((size, cx) => {
+      job.h = snap(Math.max(0, Math.ceil(size.height / z - 0.01)), step);
+      if (job.bodies.size) changed(cx); else finish(cx);
+    }).child(draw(this, { ...it, measuring: true, observe }, t, w));
+  }
 
   /** The list's items, each with its spacing (`above`, `below`) and the key its height is kept under (`hk`). */
   items() {
     if (!this.addr) return [];
-    const list = listItems(this);
+    const list = listItems(this, MEASURE);
     list.forEach((it, i) => { it.above = gapOf(it, list[i - 1]); it.below = padOf(it, list[i + 1]); });
     edges(list);
     for (const it of list) it.hk = `${it.key}#${it.above},${it.below},${it.edge ?? ""}`;
@@ -1461,10 +1627,15 @@ export default class Chat extends View {
   // ------------------------------------------------------------------ the view
 
   render(cx) {
-    // Herdr's text settings changed: every drawn height is measured again.
     if (this.launcher) return this.pickList(cx);
-    if (setFont(settings())) this.forget();
-    const t = theme();
+    this.fonts ??= new Set(fonts());
+    const reading = resolveAppearance(settings(), layoutOptions()?.chat_appearance, this.fonts);
+    setFont(reading);
+    if (reading.key !== this.readingKey) {
+      this.readingKey = reading.key;
+      this.forget();
+    }
+    const t = chatTheme(theme());
     this.limitsOn = this.p.usage.on() === true;
     this.usageInLayout = this.p.usage.inLayout();
     if (!checking()) this.syncUsage();
@@ -1472,7 +1643,7 @@ export default class Chat extends View {
     if (onScreen && !this.loop && !checking()) this.start(cx);
     if (!onScreen && this.loop) this.stop();
     const W = this.W, H = this.H;
-    const w = Math.max(240, Math.min(COL, W - 48));
+    const { inset, w } = readingColumn(W);
     if (w !== this.mw) { this.mw = w; this.forget(); }
     const { shown, pending } = this.layoutList(this.items(), cx);
     const TOP = 24;
@@ -1488,9 +1659,8 @@ export default class Chat extends View {
     // an id of its own (letters and digits: "|" or ":" in one and no size comes): without one a size
     // is matched by place, and an item taking the place of one as tall reports nothing, so never shows.
     const step = snapStep(z);
-    const measure = div().absolute().top(0).left(0).w(w).opacity(0).children(pending.map((it) =>
-      div().id(`m${this.mgen ?? 0}-${idOf(it.hk)}`).w(w).on_size_change((size, cx) => { const h = snap(Math.max(0, Math.ceil(size.height / z - 0.01)), step); if (this.heights.get(it.hk) !== h) { this.heights.set(it.hk, h); cx.notify(); } })
-        .child(draw(this, { ...it, measuring: true }, t, w))));
+    const measure = div().absolute().top(0).left(0).w(w).opacity(0)
+      .children(pending.map((it) => this.measure(it, t, w, z, step)));
     // The list spans the pane (its scrollbar at the pane's edge); each item centres the column.
     this.z = z; this.shownKeys = shown.map((x) => x.it.key); this.shownHeights = shown.map((x) => x.slot);
     const list = div().relative().w_full().h(listH).flex_none().mt(TOP)
@@ -1502,10 +1672,13 @@ export default class Chat extends View {
           const row = h_flex().w_full().justify_center().when(Boolean(x.it.edge), (h) => h.h(x.h).items_start())
             .child(x.it.kind === "skel" ? skeleton(t, w) : draw(this, x.it, t, w));
           // A row that opens or closes: its height eased, what is past it clipped (flow.js).
-          return x.anim ? div().w_full().h(x.slot).overflow_hidden().opacity(x.o).child(row) : row;
+          return div().w_full().h(x.slot).overflow_hidden().when(Boolean(x.anim), (d) => d.opacity(x.o)).child(row);
         }))
         .size_full().track_scroll(this.list).on_item_click((key, cx) => this.clicked(key, cx)))
-      .child(Scrollbar.vertical("chat-rows").absolute().inset_0());
+      .child(Scrollbar.vertical("chat-rows").absolute().inset_0())
+      .when(!this.pinned, (v) => v.child(globalThis.window.paint_path(
+        PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build(),
+        Background.linear_gradient(180, `${t.canvas.slice(0, 7)}00`, t.canvas)).absolute().left(0).right(12).bottom(0).h(18)));
     const blocked = this.held() && this.dialog;
     const tail = blocked
       ? (this.askPending ? null : this.dialogKind === "plan" ? planCard(this, t, w) : this.dialogKind === "permission" ? approval(this, t, w) : otherDialog(this, t, w))
@@ -1515,9 +1688,10 @@ export default class Chat extends View {
       : blocked && this.askPending ? askDrawer(this, t) : null;
     if (blocked && this.askPending && !this.menu) this.showDrawer("ask");
     this.pickInput(cx);
-    const foot = v_flex().w_full().items_center().px(24).pt(6).pb(16).flex_none()
+    const foot = v_flex().w_full().items_center().px(inset).pt(6).pb(16).flex_none()
       .on_size_change((size, cx) => { const h = Math.ceil(size.height / z); if (h !== this.footH) { this.footH = h; cx.notify(); } })
-      .when(Boolean(tail), (v) => v.child(tail))
+      .when(Boolean(tail), (v) => v.child(div().id("dialog-scroll").w(w).max_h(Math.max(96, H * 0.55))
+        .overflow_y_scrollbar().child(tail)))
       .when(Boolean(queued(this, t, w)), (v) => v.child(queued(this, t, w)))
       .when(Boolean(this.gone), (v) => v.child(h_flex().w(w).pb(8).gap(6).items_center().text_size(TS.meta()).text_color(t.muted).child(icon("circle-x", 12)).child(`${this.p.name} has exited in this terminal`)
         .child(div().id("gone-term").text_color(t.foreground).underline().cursor_pointer().on_click((_e, cx) => this.toTerminal(cx)).child("Show the terminal"))))

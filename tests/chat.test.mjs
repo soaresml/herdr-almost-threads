@@ -12,7 +12,7 @@ import {
   projectSlug, modelLabel, parseLines, userEntry, toolLine, toolKind, buildTimeline, textLines, hcSender,
   editDiff, groupLabel, askQuestions, askAnswers, isClaude,
 } from "../threads/mods/terminal-chat/providers/claude/parse.js";
-import { splitMarkdown, duration, colorLine, wrapsCode, shortPath, toolState, toolTime } from "../threads/mods/terminal-chat/text.js";
+import { splitMarkdown, duration, colorLine, plainCode, shortPath, toolState, toolTime } from "../threads/mods/terminal-chat/text.js";
 import { promptBody, stashHeld, parseDialog, rawDialog, dialogOn, background, livePreview, statusLine, spinner, dialogKind, optionLabel } from "../threads/mods/terminal-chat/providers/claude/live.js";
 import { sendText, sendCommand, answer, interrupt, cancelDialog, stateOf, messageText, askKeys, answerAsk, declineWith, pressKey } from "../threads/mods/terminal-chat/providers/claude/send.js";
 import { contentToMessage, messageToContent, imageParts, isFileToken } from "../threads/mods/terminal-chat/content.js";
@@ -283,6 +283,17 @@ const keysAndSends = (f) => f.calls.filter((c) => c.startsWith("keys") || c.star
   const h = fake({ screens: [typed(""), typed(""), typed("") + "\n∷ Unknown command: /say-hello-two"] });
   check("another command's line doesn't count", (await sendCommand(h.io, "t5", "/say-hello")).ok, true);
 }
+{
+  const f = fake({ screens: [typed(""), typed(""), typed("") + "\n∷ Unknown command: /missing"] });
+  let watch;
+  f.io.followUp = (checkLater) => { watch = checkLater; };
+  check("a slash command frees the lane before the unknown command check", (await sendCommand(f.io, "t5", "/missing")).ok, true);
+  check("the detached slash command check still reports unknown", (await watch?.(f.io))?.reason, "unknown");
+  const g = fake();
+  g.io.cancelled = () => true;
+  check("a cancelled command types nothing", [(await sendCommand(g.io, "t5", "/compact")).reason, keysAndSends(g)], ["cancelled", []]);
+  check("compact: the queued-message hint leaves the input empty", promptBody(typed("Press up to edit queued messages"))?.text, "");
+}
 check("message text", messageText("  hi\r\n there ", []), "hi\n there");
 {
   const f = fake({ screens: [typed("half"), typed("")] });
@@ -402,29 +413,48 @@ check("frontmatter", frontmatter("---\nname: tidy\ndescription: \"Tidy up\"\n---
 check("fallback catalog", fallbackCatalog([{ name: "tidy", description: "Tidy up", source: "Project" }]).commands.find((c) => c.name === "tidy").source, "Project");
 
 
-// What became of a message sent from here: by order and the terminal, not by its words
+// What became of a message sent from here: record positions, not words or clocks.
 {
-  const T = 1_000_000;
-  const rows = [
-    { kind: "user", key: "u0", text: "old", at: T - 60000 },
-    { kind: "reply", key: "r0", at: T - 59000 },
-    { kind: "command", key: "c1", name: "/anthropic-skills:chrome-browser", args: "", at: T + 300 },
-    { kind: "user", key: "u2", text: "[Pasted text #1 +40 lines]", at: T + 5000 },
-    { kind: "hc", key: "h3", text: "from another agent", at: T + 6000 },
+  const user = (uuid, content) => ({ type: "user", uuid, message: { content } });
+  const recs = [
+    { ...user("u0", "old"), timestamp: "2099-06-20T12:01:03Z" },
+    user("x", '<hc from="t3 lead">Review x.rs</hc>'),
+    user("c1", "<command-name>/anthropic-skills:chrome-browser</command-name>"),
+    { ...user("skill", "Base directory for this skill: C:/demo"), isMeta: true },
+    { type: "attachment", uuid: "u2", attachment: { type: "queued_command", commandMode: "prompt", prompt: "[Pasted text #1 +40 lines]" } },
+    user("b3", "<bash-input>echo ok</bash-input>"),
   ];
-  const b1 = { id: 1, text: "/chrome-browser", at: T }, b2 = { id: 2, text: "a long paste…", at: T + 4000 };
-  const got = claimRows(rows, [b1, b2], new Set());
-  check("sent: rows take bubbles by order, not words (a skill's full name, a paste's placeholder)", got.map((x) => `${x.row.key}=${x.bubble.id}`), ["c1=1", "u2=2"]);
-  check("sent: an older row or one already given takes none", claimRows(rows, [b2], new Set(["u2"])).length, 0);
-  check("sent: typed in the terminal with nothing waiting: just shown", claimRows(rows, [], new Set()).length, 0);
-  check("sent: two sent quickly, two rows, in order", claimRows([{ kind: "user", key: "a", at: T + 100 }, { kind: "user", key: "b", at: T + 200 }], [{ id: 1, at: T }, { id: 2, at: T + 50 }], new Set()).map((x) => x.bubble.id), [1, 2]);
-  const sent = { id: 3, text: "hello", sentAt: T, at: T - 100 };
-  const tb = (o) => takenBack({ prompt: "hello", working: false, bubbles: [sent], lastSent: null, lastRowKey: "r0", now: T + 2000, ...o });
-  check("taken back: no row yet and the prompt holds text again", tb({})?.bubble?.id, 3);
-  check("taken back: not while working, nor with an empty prompt, nor too soon", [tb({ working: true }), tb({ prompt: "" }), tb({ now: T + 1000 })], [null, null, null]);
-  check("taken back: a send that set the terminal's line aside, or a steer, isn't", [tb({ bubbles: [{ ...sent, aside: true }] }), tb({ bubbles: [{ ...sent, steer: true }] })], [null, null]);
-  check("taken back: logged just before the Esc, still the last row", takenBack({ prompt: "/anthropic-skills:chrome-browser", working: false, bubbles: [], lastSent: { key: "c1", at: T }, lastRowKey: "c1", now: T + 3000 }), { row: true });
-  check("taken back: answered since (another row last), or long ago: not", [takenBack({ prompt: "x", working: false, bubbles: [], lastSent: { key: "c1", at: T }, lastRowKey: "r9", now: T + 3000 }), takenBack({ prompt: "x", working: false, bubbles: [], lastSent: { key: "c1", at: T }, lastRowKey: "c1", now: T + 40000 })], [null, null]);
+  const { rows } = buildTimeline(recs);
+  const b1 = { id: 1, text: "/chrome-browser", position: 1 }, b2 = { id: 2, text: "a long paste…", position: 3, steer: true };
+  const got = claimRows(rows, [b1, b2, { id: 3, position: 4 }], new Set());
+  check("sent: rows take bubbles by position and order, ignoring hc and timestamps", got.map((x) => [x.row.key, x.row.recordIndex, x.bubble.id]), [["c:c1", 2, 1], ["u:u2", 4, 2], ["b:b3", 5, 3]]);
+  check("sent: a row already given cannot take another", claimRows(rows, [b2], new Set(["u:u2", "b:b3"])).length, 0);
+  check("sent: typing in the terminal with nothing waiting", claimRows(rows, [], new Set()).length, 0);
+  check("sent: a bubble not yet typed cannot take a row", claimRows(rows, [{ id: 4 }], new Set()).length, 0);
+  check("sent: older history loaded above the cursor", claimRows(rows, [{ position: 2 }], new Set(), 2)[0]?.row.key, "u:u2");
+  check("sent: two sent quickly, two rows, in order", claimRows(rows, [b1, { ...b2, position: 1 }], new Set()).map((x) => x.row.key), ["c:c1", "u:u2"]);
+  const skill = recs.slice(0, 4);
+  const boundary = { type: "system", subtype: "compact_boundary", uuid: "cut" };
+  const summary = { ...user("summary", "Earlier work"), isCompactSummary: true };
+  const local = user("cmd", "<command-name>/compact</command-name>");
+  const compact = buildTimeline([boundary, summary, user("hidden", "<local-command-caveat>local</local-command-caveat>"), local]);
+  check("one boundary and summary give one divider before the late command", compact.rows.map((x) => x.kind), ["divider", "command"]);
+  check("an isolated summary still marks a compaction", buildTimeline([summary]).rows.map((x) => x.kind), ["divider"]);
+  check("late compact receipt keeps its physical position", compact.rows.at(-1).recordIndex, 3);
+  const answer = (type) => buildTimeline([...skill, type]).lastResponse;
+  check("a skill expanding isn't a reply", buildTimeline(skill).lastResponse, -1);
+  check("all forms of reply rule out a take-back", [
+    answer({ type: "assistant", message: { content: [{ type: "text", text: "OK" }] } }),
+    answer(user("i", "[Request interrupted by user]")), answer(user("out", "<local-command-stdout>Done.</local-command-stdout>")),
+    answer(user("bo", "<bash-stdout>ok</bash-stdout>")), answer({ type: "system", subtype: "compact_boundary" }),
+  ], [4, 4, 4, 4, 4]);
+  const sent = { ...b1, submitted: true, sawWork: true };
+  const tb = (overrides = {}) => takenBack({ prompt: "/anthropic-skills:chrome-browser", working: false, candidate: sent, lastResponse: -1, ...overrides });
+  check("taken back: expanded skill text and no reply", tb(), true);
+  check("taken back: not while working, nor with an empty prompt, nor before seeing work", [tb({ working: true }), tb({ prompt: "" }), tb({ candidate: b1 })], [false, false, false]);
+  check("taken back: a recovered terminal draft isn't one", tb({ candidate: { ...sent, aside: true } }), false);
+  check("taken back: a reported interruption or grey suggestion after a reply is ignored", [tb({ lastResponse: 4 }), tb({ prompt: "Tell me more", lastResponse: 4 })], [false, false]);
+  check("taken back: a previous turn's output before a logged steer is unrelated", tb({ candidate: { ...sent, steer: true, recordIndex: 5 }, lastResponse: 4 }), true);
   check("back in the box: above what was typed since", [backInBox("/chrome-browser", ""), backInBox("hello", "new words")], ["/chrome-browser", "hello\nnew words"]);
 }
 // A long log: how long the timeline takes (4 MB of turns)
@@ -741,7 +771,7 @@ check("mermaid: answers read", [entryOf('{"w":10,"h":5}', "d/a.svg"), entryOf('{
   check("slider steps: 12% to 88%, one in the middle", [stepX(0, 5, 240), stepX(4, 5, 240), stepX(2, 5, 240), stepX(0, 1, 240)], [29, 211, 120, 120]);
   check("slider: the step nearest the pointer", [stepAt(0, 5, 240), stepAt(100, 5, 240), stepAt(239, 5, 240), stepAt(150, 3, 240)], [0, 2, 4, 1]);
   check("model name, not its description", [modelName({ label: "sonnet", description: "Sonnet 5.5 · Best for everyday tasks" }), modelName({ label: "Default (recommended)", description: "For complex work and everyday tasks" })], ["Sonnet 5.5", "Default (recommended)"]);
-  check("code blocks: words wrap, code scrolls", ["", null, "text", "Plain", "markdown", "md", "js", "python", "mermaid"].map(wrapsCode), [true, true, true, true, true, true, false, false, false]);
+  check("code blocks: only language fences use syntax colouring", ["", null, "text", "Plain", "markdown", "md", "js", "python", "mermaid"].map(plainCode), [true, true, true, true, true, true, false, false, false]);
   check("effort kept, else the nearest", [effortAt(["low", "high", "max"], "high"), effortAt(["low", "high", "max"], "medium"), effortAt(["low", "high", "max"], "xhigh"), effortAt(["low", "medium", "high"], null)], [1, 0, 1, 1]);
   const out = (s) => ({ lines: s.split("\n"), total: 1 });
   check("tool state", [

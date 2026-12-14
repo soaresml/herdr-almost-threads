@@ -25,9 +25,15 @@ export const LOOK = {
   },
   // Design spec v1: five corners (xs 4 a small tag, sm 8 a chip / button / row, md 12 a card / menu /
   // code block, lg 16 the box / a message bubble, full a round button / pill), four text sizes as
-  // shares of the body text (Herdr's setting), space in 4 px steps, two border whites.
+  // shares of the chat control size, space in 4 px steps, two border whites.
   radius: { xs: 4, sm: 8, md: 12, lg: 16, full: 9999, card: 12, row: 8, menuRow: 8, seg: 8, segCell: 8, pill: 9999, cell: 9999 },
   type: { body: 1, ui: 0.93, meta: 0.86, tiny: 0.8 },
+  reading: {
+    latin: "Segoe UI", cjk: "Noto Sans TC", code: "Consolas", codeSize: 12, tool: "JetBrains Mono",
+    size: 14, weight: 400, cjkWeight: 400, leading: 1.6, gap: 14, width: 768, inset: 16,
+    // Match the middle of the stroke brightness distribution with Windows subpixel text.
+    text: "#f3f3f3", canvas: "#181818", bubble: "#2f2f2f",
+  },
   width: { pop: 300, popWide: 320, effort: 270 },   // a chip's card: as wide as its content needs
   size: {
     row: 32,                  // a card's row, a menu's row (at 14 px text)

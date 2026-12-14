@@ -8,6 +8,14 @@
 //   rows that come grow from nothing and fade in, rows that go shrink away, a row that changes
 //   eases from its old height to its new one. Frames are drawn only while that runs.
 
+// The virtual list reports clicks by row. Share the button widths with hit testing so
+// pressing empty space or the gap beside an unconfirmed message does nothing.
+export function deliveryButtons(width, size) {
+  const dismiss = Math.min(Math.round(size * 5.5), Math.floor(width * 0.39));
+  const show = Math.min(Math.round(size * 10), width - dismiss - 4);
+  return { show, dismiss, gap: 4, short: show < size * 9 };
+}
+
 /** An item's lasting part of its key: "tool|id|0|done" -> "tool|id". */
 export const stemOf = (key) => String(key).split("|").slice(0, 2).join("|");
 
@@ -50,12 +58,17 @@ export const lerp = (a, b, p) => a + (b - a) * p;
  *  rows: [{ from, to, fade: "in" | "out" | null }]. */
 export function frameOf(rows, p) {
   const e = ease(p);
-  return rows.map((r) => ({ h: Math.max(0, Math.round(lerp(r.from, r.to, e))), o: r.fade === "in" ? e : r.fade === "out" ? 1 - e : 1 }));
+  return rows.map((r) => ({ h: Math.max(0, Math.round(lerp(r.from, r.to, e))), o: lerp(r.opacity ?? (r.fade === "in" ? 0 : 1), r.fade === "out" ? 0 : 1, e) }));
 }
 
 /** Whether the list stays at the end (follows what comes next): only whether its view's bottom
  *  is the content's bottom, read after anything moved (a scroll, a row opened or closed). */
 export const atEnd = (offset, view, content) => offset + view >= content - 4;
+
+// A TextView can return zero during its first layout while Markdown is being prepared.
+// The surrounding bubble's padding is already nonzero; only settle once all its text is there.
+export const layoutSize = (height, bodies) =>
+  height == null || [...bodies.values()].some((h) => !h) ? null : height;
 
 const CARD = new Set(["tool", "group", "detail"]);
 

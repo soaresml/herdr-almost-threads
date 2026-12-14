@@ -19,6 +19,21 @@ describes every part of the look and behaviour, which is the same here.
   (`threads.chat`, its `view` stack).
 - It does nothing until shown: no reads, no timers, no watches.
 
+## Reading and delivery
+
+In Threads, Settings > Look > Chat appearance offers Default and Follow terminal. Default uses
+14 px messages with separate English and Chinese fonts. Each Markdown block uses one family.
+Follow terminal uses the terminal's font, size and weight. Layouts without that choice use
+Default. Both modes centre the composer and messages in a column up to 736 px wide.
+
+Long code lines wrap, and Copy keeps the source. A sub-agent report opens from its own collapsed
+card. File rows below a message open the local document or reveal its location. In Threads the
+Files panel handles these clicks. The model and permission chips shrink when space is tight.
+
+Esc and Stop can interrupt a pending send. A local command can show Running… before it appears
+in the log. If delivery remains uncertain, use Show the terminal to check or Dismiss to remove the
+pending bubble. Dismiss never sends the message again.
+
 ## Providers
 
 `providers/index.js` lists the agent programs it knows; each one's provider has everything about
@@ -39,5 +54,5 @@ mod, or Claude Code's status line runs a file that is gone.
 
 `main.js` (the view), `timeline.js` and `composer.js` (drawing), `rich.js`, `mermaid.js` (diagrams,
 with `mermaid/render.cjs`, needs Node.js), `flow.js`, `pics.js`, `keys.js`, and the helpers any
-agent's chat uses: `text.js`, `menus.js`, `meter.js`, `content.js`, `ui.js`. Data goes in
+agent's chat uses: `text.js`, `menus.js`, `meter.js`, `content.js`, `sent.js`, `file-links.js`, `open-link.js`, `ui.js`. Data goes in
 `~/.config/herdr-app/data/terminal-chat`.

@@ -98,14 +98,14 @@ export class Log {
     this.start = null;    // byte where the loaded part starts (0: the whole log is in)
     this.end = null;      // byte after its last whole line
     this.size = 0;
-    this.busy = false;
+    this.prepended = 0;   // loading history leaves the cursor at the tail unchanged
   }
 
   /** The last part of the log, the first time. */
   async open() {
     const r = await readRange(this.path, "tail", 0, 0);
-    if (!r) return false;
-    Object.assign(this, { records: r.records, start: r.from, end: r.to, size: r.size });
+    if (!r) throw new Error("Couldn't open the conversation log");
+    Object.assign(this, { prepended: 0, records: r.records, start: r.from, end: r.to, size: r.size });
     return true;
   }
 
@@ -113,7 +113,7 @@ export class Log {
   async more() {
     if (this.end == null) return this.open();
     const r = await readRange(this.path, "after", this.end, 0);
-    if (!r) return false;
+    if (!r) throw new Error("Couldn't read the conversation log");
     // A smaller file is a new one (rewritten): start over.
     if (r.size < this.end) return this.open();
     this.size = r.size;
@@ -129,6 +129,7 @@ export class Log {
     const r = await readRange(this.path, "before", 0, this.start);
     if (!r) return 0;
     this.records.unshift(...r.records);
+    this.prepended += r.records.length;
     this.start = r.from;
     return r.records.length;
   }

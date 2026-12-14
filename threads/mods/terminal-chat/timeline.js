@@ -1,39 +1,42 @@
 // Chat mode's timeline: the log's rows (parse.js) as the virtual list's items, and how each is
-// drawn, after T3 Code's chat (its sizes and colours, as in the approved mock-up: a 736 px
-// column, 14 px text, 24 px work lines). A virtual list's items take no handlers: each item has
+// drawn, in a responsive reading column with compact work lines. A virtual list's items take no handlers: each item has
 // one key, and the list's on_item_click (main.js `clicked`) acts on it ("kind|id|state").
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { settings, theme } from "herdr";
+import { theme } from "herdr";
 import { icon, ICON } from "./ui.js";
 import { imageParts } from "./content.js";
 import { THUMB } from "./pics.js";
-import { duration, colorLine, wrapsCode, splitMarkdown, shortPath, baseName, toolState, toolTime } from "./text.js";
+import { duration, codePreview, splitMarkdown, shortPath, baseName, toolState, toolTime } from "./text.js";
+import { withFileRows } from "./file-links.js";
 import { fontFrom, scaled, mathCode, mdChunks, chunkGap, plainMd } from "./rich.js";
 import { isMermaid, mmdColors, fitDiagram, mix } from "./mermaid.js";
+import { deliveryButtons } from "./flow.js";
+import { messageFont } from "./appearance.js";
 import { LOOK } from "./look.js";
 const { color: K, radius: R, size: S, space: SP, motion: M } = LOOK;
 
 /** An element id from a key: letters, digits, - and _ only (with "|" or ":" in an id, sizes and
  *  motion on it don't arrive). */
 export const idOf = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, "_");
-export const COL = 736;                       // the column, at most (T3's --chat-content-max-width)
-export const MONO = () => settings().font_family ?? "JetBrains Mono";
+export const MONO = () => reading.tool;
 export const C = {
   add: "#34d399", del: "#f87171", addBg: "#34d3991a", delBg: "#f871711a", addFg: "#c6f3df", delFg: "#f8d0d0", diffFg: "#c9c9cf",
-  code: "#0c0c0e", prose: "#e3e3e6", line: LOOK.color.line, bubble: null,
+  code: "#0c0c0e", line: LOOK.color.line,
   syntax: { keyword: "#c792ea", string: "#a5d6a7", comment: "#6f7480", function: "#82aaff", number: "#f78c6c" },
 };
-// The text's size and weight follow Herdr's settings (rich.js fontFrom); main.js `render` reads
-// them first. Sizes written at 14 px body text go through fs / lh.
-let F = fontFrom({});
-/** Reads Herdr's text settings; true when they changed (drawn heights are then stale). */
-export function setFont(s) { const f = fontFrom(s); const changed = f.key !== F.key; F = f; return changed; }
+// Setting the reading size should not make the controls outgrow a narrow pane.
+let reading = LOOK.reading, F = fontFrom({});
+export function setFont(style) {
+  reading = style;
+  F = fontFrom({ font_size: Math.min(16, style.size), font_weight: style.weight });
+}
 export const font = () => F;
 export const fs = (n) => scaled(n, F.k);
 export const lh = (n) => `${scaled(n, F.k)}px`;
 const TEXT = () => F.size, LH = () => `${F.lh}px`;
-/** The spec's four text sizes (look.js type): body is Herdr's setting, the rest shares of it. */
+const bodySize = () => reading.size, leading = () => `${reading.line}px`;
+/** UI sizes are relative to the chat controls' base size. */
 export const TS = Object.fromEntries(Object.entries(LOOK.type).map(([k, r]) => [k, () => Math.round(F.size * r * 2) / 2]));
 // Prepared once per text (math as code), not on every frame.
 const prepared = new Map();
@@ -45,7 +48,8 @@ function prepOnce(text) {
 /** Markdown in a TextView. Inline code is Herdr's own (spec v1, option 1): its faint background
  *  and room, nothing painted over it. `on` (what it sits on) is kept for callers. */
 export function markdown(id, text, _on) {
-  return TextView.markdown(id, prepOnce(text));
+  const { family, weight } = messageFont(text, reading);
+  return TextView.markdown(id, prepOnce(text)).font_family(family).font_weight(weight);
 }
 const OUT_LINES = 12;                         // a tool's output shown when opened
 const CODE_LINES = 80;                        // a code block's lines drawn
@@ -56,7 +60,7 @@ const clock = (ms) => { if (!ms) return ""; const d = new Date(ms); return d.toL
  * The rows flattened into items, oldest first: { key, kind, ... , gap (space above), last }.
  * `view`: open (Set of opened keys), shut (running turns closed), status, born (new keys).
  */
-export function items(view) {
+export function items(view, budget) {
   const out = [];
   const rows = view.rows;
   if (view.log?.start > 0) out.push({ key: "more", kind: "more", gap: 0 });
@@ -64,7 +68,9 @@ export function items(view) {
   const lastTurn = rows.findLastIndex((r) => r.kind === "turn");
   rows.forEach((r, ri) => {
     switch (r.kind) {
-      case "user": out.push({ key: `user|${r.key}`, kind: "user", r }); break;
+      case "user":
+        out.push({ key: `user|${r.key}`, kind: "user", r });
+        break;
       case "hc": { const open = view.open.has(r.key); out.push({ key: `hc|${r.key}|${open ? 1 : 0}`, kind: "hc", r, open }); break; }
       case "command": {
         out.push({ key: `cmdu|${r.key}`, kind: "cmd-user", r });
@@ -85,9 +91,8 @@ export function items(view) {
             const state = e?.state ?? "wait";
             out.push({ key: `mmdh|${id}|${src ? 1 : 0}|${state}`, kind: "mmd-head", p, r, i, src, state });
             out.push(src ? { key: `code|${id}|src`, kind: "code", p, r, i, under: true } : { key: `mmd|${id}|${state}`, kind: "mmd", p, r, i, state });
-          } else out.push(p.code != null
-            ? { key: `code|${r.key}:${i}`, kind: "code", p, r, i }
-            : { key: `md|${r.key}:${i}`, kind: "md", md: p.md, r, i });
+          } else if (p.code != null) out.push({ key: `code|${r.key}:${i}`, kind: "code", p, r, i });
+          else out.push({ key: `md|${r.key}:${i}`, kind: "md", md: p.md, r, i });
         });
         if (final) out.push({ key: `acts|${r.key}`, kind: "acts", r });
         break;
@@ -105,9 +110,14 @@ export function items(view) {
       default: break;
     }
   });
-  for (const p of view.pending_sends ?? []) out.push({ key: `p|${p.at}`, kind: "pending", r: p });
+  for (const p of view.pending_sends ?? []) {
+    out.push({ key: `p|${p.at}|${p.state ?? "sending"}`, kind: "pending", r: p });
+    if (p.state === "unconfirmed") {
+      out.push({ key: `resolve|${p.at}`, kind: "resolve" });
+    }
+  }
   out.push({ key: "end", kind: "end" });
-  return out;
+  return withFileRows(out, view.fileIndex, budget);
 }
 
 /** A fold's items (its tools, groups, texts) and what is opened under them. */
@@ -156,7 +166,9 @@ export function gapOf(it, prev) {
 /** The bottom space after an item: 16 under a person's message or a final answer. */
 export function padOf(it, next) {
   switch (it.kind) {
-    case "user": case "pending": case "hc": case "bash": return 16;
+    case "user": case "pending": return next?.kind === "file" || next?.kind === "resolve" ? 4 : 20;
+    case "file": return next?.kind === "file" ? 2 : 8;
+    case "hc": case "bash": return 16;
     case "cmd-user": return it.r.output ? 0 : 16;
     case "cmd": return 16;
     case "acts": return 16;
@@ -190,21 +202,37 @@ export function skeleton(t, w) {
     .child(bar(0.92)).child(bar(0.78)).child(bar(0.86)).child(bar(0.4));
 }
 
-const bubble = (t, w) => v_flex().max_w(Math.floor(w * 0.8)).bg(t.popover).rounded(R.lg).p(12).gap(8)
+const bubble = (t, w) => v_flex().max_w(Math.floor(w * 0.8)).bg(t.messageBubble).rounded(R.lg).p(12).gap(8)
   .text_size(TEXT()).line_height(LH()).text_color(t.foreground);
 // Markdown in a TextView (its inline code is always 0.8 of `size`, in the terminal's font). `html`
 // false shows tags as text; `on`: the background it sits on.
 const mdView = (id, text, t, size = TEXT(), lh = LH(), color = null, html = true, on = t.canvas) =>
   markdown(id, text, on).w_full().text_size(size).line_height(lh).text_color(color ?? t.foreground).raw_html(html);
 /** An answer's prose as its pieces (rich.js mdChunks), with our space between them. */
-function prose(id, text, t, color) {
+// A long TextView is initially zero tall, even inside a non-empty card. Watch its
+// own wrapper while measuring. Keep exactly the same constraints in the visible tree.
+function measured(it, id, text, child) {
+  if (text.length < 512) return child;
+  const box = div().w_full().min_w(0).child(child);
+  return it?.observe ? it.observe(id, box) : box;
+}
+
+function prose(id, text, t, color, it) {
   const parts = mdChunks(text);
-  if (parts.length === 1) return mdView(id, parts[0].text, t, TEXT(), LH(), color);
-  return v_flex().w_full().min_w(0).children(parts.map((p, j) =>
-    div().w_full().pt(fs(chunkGap(p.heading, parts[j - 1] ?? null))).child(mdView(`${id}-${j}`, p.text, t, TEXT(), LH(), color))));
+  const block = (name, p) => measured(it, name, p.text, mdView(name, p.text, t, bodySize(), leading(), color));
+  if (parts.length === 1) return block(id, parts[0]);
+  return v_flex().w_full().min_w(0).children(parts.map((p, j) => {
+    const gap = chunkGap(p.heading, parts[j - 1] ?? null, reading.gap);
+    return div().w_full().pt(gap).child(block(`${id}-${j}`, p));
+  }));
 }
 /** A person's words as typed (rich.js plainMd): no Markdown, still selectable. */
-const userView = (id, text, t) => TextView.markdown(id, plainMd(text)).w_full().text_size(TEXT()).line_height(LH()).text_color(t.foreground).raw_html(false);
+function userView(id, text, t, it) {
+  const { family, weight } = messageFont(text, reading);
+  return measured(it, id, text, TextView.markdown(id, plainMd(text))
+    .font_family(family).font_weight(weight).w_full().text_size(bodySize()).line_height(leading())
+    .text_color(t.messageText).raw_html(false));
+}
 const chevron = (open, size = 12, color) => icon(open ? "chevron-down" : "chevron-right", size, color);
 const spinnerIcon = (size, color) => svg(ICON("spinner")).size(size).flex_none().text_color(color).spin(900);
 
@@ -227,9 +255,9 @@ function drawBody(view, it, t, w) {
       const body = placed.size ? parts : (r.text ? [{ text: r.text }] : []);
       // Only a picture itself shows it large (main.js `clicked`, pics.js): measuring, each part's
       // size is kept, so a click's place in the row tells which picture it is on.
-      const geo = it.measuring && it.kind === "user" ? { w: 0, kids: [] } : null;
+      const geo = pics.length && it.measuring && it.kind === "user" ? { w: 0, kids: [] } : null;
       const kid = (k, el, spec) => {
-        if (!geo) return el;
+        if (!geo) return pics.length ? div().child(el) : el;
         geo.kids[k] = { h: 0, ...spec };
         return div().id(`uk-${idOf(it.key)}-${k}`).on_size_change((size) => { geo.kids[k].h = size.height / (view.z || 1); }).child(el);
       };
@@ -239,12 +267,29 @@ function drawBody(view, it, t, w) {
       if (topAt.length) kids.push(kid(kids.length, h_flex().gap(THUMB.gap).flex_wrap().children(topAt.map((i) => thumb(pics[i]))), { pics: topAt }));
       for (const [k, x] of body.entries()) kids.push(x.image != null
         ? kid(kids.length, thumb(pics[x.image]) ?? div(), thumb(pics[x.image]) ? { pic: x.image } : {})
-        : kid(kids.length, x.text.trim() ? userView(`u-${it.key}-${k}`, lead(x.text, body[k - 1]?.image != null).replace(/\s+$/, ""), t) : div(), {}));
+        : kid(kids.length, x.text.trim() ? userView(`u-${it.key}-${k}`, lead(x.text, body[k - 1]?.image != null).replace(/\s+$/, ""), t, it) : div(), {}));
       if (geo) view.geo.set(it.key, geo);
       const b = bubble(t, w).when(it.kind === "pending", (x) => x.opacity(0.6)).children(kids)
         .when(Boolean(geo), (x) => x.id(`ub-${idOf(it.key)}`).on_size_change((size) => { geo.w = size.width / (view.z || 1); }));
+      const missing = r.state === "unconfirmed";
       return v_flex().w_full().items_end().gap(4).child(b)
-        .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(TS.meta()).text_color(t.dim).child(spinnerIcon(11, t.dim)).child(it.r.steer ? `Steered · ${view.p.name} reads it at its next step` : "Sending…")));
+        .when(it.kind === "pending", (v) => v.child(h_flex().pr(4).gap(6).text_size(TS.meta()).text_color(t.muted)
+          .when(!missing, (h) => h.child(spinnerIcon(11, t.dim)))
+          .child(missing ? "Not confirmed" : r.state === "running" ? "Running…" : r.steer ? `Steered · ${view.p.name} reads it at its next step` : "Sending…")));
+    }
+    case "resolve": {
+      const { show, dismiss, short, gap } = deliveryButtons(w, TEXT());
+      const button = (label, width, color) => h_flex().w(width).h(fs(28)).justify_center().rounded(R.sm)
+        .text_color(color).cursor_pointer().hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).child(label);
+      return h_flex().w_full().justify_end().gap(gap).text_size(TS.ui())
+        .child(button(short ? "Terminal" : "Show the terminal", show, t.accent))
+        .child(button("Dismiss", dismiss, t.muted));
+    }
+    case "file": {
+      const f = it.file;
+      return h_flex().w_full().h(30).gap(8).px(8).rounded(R.sm).cursor_pointer().text_size(TS.ui()).text_color(t.accent)
+        .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).child(icon("file-text", 14))
+        .child(div().flex_1().min_w(0).truncate().child(f.path + (f.line ? `:${f.line}` : ""))).child(icon("external-link", 13));
     }
     case "hc": {
       const r = it.r;
@@ -256,7 +301,7 @@ function drawBody(view, it, t, w) {
           .child(icon("message-circle", 14, t.dim)).child(div().flex_none().text_color(t.foreground).child(who))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(it.open ? "" : first))
           .child(chevron(it.open, 14, t.dim)))
-        .when(it.open, (v) => v.child(mdView(`hc-${it.key}`, r.text, t, TEXT(), LH(), null, false, t.popover))));
+        .when(it.open, (v) => v.child(measured(it, "report", r.text, mdView(`hc-${it.key}`, r.text, t, bodySize(), leading(), t.messageText, false, t.popover)))));
     }
     case "cmd-user": {
       const r = it.r;
@@ -273,6 +318,7 @@ function drawBody(view, it, t, w) {
       const lines = String(o.md ?? o.text ?? "").split("\n");
       const long = lines.length > 10;
       const shown = it.open || !long ? lines : lines.slice(0, o.md != null ? mdCut(lines, 8) : 8);
+      const md = o.md != null ? shown.join("\n") : null;
       return v_flex().w_full().gap(6).rounded(R.md).border_1().border_color(t.border).bg(t.surface).px(12).py(10).text_size(TS.ui())
         .child(h_flex().gap(8).items_center().text_color(t.muted)
           .child(icon("terminal", 14, t.dim)).child(div().font_family(MONO()).text_size(TS.meta()).text_color(t.foreground).child(r.name))
@@ -280,7 +326,7 @@ function drawBody(view, it, t, w) {
           .when(long, (h) => h.child(h_flex().gap(4).text_size(TS.meta()).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
             .child(it.open ? "Show less" : `Show all ${lines.length} lines`).child(chevron(it.open, 12)))))
         .child(o.md != null
-          ? mdView(`cmd-${r.key}-${it.open ? 1 : 0}`, shown.join("\n"), t, fs(13), lh(20), null, false, t.surface)
+          ? measured(it, "command", md, mdView(`cmd-${r.key}-${it.open ? 1 : 0}`, md, t, fs(13), lh(20), null, false, t.surface))
           : v_flex().font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).text_color(t.muted).w_full().min_w(0).children(shown.map((l) => div().w_full().min_w(0).child(l || " "))));
     }
     case "bash": {
@@ -298,8 +344,8 @@ function drawBody(view, it, t, w) {
     case "note":
       return h_flex().w_full().gap(6).items_center().text_size(TS.meta()).text_color(t.dim).child(icon("circle-x", 12, t.dim)).child(it.r.text);
     case "md":
-      return div().w_full().px(4).child(prose(`md-${it.key}`, it.md, t, C.prose));
-    case "code": return codeBlock(view, it, t);
+      return div().w_full().child(prose(`md-${it.key}`, it.md, t, t.messageText, it));
+    case "code": return codeBlock(view, it, t, w);
     case "mmd-head": return diagramHead(view, it, t);
     case "mmd": return diagramBody(view, it, t, w);
     case "acts": {
@@ -318,8 +364,8 @@ function drawBody(view, it, t, w) {
       return cardLine(t, it.open, div().w(S.mark).flex_none().flex().justify_center().child(icon(g.icon, S.mark, t.dim)),
         [div().flex_1().min_w(0).truncate().text_color(t.muted).child(g.label)], running ? spinnerIcon(12, t.dim) : null);
     }
-    case "detail": return detail(view, it.t, t);
-    case "step": return div().w_full().pl(30).pr(4).child(mdView(`st-${it.key}`, it.text, t, fs(13.5), lh(21), t.muted));
+    case "detail": return detail(view, it, t);
+    case "step": return div().w_full().pl(30).pr(4).child(measured(it, "step", it.text, mdView(`st-${it.key}`, it.text, t, fs(13.5), lh(21), t.muted)));
     case "thinking": return workLine(t, { icon: "brain", children: [div().text_color(t.muted).child("Thinking")], running: true, pulse: true, key: it.key });
     case "todos":
       return v_flex().w_full().pl(30).text_size(TS.ui()).line_height(lh(24)).text_color(t.muted)
@@ -415,9 +461,10 @@ function toolRow(view, it, t) {
 }
 
 /** What a tool shows when opened: a diff, a command and its output, a question's answers, a plan. */
-function detail(view, x, t) {
+function detail(view, it, t) {
+  const x = it.t;
   const box = () => v_flex().w_full().rounded(R.sm).border_1().border_color(t.border).overflow_hidden();
-  // Long lines wrap inside the column (T3 wraps a tool's output; only code blocks scroll sideways).
+  // Command output and diffs wrap inside the reading column.
   const mono = (lines, color = t.muted) => v_flex().w_full().min_w(0).font_family(MONO()).text_size(TS.meta()).line_height(lh(20)).text_color(color)
     .children(lines.map((l) => div().w_full().min_w(0).child(l || " ")));
   const outLines = (o) => {
@@ -447,7 +494,8 @@ function detail(view, x, t) {
       .child(div().flex_none().text_color(t.muted).child(q.question)).child(div().text_color(t.dim).child("→"))
       .child(div().min_w(0).truncate().text_color(t.foreground).child(ans[q.question] ?? (x.status === "running" ? "…" : "—")))));
   } else if (x.kind === "plan" && x.input.plan) {
-    el = mdView(`plan-${x.id}`, String(x.input.plan).split("\n").slice(0, 60).join("\n"), t, fs(13.5), lh(21), null, false);
+    const plan = String(x.input.plan).split("\n").slice(0, 60).join("\n");
+    el = measured(it, "plan", plan, mdView(`plan-${x.id}`, plan, t, fs(13.5), lh(21), null, false));
   } else if (x.kind === "agent") {
     el = v_flex().w_full().gap(6)
       .child(div().text_size(TS.ui()).text_color(t.muted).child(String(x.input.prompt ?? "").split("\n").slice(0, 4).join(" ").slice(0, 400)))
@@ -466,7 +514,7 @@ function detail(view, x, t) {
 
 /** A fenced code block: its language and Copy, then the lines coloured (colorLine). `it.under`:
  *  a diagram's source, under its header (diagramHead). */
-function codeBlock(view, it, t) {
+function codeBlock(view, it, t, w) {
   const p = it.p;
   const id = `${it.r.key}:${it.i}`;
   const card = it.under ? v_flex().w_full().rounded_b(R.md).border_l_1().border_r_1().border_b_1() : v_flex().w_full().rounded(R.md).border_1();
@@ -475,25 +523,20 @@ function codeBlock(view, it, t) {
       .child(div().flex_1().child(it.under ? "Source" : p.lang || "code"))
       .child(h_flex().gap(4).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
         .child(icon(view.copied === id ? "check" : "copy", 12)).child(view.copied === id ? "Copied" : "Copy")))
-    .child(codeLines(`cb-${idOf(id)}`, p.code, it.under ? null : p.lang, t, !it.under && wrapsCode(p.lang)));
+    .child(codeLines(p.code, it.under ? null : p.lang, t, w));
 }
 
-/** Code's lines, coloured (colorLine), as written and scrolling sideways (with a thin bar); or,
- *  `wrap` (words, not code: wrapsCode), wrapping. Nothing is ever cut off. */
-function codeLines(id, code, lang, t, wrap = false) {
-  const all = String(code).replace(/\t/g, "  ").split("\n");
-  const lines = all.slice(0, CODE_LINES);
-  const box = v_flex().w_full().px(14).py(12).font_family(MONO()).text_size(TS.ui()).line_height(lh(20.8)).text_color(CODE_FG);
-  const more = (v) => v.when(all.length > lines.length, (v) => v.child(div().pt(4).text_size(TS.meta()).text_color(t.dim).child(`… ${all.length - lines.length} more lines (Copy takes them all)`)));
-  if (wrap) return more(box.min_w(0).children(lines.map((l) => div().w_full().min_w(0).child(l || " "))));
-  // Each line as wide as its text (items_start), so the widest one is what scrolls.
-  return more(box.id(id).items_start().overflow_x_scrollbar()
-    .children(lines.map((l) => {
-      const runs = lang == null ? [] : colorLine(l, lang);
-      return runs.length > 1 || runs[0]?.kind
-        ? h_flex().flex_none().whitespace_nowrap().children(runs.map((r) => div().flex_none().text_color(r.kind ? C.syntax[r.kind] : CODE_FG).child(r.text)))
-        : div().flex_none().whitespace_nowrap().child(l || " ");
-    })));
+/** Keep continuation rows inside the card. Leave some room for wider mono fonts;
+ *  the inner runs may also wrap natively, including a single long unbroken identifier. */
+function codeLines(code, lang, t, w) {
+  const size = fs(LOOK.reading.codeSize);
+  const cols = Math.max(8, Math.floor((w - 52) / (size * 0.64)));
+  const { rows, clipped } = codePreview(code, lang, cols, CODE_LINES);
+  return v_flex().w_full().min_w(0).px(14).py(12).font_family(reading.code).text_size(size).line_height(`${size * reading.leading}px`).text_color(CODE_FG)
+    .children(rows.map(({ runs, indent }) =>
+      h_flex().w_full().min_w(0).items_start().flex_wrap().pl(indent ? 16 : 0)
+        .children(runs.length ? runs.map((r) => div().min_w(0).text_color(r.kind ? C.syntax[r.kind] : CODE_FG).child(r.text)) : [div().child(" ")])))
+    .when(clipped, (v) => v.child(div().pt(4).text_size(TS.meta()).text_color(t.dim).child("… Preview shortened · Copy includes all code")));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -528,7 +571,7 @@ function diagramBody(view, it, t, w) {
   const text = e?.state === "text" && e.ascii ? e.ascii : it.p.code;
   return card
     .when(e?.state === "text", (v) => v.child(div().px(14).pt(10).text_size(TS.meta()).text_color(t.dim).child(`Not drawn: ${e.error}`)))
-    .child(codeLines(`mm-${idOf(`${it.r.key}:${it.i}`)}`, text, null, t));
+    .child(codeLines(text, null, t, w));
 }
 
 export { clock, baseName };
