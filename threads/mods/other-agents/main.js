@@ -6,6 +6,10 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, notify } from "herdr";
 
+/** Hidden from the lists: the × on a Done sub-agent stamps a label in the terminal's own core
+ *  (so every machine sees it); threads.hiddenAgents is the local map for the instant before it lands. */
+const hiddenTerm = (k) => Boolean(k?.labels?.["threads.hidden"]) || Boolean((shared("threads.hiddenAgents") ?? {})[k?.address]);
+
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -201,7 +205,7 @@ export default class Agents extends View {
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
   tree(all, addr, lead = []) {
-    const kids = all.filter((k) => k.parent === addr && k.state === "live");
+    const kids = all.filter((k) => k.parent === addr && k.state === "live" && !hiddenTerm(k));
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
       return [
@@ -278,9 +282,12 @@ export default class Agents extends View {
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
     const sort = sortOf();
-    let list = agents();
+    const rawAll = terminals();
+    const hiddenSet = new Set(rawAll.filter(hiddenTerm).map((k) => k.address));
+    const hideMap = shared("threads.hiddenAgents") ?? {};
+    let list = agents().filter((a) => !hiddenSet.has(a.address) && !hideMap[a.address]);
     this.listed = new Map(list.map((a) => [a.address, a.status]));
-    const all = terminals();
+    const all = rawAll.filter((k) => !hiddenTerm(k));
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();

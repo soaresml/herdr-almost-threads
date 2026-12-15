@@ -49,6 +49,8 @@ const RAIL = 17, PAD = 12, ELBOW = 8;
 const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
 /** hc rm; this computer's prefixed address (lenovo-m4/t1c) is not known to hc, retry bare. */
 const hcRm = (a) => hc(["rm", a]).catch(() => { const b = shortAddress(a); if (b !== a) hc(["rm", b]).catch(() => {}); });
+/** The hide label lives in the terminal's own core: any machine looking at it sees it. */
+const hcHide = (a) => hc(["label", a, "threads.hidden=1"]).catch(() => { const b = shortAddress(a); if (b !== a) return hc(["label", b, "threads.hidden=1"]); });
 
 const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
@@ -158,6 +160,7 @@ export default class Agents extends View {
     const h = { ...(shared("threads.hiddenAgents") ?? {}) };
     h[address] = 1;
     setShared("threads.hiddenAgents", h);
+    hcHide(address);
     unwatch(address);
     cx.notify();
   }

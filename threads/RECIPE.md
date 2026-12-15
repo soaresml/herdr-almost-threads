@@ -291,8 +291,11 @@ Right of that:
     A live pane-less sub-agent whose terminal reports `done` (its turn ended; pi, Claude… stay
     alive) shows Done (`t.done`), not Idle: the card uses the terminal's raw status for it
     (`raw` in the model; the tab status still counts it idle). Its buttons are the ended ones (×
-    "Hide from the list (it keeps running)": shared `threads.hiddenAgents`, no kill and no note to
-    the parent — it only hides the card), not Open/Stop: Stop stays only while it is working. In
+    "Hide from the list (it keeps running)": label `threads.hidden=1` in the terminal's own core
+    (so every machine looking at it hides it too; `threads.hiddenAgents` is the local map for the
+    instant before the label lands), no kill and no note to the parent — it only hides the card),
+    not Open/Stop: Stop stays only while it is working. The hidden filter lives in the model
+    (`isHidden`), the Agents tab and the sidebar's other-agents list. In
     the watch bar a live `done` one gets the Done chip, Keep as a pane and trash "Hide from the
     list (it keeps running)" instead of Stop. `Clear ended` and × on an ended one still hc rm
     (a finished terminal's record; silent).

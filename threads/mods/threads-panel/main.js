@@ -10,6 +10,7 @@ import { openAsPane } from "./actions.js";
 
 /** hc rm; this computer's prefixed address (lenovo-m4/t1b) is not known to hc, retry bare. */
 const hcRm = (a) => hc(["rm", a]).catch(() => { const b = String(a).slice(String(a).lastIndexOf("/") + 1); if (b !== a) hc(["rm", b]).catch(() => {}); });
+const hcHide = (a) => hc(["label", a, "threads.hidden=1"]).catch(() => { const b = String(a).slice(String(a).lastIndexOf("/") + 1); if (b !== a) return hc(["label", b, "threads.hidden=1"]); });
 
 const BASE = [
   { id: "agents", label: "Agents", icon: "bot" },
@@ -85,6 +86,7 @@ export default class PanelTabs extends View {
         .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
         .when(st === "done", (el) => el.child(this.button(t, "wb-rm", "trash", "Hide from the list (it keeps running)", (_e, cx) => {
           const h = { ...(shared("threads.hiddenAgents") ?? {}) }; h[address] = 1; setShared("threads.hiddenAgents", h);
+          hcHide(address);
           unwatch(address);
           notify({ title: "Hidden", body: k.name || address, level: "info", timeout: 2000 }); cx.notify();
         }))))

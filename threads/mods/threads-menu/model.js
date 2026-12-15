@@ -17,6 +17,9 @@ export function machineList(list = spaces()) {
   return others.length ? [null, ...others] : [];
 }
 export const machineName = (m) => m ?? "This computer";
+/** Hidden from the lists: the × on a Done sub-agent (label in the terminal's own core, so every
+ *  machine sees it) or the local threads.hiddenAgents map for the instant before the label lands. */
+export const isHidden = (k) => Boolean(k?.labels?.["threads.hidden"]) || Boolean((shared("threads.hiddenAgents") ?? {})[k?.address]);
 /** "ready", "loading" or "unavailable" (asleep, offline, needs a login). */
 export const machineState = (m) => (m ? machines().find((k) => k.name === m)?.layout ?? "ready" : "ready");
 
@@ -115,7 +118,11 @@ export function strays(ts = terminals()) {
 
 /** Every tab as a thread, in space then tab order. */
 export function threads() {
-  const sp = spaces(), ps = panes(), ag = agents(), ts = terminals();
+  const sp = spaces(), ps = panes(), tsAll = terminals(), allAg = agents();
+  const hiddenAddr = new Set(tsAll.filter(isHidden).map((k) => k.address));
+  for (const a of allAg) if ((shared("threads.hiddenAgents") ?? {})[a.address]) hiddenAddr.add(a.address);
+  const ts = tsAll.filter((k) => !hiddenAddr.has(k.address));
+  const ag = allAg.filter((a) => !hiddenAddr.has(a.address));
   const term = new Map(ts.map((k) => [k.address, k]));
   // Sub-agents and terminals started under the tab's agents (live ones: the Agents tab finds the
   // ended ones with hc ls --all), and those whose parent ended, back in their home tab (orphan).
@@ -164,12 +171,12 @@ export function currentThread(list = threads()) {
  *  `ended`: more nodes (ones that ended, from hc ls --all), placed under their parents too. */
 export function agentTree(th, ended = []) {
   if (!th) return [];
-  const ts = terminals();
+  const ts = terminals().filter((k) => !isHidden(k));
   const term = new Map(ts.map((k) => [k.address, k]));
   const nodes = [
     ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
-    ...th.subs,
-    ...ended,
+    ...th.subs.filter((n) => !isHidden(n)),
+    ...ended.filter((n) => !isHidden(n)),
   ];
   const known = new Set(nodes.map((n) => n.address));
   const kids = new Map();
