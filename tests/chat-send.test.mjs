@@ -35,6 +35,7 @@ function fixture() {
   };
   const host = {
     ...sent, wantedKeys, deliveryButtons, font: () => ({ size: 14 }), View: class {}, Diagrams: class {}, appHome: () => "", exec() {},
+    home: () => "C:/Users/a", window: () => ({ platform: "windows" }),
     terminals: () => [{ address: "t1", status: { state: f.status } }], agents: () => [], panes: () => [],
     shared: (k) => store.get(k), setShared: (k, v) => store.set(k, v), providerOf: () => null,
     hc: async (args) => {

@@ -135,8 +135,10 @@ terminal. The agent keeps running in its terminal; the chat reads its session an
 - **Appearance**. Layouts that offer **Chat appearance** in Settings > Look can switch between
   **Default** and **Follow terminal**. Other layouts use Default.
 - **Reading**. Messages use a centred column, code wraps without changing what Copy takes, and
-  sub-agent reports open from compact cards. Click a file row below a message to open it in
-  Threads' Files panel or, in a standalone chat, to open or locate it on this machine.
+  sub-agent reports open from compact cards. Chat shows a file row when it can identify one
+  local file. It uses paths from the same turn's file operations to resolve short names.
+  Check the folder beside the name or hover for the full path. Click to open it in Threads'
+  Files panel or, in a standalone chat, to open or locate it on this machine.
 - **Delivery**. Esc and Stop can interrupt a send. Commands such as `/compact` can show Running…
   before a receipt arrives. If a message says Not confirmed, check the terminal or dismiss the
   bubble. Neither action resends it.

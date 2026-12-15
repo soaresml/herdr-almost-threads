@@ -117,7 +117,7 @@ export function items(view, budget) {
     }
   }
   out.push({ key: "end", kind: "end" });
-  return withFileRows(out, view.fileIndex, budget);
+  return withFileRows(out, view.fileIndex, budget, view.localFiles);
 }
 
 /** A fold's items (its tools, groups, texts) and what is opened under them. */
@@ -287,9 +287,13 @@ function drawBody(view, it, t, w) {
     }
     case "file": {
       const f = it.file;
+      const label = baseName(f.path) + (f.line ? `:${f.line}` : "");
       return h_flex().w_full().h(30).gap(8).px(8).rounded(R.sm).cursor_pointer().text_size(TS.ui()).text_color(t.accent)
+        .when(!it.measuring, (h) => h.id(`file-${idOf(it.key)}`).tooltip(f.path))
         .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).child(icon("file-text", 14))
-        .child(div().flex_1().min_w(0).truncate().child(f.path + (f.line ? `:${f.line}` : ""))).child(icon("external-link", 13));
+        .child(div().max_w(Math.max(64, w * 0.55)).truncate().child(label))
+        .child(div().flex_1().min_w(0).truncate().text_size(TS.meta()).text_color(t.muted).child(f.folder))
+        .child(icon("external-link", 13));
     }
     case "hc": {
       const r = it.r;

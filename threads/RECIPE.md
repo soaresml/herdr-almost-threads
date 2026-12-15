@@ -580,11 +580,16 @@ The chat keeps T3 Code's folding work cards and a centred reading column. Its la
     address and name they start with (the text goes on after them), else "Herdr".
     A sub-agent's report uses the same fold. The delivery envelope stays out of the text,
     input history and send receipts. A compaction boundary and summary share one divider.
-  - **Local files** in a message or reply have individual clickable rows underneath. TextView
-    keeps web links inline. `file-links.js` recognises Windows paths with either slash and resolves
-    relative paths from the session folder. `open-link.js` uses the Threads Files panel when
-    available. In a standalone chat it opens supported documents or reveals other files locally.
-    Remote paths never launch a local viewer.
+  - **Local files** appear below a message or reply once Chat can locate a single file.
+    A 30 px row shows its name and line, its folder in muted text, and the full path on hover.
+    Web links stay inline. Missing, ambiguous and remote references remain in the message.
+    `file-links.js` takes absolute paths directly. For relative ones it matches whole trailing
+    path components against successful reads and edits from that turn. An ordinary project
+    folder can supply a fallback. Bot folders, delegated work, failed or pending file calls
+    and work outside that folder disable the fallback. Chat checks visible rows in batches,
+    without searching the project tree. `open-link.js` checks the same path again on click,
+    then opens it in Threads' Files panel. Standalone Chat opens supported documents or
+    reveals other files locally.
   - Claude's reply: Markdown in `#e3e3e6`, 4 px in, each paragraph block an item; under the final
     one, at 75% until hovered, Interrupted (when stopped), copy (`check` for 1.5 s) and its time. A
     code block: a 28 px band (the language, 12 px `dim`; Copy on the right, Copied for 1.5 s) over

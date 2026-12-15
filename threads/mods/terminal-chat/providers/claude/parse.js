@@ -8,6 +8,23 @@ import { shortPath, baseName, duration, splitMarkdown, colorLine } from "../../t
 // ---------------------------------------------------------------------------------------------
 // Small helpers
 
+// The bot starts in its own state folder, even when delegated work belongs to another repo.
+// Keep successful file operations with their turn, including when its tool groups are folded.
+function fileContext(turn, sessionFolder) {
+  const paths = new Set();
+  const folder = turn.cwd ?? sessionFolder;
+  const cwd = typeof folder === "string" ? folder.replace(/\\/g, "/") : "";
+  let root = /(?:^|\/)\.herdr-claude-bot\/bots\//i.test(cwd) ? null : cwd;
+  for (const { tool } of turn.steps) {
+    if (tool?.kind === "agent") root = null; // The parent only sees a report.
+    if (tool?.kind !== "read" && tool?.kind !== "edit") continue;
+    if (tool.status !== "ok") { root = null; continue; }
+    const path = tool.input.file_path ?? tool.input.notebook_path;
+    if (typeof path === "string" && path) paths.add(path);
+  }
+  return { root, paths: [...paths] };
+}
+
 /** Claude Code's folder name for a project: every character but a letter or digit becomes "-". */
 export const projectSlug = (cwd) => String(cwd ?? "").replace(/[^A-Za-z0-9]/g, "-");
 
@@ -365,6 +382,8 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
   const close = (running) => {
     if (!turn) return;
     const steps = turn.steps;
+    const files = fileContext(turn, cwd);
+    if (turn.user) turn.user.fileContext = files;
     turn.closed = true;
     const ms = turn.ms ?? (turn.end && turn.start ? turn.end - turn.start : 0);
     const segs = [];
@@ -380,7 +399,7 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
     segs.forEach((g, i) => {
       if (g.text) {
         const s = g.text;
-        rows.push({ kind: "reply", key: s.key, text: s.text, parts: splitMarkdown(s.text), at: s.at, mid: i !== lastText || (running && i < segs.length - 1), interrupted: !running && turn.interrupted && i === lastText });
+        rows.push({ kind: "reply", key: s.key, fileContext: files, text: s.text, parts: splitMarkdown(s.text), at: s.at, mid: i !== lastText || (running && i < segs.length - 1), interrupted: !running && turn.interrupted && i === lastText });
         return;
       }
       const isLast = i === segs.length - 1;
@@ -397,7 +416,9 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
     if (!running && turn.interrupted && !steps.length) rows.push({ kind: "note", key: `${turn.key}:stop`, text: "Interrupted" });
     turn = null;
   };
-  const open = (rec) => { turn = { key: key("t", rec), steps: [], start: time(rec), end: time(rec), ms: null, interrupted: false }; };
+  const open = (rec, user = null) => {
+    turn = { key: key("t", rec), user, cwd: rec.cwd, steps: [], start: time(rec), end: time(rec), ms: null, interrupted: false };
+  };
 
   const gone = withdrawn(records);
   for (let [recordIndex, rec] of records.entries()) {
@@ -468,7 +489,7 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
       lastUser = { kind: "user", recordIndex, key: key("u", rec), text: e.text, images: Array.from({ length: e.images }, () => null), at };
       rows.push(lastUser);
       if (e.text) history.push(e.text);
-      open(rec);
+      open(rec, lastUser);
       continue;
     }
     if (type !== "assistant") continue;
@@ -482,6 +503,7 @@ export function buildTimeline(records, { live = false, cwd = null } = {}) {
     // A skill: the command row is followed by Claude's work, not by printed output.
     if (lastCommand && !lastCommand.output) lastCommand.skill = true;
     if (!turn) open(rec);
+    turn.cwd ??= rec.cwd;
     const at = time(rec);
     turn.end = at ?? turn.end;
     const blocks = Array.isArray(msg.content) ? msg.content : [];

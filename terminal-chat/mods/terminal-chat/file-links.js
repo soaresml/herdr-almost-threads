@@ -73,13 +73,14 @@ const TOKENS = new RegExp([
 const DEF = /^ {0,3}\[([^\]]+)\]:\s+(.+)$/;
 const REF = /^\[([^\]]+)\]\[([^\]]*)\]$/;
 const refName = (s) => s.trim().toLowerCase().replace(/\s+/g, " ");
+export const pathKey = (path) => drive.test(path) ? path.toLowerCase() : path;
+const mentionKey = (path) => pathKey(path.replace(/^\.\//, ""));
 
-function scan(text, user) {
+function scan(text, user, missing = null) {
   const files = [], seen = new Set(), defs = new Map();
   const lines = text.split(/\r\n?|\n/);
   const remember = (f) => {
-    const path = f.path.replace(/^\.\//, "");
-    const key = JSON.stringify([drive.test(path) ? path.toLowerCase() : path, f.line, f.endLine]);
+    const key = JSON.stringify([mentionKey(f.path), f.line, f.endLine]);
     if (!seen.has(key)) { seen.add(key); files.push(f); }
   };
   // Exclude fenced examples both from discovery and from reference definitions.
@@ -118,9 +119,12 @@ function scan(text, user) {
       const f = ref ? defs.get(refName(ref[2] || ref[1])) : target(raw, !!anchor);
       if (!f) continue;
       remember(f);
-      // Keep bare paths and code as written. Strip only the non-functional link destination.
+      // Keep bare paths and code as written. Local links are handled by the list.
       if (anchor || ref) {
-        out += line.slice(at, m.index) + ((ref ? ref[1] : label) || f.path);
+        const name = (ref ? ref[1] : label) || f.path;
+        const location = f.path + (f.line ? `:${f.line}` : "") + (f.endLine ? `-${f.endLine}` : "");
+        out += line.slice(at, m.index) + name;
+        if (missing?.has(mentionKey(f.path)) && name !== location) out += ` (${plainMd(location)})`;
         at = m.index + full.length;
       }
     }
@@ -133,28 +137,130 @@ function scan(text, user) {
 export const fileLinks = (text) => scan(text, false);
 export const userFileLinks = (text) => scan(text, true);
 
+const absolute = (path) => drive.test(path) || path.startsWith("/") || path.startsWith("~/");
+
+// Only absolute tool paths are evidence. Compare whole trailing components, including
+// any directories the author gave. Never break a tie by trying the current folder.
+function candidates(files, context, local) {
+  if (!files.length) return [];
+  if (!local) return files.map((ref) => ({ ref, path: null }));
+  const windows = local.platform === "windows";
+  const here = slash(context?.root);
+  const normalize = (p) => {
+    const path = resolveFile(p, here || local.home, local.home);
+    return path && windows === drive.test(path) ? path : null;
+  };
+  const paths = new Map();
+  for (const raw of context?.paths ?? []) {
+    const p = slash(raw);
+    const path = absolute(p) && normalize(p);
+    if (path && !paths.has(pathKey(path))) paths.set(pathKey(path), path);
+  }
+  const root = absolute(here) && pathKey(here.replace(/\/+$/, "") + "/");
+  const inProject = root && [...paths.keys()].every((p) => p.startsWith(root));
+  const resolve = (p) => {
+    if (absolute(p)) return normalize(p);
+    const parts = p.split("/").filter((x) => x && x !== ".");
+    if (!parts.includes("..")) {
+      const tail = parts.join("/");
+      const suffix = "/" + (windows ? tail.toLowerCase() : tail);
+      let match = null;
+      for (const [key, path] of paths) {
+        if (!key.endsWith(suffix)) continue;
+        if (match) return null;
+        match = path;
+      }
+      if (match) return match;
+    }
+    // In a cross-project turn even an existing file in the starting folder can be unrelated.
+    return inProject ? normalize(p) : null;
+  };
+  return files.map((ref) => ({ ref, path: resolve(ref.path) }));
+}
+
+function fileFolder(path, mention, root) {
+  const folders = path.split("/").slice(0, -1);
+  const prefix = slash(root).replace(/\/+$/, "");
+  if (prefix && pathKey(path).startsWith(pathKey(prefix + "/"))) {
+    return folders.slice(prefix.split("/").length - 1).join(" / ");
+  }
+  const depth = absolute(mention) ? 3 : Math.max(2, mention.replace(/^\.\//, "").split("/").length);
+  return folders.slice(-depth).filter(Boolean).join(" / ") || "/";
+}
+
+function finish(hit) {
+  const seen = new Set(), missing = new Set();
+  hit.files = [];
+  for (const { ref, path } of hit.targets) {
+    if (!path || !hit.checked.get(path)) { missing.add(mentionKey(ref.path)); continue; }
+    const key = JSON.stringify([pathKey(path), ref.line, ref.endLine]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hit.files.push({ ...ref, path, folder: fileFolder(path, ref.path, hit.context?.root) });
+  }
+  // Keep an unresolved Markdown destination readable without exposing a native link.
+  if (!hit.user && missing.size && hit.text.includes("[")) {
+    const md = scan(hit.text, false, missing).markdown;
+    hit.alt = md !== hit.markdown;
+    hit.markdown = md;
+  }
+  hit.pending = false;
+}
+
+function sameContext(a, b) {
+  return a === b || (a && b && a.root === b.root && a.paths.length === b.paths.length &&
+    a.paths.every((p, i) => p === b.paths[i]));
+}
+
 /** Discover paths newest first, at the same pace as virtual-list measurement. Each log
- *  refresh rebuilds the rows, so cache by stable item key and verify the original text. */
-export function withFileRows(items, index, budget) {
+ *  refresh rebuilds the rows. A late tool result can change a target without changing text. */
+export function withFileRows(items, index, budget, local) {
   const result = [];
   for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i], user = item.kind === "user";
+    let item = items[i];
+    const user = item.kind === "user";
     const text = user ? item.r.text : item.md;
     if ((user || item.kind === "md") && text?.includes(".")) {
+      const context = item.r?.fileContext;
       let hit = index.get(item.key);
-      if (hit?.text !== text) {
+      if (hit?.text !== text || (hit.targets.length && !sameContext(hit.context, context))) {
         if (budget <= 0) { result.push(item); continue; }
         budget--;
         const { markdown, files } = scan(text, user);
-        hit = { text, markdown, files };
+        const targets = candidates(files, context, local);
+        hit = { text, user, context, markdown, targets, checked: new Map(), files: [], pending: true };
+        if (!targets.some((t) => t.path)) finish(hit);
         index.set(item.key, hit);
       }
-      if (!user) item.md = hit.markdown;
+      hit.context = context;
+      if (!user && hit.markdown !== text) item = { ...item, md: hit.markdown, alt: hit.alt };
+      if (hit.pending) item = { ...item, links: hit };
       for (let j = hit.files.length - 1; j >= 0; j--) {
-        result.push({ kind: "file", key: `file|${item.key.slice(item.key.indexOf("|") + 1)}:${j}`, file: hit.files[j] });
+        const file = hit.files[j]; // A queued click must still name the same file after a log refresh.
+        const key = `file|${item.key.slice(item.key.indexOf("|") + 1)}:${j}|${file.path}:${file.line}:${file.endLine}`;
+        result.push({ kind: "file", key, file });
       }
     }
     result.push(item);
   }
   return result.reverse();
+}
+
+// Check at most eight distinct paths per batch. A reply appears with all its file rows
+// together. Old batches can finish in their own cache after switching conversations.
+export async function checkFileBatch(hits, isFile) {
+  const checks = new Map();
+  for (const hit of hits) {
+    for (const { path } of hit.targets) {
+      if (!path || hit.checked.has(path) || checks.has(path)) continue;
+      checks.set(path, isFile(path).catch(() => false));
+      if (checks.size >= 8) break;
+    }
+    if (checks.size >= 8) break;
+  }
+  const results = new Map(await Promise.all([...checks].map(async ([p, ok]) => [p, await ok])));
+  for (const hit of hits) {
+    for (const { path } of hit.targets) if (results.has(path)) hit.checked.set(path, results.get(path));
+    if (hit.targets.every(({ path }) => !path || hit.checked.has(path))) finish(hit);
+  }
 }

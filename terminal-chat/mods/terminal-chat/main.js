@@ -10,7 +10,7 @@
 // while the window can't be seen.
 import { View, div, image, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, InputState, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
-import { theme, layout, shared, setShared, props, terminals, agents, panes, window, hc, exec, run, appHome, watchFolder, closeOverlay, pickFiles, checking, settings, layoutOptions, fonts, readTextFile, writeTextFile } from "herdr";
+import { theme, layout, shared, setShared, props, terminals, agents, panes, window, hc, exec, run, appHome, home, watchFolder, closeOverlay, pickFiles, checking, settings, layoutOptions, fonts, readTextFile, writeTextFile } from "herdr";
 import { readdir, mkdir, unlink, readFile, writeFile } from "fs/promises";
 import { icon, programIcon, agentTitle, folderLabel, mentionText, activeTab, findNode } from "./ui.js";
 import { providerOf, PROVIDERS, FIRST } from "./providers/index.js";
@@ -22,7 +22,8 @@ import { items as listItems, draw, gapOf, padOf, idOf, setFont, font, fs, TS, di
 import { Diagrams } from "./mermaid.js";
 import { wantedKeys, keyContext, bindings as keyBindings, KEYS } from "./keys.js";
 import { LOOK } from "./look.js";
-import { openChatFile } from "./open-link.js";
+import { fileProbe, openChatFile } from "./open-link.js";
+import { checkFileBatch } from "./file-links.js";
 import { deliveryButtons, layoutSize, stemOf, runStart, measureOrder, centerFor, frameOf, atEnd, edges, snapStep, snap } from "./flow.js";
 import { picAt, rowTop, imageSize, fitScale, stepFrom, clampPan, zoomAt, frameBox, pageTo } from "./pics.js";
 import { EFFORT_TRACK } from "./composer.js";
@@ -123,6 +124,8 @@ export default class Chat extends View {
     this.pinned = true; this.older = false; this.copied = null; this.images = []; this.born = new Map(); this.seen = null;
     this.preview = null; this.withdrawn = new Set(); this.takingBack = false; this.claimed = new Set(); this.lastSent = null; this.sendSeq = 0; this.geo = new Map(); this.downAt = null;
     this.measureJobs = new Map(); this.lastFrame = []; this.fileIndex = new Map();
+    this.localFiles = addr && !addr.includes("/") ? { home: home(), platform: window()?.platform } : null;
+    this.checkingLinks = false;
     this.firstStem = null; this.stemH = new Map(); this.anim = null; this.atTop = false; this.lastShown = [];
     this.limits = null; this.limitsText = null; this.usageOpen = false; this.usageOn = false; this.usageClosedAt = 0;
     this.menu = null; this.drawerOn = null; this.drawerWant = null; this.asks = new Map(); this.histAt = -1; this.editing = null; this.fresh = 0;
@@ -216,7 +219,7 @@ export default class Chat extends View {
         }
         this.sess = s; this.log = s.path ? new this.p.Log(s.path) : null; this.dirty = true;
         this.tl = null;
-        this.rows = []; this.fileIndex.clear(); this.forget(); this.pinned = true; this.watching = null; this.seen = null; this.born.clear();
+        this.rows = []; this.fileIndex = new Map(); this.checkingLinks = false; this.forget(); this.pinned = true; this.watching = null; this.seen = null; this.born.clear();
         this.firstStem = null; this.stemH.clear(); this.anim = null;
         if (had) this.note = "A new conversation started here (/clear or /resume)";
         changed = true;
@@ -304,7 +307,7 @@ export default class Chat extends View {
       for (const key of keys) if (!this.seen.has(key.split("|").slice(0, 2).join("|"))) {
         const delay = key.startsWith("md|") || key.startsWith("code|") ? Math.min(n++, 6) * 140 : 0;
         this.born.set(key, { on: false, delay });
-        if (!this.pinned && !key.startsWith("p|")) this.fresh++;
+        if (!this.pinned && !key.startsWith("p|") && !key.startsWith("file|")) this.fresh++;
       }
     }
     this.seen = new Set(keys.map((k) => k.split("|").slice(0, 2).join("|")));
@@ -1603,13 +1606,30 @@ export default class Chat extends View {
     }).child(draw(this, { ...it, measuring: true, observe }, t, w));
   }
 
+  // Use the virtual list's own range, including after a scrollbar drag. Defer I/O until
+  // after layout. A changed session has its own index and cannot receive an old result.
+  checkLinks(visible, cx) {
+    if (this.checkingLinks || !this.localFiles) return;
+    const hits = visible.filter((x) => !x.ghost && x.it.links?.pending).map((x) => x.it.links);
+    if (!hits.length) return;
+    const index = this.fileIndex;
+    this.checkingLinks = true;
+    cx.timer.after(0, (cx) => cx.spawn(async (cx) => {
+      if (index !== this.fileIndex) return;
+      try { await checkFileBatch(hits.reverse(), fileProbe()); }
+      finally {
+        if (index === this.fileIndex) { this.checkingLinks = false; cx.notify(); }
+      }
+    }));
+  }
+
   /** The list's items, each with its spacing (`above`, `below`) and the key its height is kept under (`hk`). */
   items() {
     if (!this.addr) return [];
     const list = listItems(this, MEASURE);
     list.forEach((it, i) => { it.above = gapOf(it, list[i - 1]); it.below = padOf(it, list[i + 1]); });
     edges(list);
-    for (const it of list) it.hk = `${it.key}#${it.above},${it.below},${it.edge ?? ""}`;
+    for (const it of list) it.hk = `${it.key}#${it.above},${it.below},${it.edge ?? ""}${it.alt ? ",alt" : ""}`;
     return list;
   }
 
@@ -1667,13 +1687,17 @@ export default class Chat extends View {
       .on_scroll_wheel((_e, cx) => this.wheel(cx))
       .on_mouse_down("left", (e) => { const p = e.local_position ?? e.position; this.downAt = { x: p.x / z, y: p.y / z, at: Date.now() }; })
       .child(v_virtual_list("chat-rows", shown.length, shown.map((x) => x.slot), (i) => shown[i].it.key,
-        (range) => shown.slice(range.start, range.end).map((x) => {
-          // A card's piece fills its slot (its height snapped past what it measured).
-          const row = h_flex().w_full().justify_center().when(Boolean(x.it.edge), (h) => h.h(x.h).items_start())
-            .child(x.it.kind === "skel" ? skeleton(t, w) : draw(this, x.it, t, w));
-          // A row that opens or closes: its height eased, what is past it clipped (flow.js).
-          return div().w_full().h(x.slot).overflow_hidden().when(Boolean(x.anim), (d) => d.opacity(x.o)).child(row);
-        }))
+        (range, cx) => {
+          const visible = shown.slice(range.start, range.end);
+          if (onScreen) this.checkLinks(visible, cx);
+          return visible.map((x) => {
+            // A card's piece fills its slot (its height snapped past what it measured).
+            const row = h_flex().w_full().justify_center().when(Boolean(x.it.edge), (h) => h.h(x.h).items_start())
+              .child(x.it.kind === "skel" ? skeleton(t, w) : draw(this, x.it, t, w));
+            // A row that opens or closes: its height eased, what is past it clipped (flow.js).
+            return div().w_full().h(x.slot).overflow_hidden().when(Boolean(x.anim), (d) => d.opacity(x.o)).child(row);
+          });
+        })
         .size_full().track_scroll(this.list).on_item_click((key, cx) => this.clicked(key, cx)))
       .child(Scrollbar.vertical("chat-rows").absolute().inset_0())
       .when(!this.pinned, (v) => v.child(globalThis.window.paint_path(
