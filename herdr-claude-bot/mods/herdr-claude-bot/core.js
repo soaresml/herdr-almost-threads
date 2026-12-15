@@ -60,6 +60,17 @@ export function lookOf(cfg, id) {
 /** Where Claude keeps the auto memory of a session started in `dir` (every other character becomes "-"). */
 export const memoryDir = (home, dir) => `${home.replace(/\\/g, "/")}/.claude/projects/${dir.replace(/[^A-Za-z0-9]/g, "-")}/memory`;
 
+/** The harness a bot runs: "claude" (default) or "hermes". */
+export const harnessOf = (cfg) => (cfg?.harness === "hermes" ? "hermes" : "claude");
+/** Herdr's program key for a bot's agent: "claude" or "hermes". */
+export const programOf = (cfg) => (harnessOf(cfg) === "hermes" ? "hermes" : "claude");
+/** A Hermes profile's home on a machine: the default profile is `~/.hermes`, a named one `~/.hermes/profiles/<id>`. */
+export const hermesHomeOf = (home, profile) => { const h = (home ?? "").replace(/\\/g, "/").replace(/\/+$/, ""); return profile && profile !== "default" ? `${h}/.hermes/profiles/${profile}` : `${h}/.hermes`; };
+/** Where a Hermes bot keeps its memory: the profile's memories folder (MEMORY.md, USER.md). */
+export const hermesMemDir = (home, profile) => `${hermesHomeOf(home, profile)}/memories`;
+/** The command line that starts a Hermes bot's agent (`hermes`, or `hermes -p <profile>` for a named profile). */
+export const hermesArgv = (cfg) => ["hermes", ...(cfg?.profile && cfg.profile !== "default" ? ["-p", cfg.profile] : [])];
+
 /** What the Memory tab shows of one memory file: its description (else its name) and when Claude last changed it. */
 /** A YAML scalar as written: "…" with its escapes undone (\" \\ \n), '…' with '' as ', else as is. */
 function unquote(s) {
@@ -242,6 +253,51 @@ Status is working, needs_you (anything the person has to decide or answer: --ask
 - Change CLAUDE.md only when the person asks.
 `;
 
+/** How a Hermes bot works (its AGENTS.md says who it is; this goes to its CLAUDE.md, rewritten at each start). */
+export const RULES_HERMES = (dir) => `# How you work (from the herdr-claude-bot mod, Hermes bot, rewritten at each start)
+
+You are a long-running Hermes bot in Herdr. This folder is yours: AGENTS.md says who you are and your projects.
+
+- You plan, hand out work and check it. Answer small questions yourself; give code changes to a sub-agent in the project's folder.
+- Only work in the folders listed under Projects in AGENTS.md. Ask before touching any other.
+- Start a sub-agent, then end your turn. A note wakes you when it finishes:
+  Claude: hc run --bg --keep --name <name> --cwd "<project>" -- claude "<task>"
+  Codex: hc run --bg --keep --name <name> --cwd "<project>" -- codex "<task>"
+  Hermes: hc run --bg --keep --name <name> --cwd "<project>" -- hermes "<task>"
+  More work in that project goes to the same one: hc send <name> "<task>". Start another only to work in parallel or on something unrelated.
+- A task says what to do, how to check it, and "end with: what changed, how you checked it, what you learned".
+- Two sub-agents changing one repository at once each get their own git worktree.
+- When one finishes, look at the diff and test results yourself before calling it done.
+- Don't write a project's CLAUDE.md or AGENTS.md unless the person asks.
+
+## Work items
+Each piece of work you hand out has a file in ${dir}/work/; more work on the same thing goes back into it. What you do yourself needs none. Change the files only with these commands, in Bash; a text given as - comes from stdin (<<'EOF'):
+  sh ${dir}/.claude/work new "<title>" --project <folder> --worker <sub-agent> --task -
+  sh ${dir}/.claude/work set <id> <status> [--for <what it waits for>] [--ask <what the person decides>] [--result <text>] [--worker <sub-agent>]
+  sh ${dir}/.claude/work list
+Status is working, needs_you (anything the person has to decide or answer: --ask), waiting (on anything else: --for), done (finished, for the person to check: its Result says what changed and how it was checked; more on it later sets it back to working) or canceled. Set it when it changes, and add to the Result each time one of its sub-agents finishes.
+
+## Memory
+- The work you hand out and its status live only in work/. Everything else you keep goes in your Hermes memory (MEMORY.md and USER.md of this Hermes profile), shared with the person's other Hermes sessions.
+- A sub-agent's report is only for checking its work, never for memory: the sub-agent keeps its own.
+- Change AGENTS.md only when the person asks.
+`;
+
+/** The line where a Hermes bot's AGENTS.md says its persona ends and the rules (rewritten at each start) begin. */
+export const RULES_MARK = "<!-- herdr-claude-bot:rules (rewritten at each start) -->";
+/** A Hermes bot's AGENTS.md: the persona part the person edits, then the mark and the rules. */
+export function withRules(doc, rules) {
+  const t = (doc ?? "").replace(/\r\n/g, "\n");
+  const i = t.indexOf(RULES_MARK);
+  const persona = (i >= 0 ? t.slice(0, i) : t).replace(/\s+$/, "");
+  return `${persona}\n\n${RULES_MARK}\n${rules}`;
+}
+/** The persona part of a Hermes bot's AGENTS.md (what its starter wrote and the person edits), without the rules. */
+export function personaOf(doc) {
+  const t = (doc ?? "").replace(/\r\n/g, "\n");
+  const i = t.indexOf(RULES_MARK);
+  return (i >= 0 ? t.slice(0, i) : t).replace(/\s+$/, "");
+}
 /** A new bot's CLAUDE.md: who it is. The person and the bot change it later. */
 export function starterClaude({ name, purpose, projects, limit }) {
   return `# ${name}\n\n${purpose.trim() || "Plans work, hands it to sub-agents and checks it."}\n\n## Projects\n\n${projects.length ? projects.map((p) => `- ${p}`).join("\n") : "- (none yet)"}\n\n## Limits\n\n- At most ${limit} sub-agents at once.\n`;
@@ -853,11 +909,11 @@ const PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;";
 export function scanCall(root, windows) {
   if (windows) return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `${PS_UTF8}$s=[char]30;$r=${psQuote(native(root, true))};`
     + `function C($b,$f,$p){if(Test-Path -LiteralPath $p -PathType Leaf){"$($s)C\`t$b\`t$f";Get-Content -LiteralPath $p -Encoding UTF8 -EA 0|%{$_ -replace "[\`0$s]",''}}};`
-    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');C $b '.claude/work-made.txt' (Join-Path $d '.claude\\work-made.txt');C $b '.claude/accepted-before' (Join-Path $d '.claude\\accepted-before');`
+    + `Get-ChildItem -LiteralPath "$r\\bots" -Directory -Force -EA 0|%{$b=$_.Name;$d=$_.FullName;"$($s)B\`t$b";C $b 'bot.json' (Join-Path $d 'bot.json');C $b 'CLAUDE.md' (Join-Path $d 'CLAUDE.md');C $b 'AGENTS.md' (Join-Path $d 'AGENTS.md');C $b '.claude/open-work.txt' (Join-Path $d '.claude\\open-work.txt');C $b '.claude/open-work-owners.txt' (Join-Path $d '.claude\\open-work-owners.txt');C $b '.claude/chats.json' (Join-Path $d '.claude\\chats.json');C $b '.claude/sessions.txt' (Join-Path $d '.claude\\sessions.txt');C $b '.claude/work-made.txt' (Join-Path $d '.claude\\work-made.txt');C $b '.claude/accepted-before' (Join-Path $d '.claude\\accepted-before');`
     + `Get-ChildItem -LiteralPath (Join-Path $d 'work') -File -Force -EA 0|%{"$($s)W\`t$b\`t$($_.Name)\`t$([long](($_.LastWriteTimeUtc-[datetime]'1970-01-01').TotalMilliseconds))";if($_.Name -like '*.md'){C $b "work/$($_.Name)" $_.FullName}}};`
     + `Get-ChildItem -LiteralPath "$r\\trash" -Directory -Force -EA 0|%{"$($s)T\`t$($_.Name)";C ('trash/'+$_.Name) 'bot.json' (Join-Path $_.FullName 'bot.json')};exit 0`]];
   return ["sh", ["-c", `r="$1"; c() { [ -f "$3" ] && { printf '\\036C\\t%s\\t%s\\n' "$1" "$2"; tr -d '\\000\\036' < "$3"; printf '\\n'; }; }; `
-    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; c "$n" .claude/work-made.txt "\${b}.claude/work-made.txt"; c "$n" .claude/accepted-before "\${b}.claude/accepted-before"; `
+    + `for b in "$r"/bots/*/; do [ -d "$b" ] || continue; n=$(basename "$b"); printf '\\036B\\t%s\\n' "$n"; c "$n" bot.json "\${b}bot.json"; c "$n" CLAUDE.md "\${b}CLAUDE.md"; c "$n" AGENTS.md "\${b}AGENTS.md"; c "$n" .claude/open-work.txt "\${b}.claude/open-work.txt"; c "$n" .claude/open-work-owners.txt "\${b}.claude/open-work-owners.txt";c "$n" .claude/chats.json "\${b}.claude/chats.json"; c "$n" .claude/sessions.txt "\${b}.claude/sessions.txt"; c "$n" .claude/work-made.txt "\${b}.claude/work-made.txt"; c "$n" .claude/accepted-before "\${b}.claude/accepted-before"; `
     + `for f in "$b"work/*; do [ -f "$f" ] || continue; w=$(basename "$f"); m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null); printf '\\036W\\t%s\\t%s\\t%s000\\n' "$n" "$w" "$m"; case "$w" in *.md) c "$n" "work/$w" "$f";; esac; done; done; `
     + `for t in "$r"/trash/*/; do [ -d "$t" ] || continue; n=$(basename "$t"); printf '\\036T\\t%s\\n' "$n"; c "trash/$n" bot.json "\${t}bot.json"; done; true`, "sh", root]];
 }

@@ -113,13 +113,17 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   while typing), then a line: the folder, `~/.herdr-claude-bot/bots/<handle>`, in mono
   `dim`. A handle that won't do turns the field `blocked` and the line says why (core.js
   `handleError`: lowercase letters, digits and -, a letter first, 2–24, no `--`, no - at the end,
-  not another bot's, removed or not, nor a running terminal's name).
+  not another bot's, removed or not, nor a running terminal's name). Then "Agent" (28 px pills:
+  Claude Code, Hermes; Hermes is kept in bot.json as `harness`, with `profile`), "Machine" (the
+  same pills: This computer, then each other connected machine; changing it reloads the handle's
+  taken list, the spaces and the profiles), and, while Agent is Hermes, "Hermes profile" (default,
+  then each folder in `~/.hermes/profiles` of that machine, read by bots.js `profilesOn`).
   A click on the face opens the picker over the form (it doesn't push it down): 16 pictures as 38 px
   tiles, then 7 tile colours; picking a picture, a click outside or Escape closes it. Then "What it is
   for" (3 to 6 lines), "Projects" (this computer's Herdr spaces as 30 px chips with the sidebar's
   badge, ticked when chosen; "Other folder…" for any other; the bots' own space isn't offered), and
   "Up to − n + sub-agents at once" (1 to 9). Labels are 12.5 px in `muted`, not capitals. On the
-  right, 320 px on `surface`: the CLAUDE.md the bot starts with, as it will be written, with the part
+  right, 320 px on `surface`: the CLAUDE.md (AGENTS.md for a Hermes bot) the bot starts with, as it will be written, with the part
   being filled in lit (2 px `accent` line, `accent` at 12%). Footer: "Ctrl+Enter makes it", Cancel,
   Make and start (faint, and Ctrl+Enter does nothing, until it has a name and a handle that will do).
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the

@@ -11,7 +11,7 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | --- | --- |
 | [**threads**](threads) | The layout: a thread list on the left, a header with the tab's state and sub-agents, a side panel for sub-agents, Files and Mentions, and a New tab dialog. Includes all its mods. |
 | [**terminal-chat**](terminal-chat) | Your terminal agent, as a chat — switch back any time. The layout's chat mode, as a mod for any layout: a Claude Code agent as a conversation in a pane beside its terminal (other agents to come). |
-| [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
+| [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code or Hermes agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
 | [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
 | [**threads-new**](threads-new) | The layout's New tab and New space dialogs, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
 
@@ -31,11 +31,13 @@ the thread list in the sidebar (`other-agents` block in `threads/layouts/threads
   and tabs to reorder them; they slide into place. With more than one machine, the list shows
   one at a time: a switch at the bottom changes it in one click, it follows the tab you look
   at, and it shows when another machine has an agent waiting for approval.
-- **Bots.** Long-running Claude Code agents that use Claude's own memory: tell one what you want,
+- **Bots.** Long-running Claude Code or Hermes agents that use their harness's own memory: tell one what you want,
   it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in its Bot tab what
   needs you. Its Memory tab shows what Claude just learned about the bot and each project: click one to read it,
   or hand it to the bot to change, remove or move. Each bot
   has a handle you pick, which names its folder in `~/.herdr-claude-bot` on its machine (`herdr-claude-bot`, for any layout).
+  In the New bot dialog you pick its Agent (Claude Code or Hermes), the Machine it runs on, and a Hermes
+  bot's profile (its persona: `hermes -p <profile>`, default when left as is; its memory is that profile's).
   Connected to another machine, you see and run that machine's bots there as you do here. A removed
   bot waits under Recently removed, below the bots, to be brought back or deleted for good (to the
   Recycle Bin).

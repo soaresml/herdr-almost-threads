@@ -7,7 +7,7 @@
 // herdr-core there (place.js); "new" takes props.machine to make one there.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals } from "herdr";
+import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, machines } from "herdr";
 import * as B from "./bots.js";
 import * as M from "./memory.js";
 import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime, faceDot } from "./core.js";
@@ -220,10 +220,12 @@ export default class Bots extends View {
       this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
       this.purpose.set_auto_grow(3, 6);
       this.projects = []; this.limit = 3;
+      this.harness = "claude"; this.profile = "default"; this.profiles = ["default"];
       // Its handle: its folder and terminal name, checked against those taken as it is typed.
       this.handleIn = InputState.new({ placeholder: "e.g. docs-bot" });
       this.taken = { taken: [], terms: [] };
       if (!checking()) cx.spawn(async (cx) => { this.taken = await B.takenHandles(this.machine); cx.notify(); });
+      if (!checking()) this.loadProfiles(cx);
       // A picture picked at random, to change with a click on it.
       this.look = { avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: TILES[Math.floor(Math.random() * TILES.length)] };
       // The part of CLAUDE.md being filled in lights up on the right.
@@ -889,6 +891,16 @@ export default class Bots extends View {
       .when((shared("herdr-claude-bot.removed") ?? 0) > 0, (el) => el.child(removedRow(t, "l-removed")));
   }
 
+  /** The Hermes profiles on the machine the new bot will be made on (for the Profile picker). */
+  loadProfiles(cx) {
+    cx.spawn(async (cx) => {
+      const p = await B.profilesOn(this.machine).catch(() => ["default"]);
+      this.profiles = p.length ? p : ["default"];
+      if (!this.profiles.includes(this.profile)) this.profile = "default";
+      cx.notify();
+    });
+  }
+
   /** The folders to offer as projects: the Herdr spaces of the machine it is made on, then any other folder picked. */
   projectChoices() {
     const key = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -912,13 +924,26 @@ export default class Bots extends View {
       this.busy = true; this.error = null; cx.notify();
       cx.spawn(async (cx) => {
         try {
-          const id = await B.create({ name: this.name.value(), handle, purpose: this.purpose.value(), projects: this.projects, limit: this.limit, ...this.look, on: this.machine });
+          const id = await B.create({ name: this.name.value(), handle, purpose: this.purpose.value(), projects: this.projects, limit: this.limit, harness: this.harness, profile: this.profile, ...this.look, on: this.machine });
           setShared("herdr-claude-bot.open", { id, at: Date.now() });
           close();
         } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
       });
     };
     const label = (text) => div().mt(6).text_size(12.5).font_medium().text_color(t.muted).child(text);
+    // A choice chip (Agent, Machine, Hermes profile).
+    const pill = (id, text, on, act) => h_flex().id(id).h(28).px(10).gap(6).items_center().rounded(14).border_1().cursor_pointer().text_size(12.5)
+      .border_color(on ? t.accent + "66" : t.border).bg(on ? t.accent + "1f" : t.surface).text_color(on ? t.foreground : t.muted)
+      .hover((s) => s.border_color(t.accent + "99").text_color(t.foreground))
+      .on_click(act).child(text);
+    const mlist = [{ id: null, name: "This computer" }, ...machines().filter((m) => m.name && m.layout === "ready").map((m) => ({ id: m.name, name: m.name }))];
+    const pickMachine = (m) => (_e, cx) => {
+      if (this.machine === m) return;
+      this.machine = m; this.taken = { taken: [], terms: [] }; this.lit = "machine";
+      cx.spawn(async (cx) => { this.taken = await B.takenHandles(this.machine); cx.notify(); });
+      this.loadProfiles(cx);
+      cx.notify();
+    };
     const step = (id, text, by) => div().id(id).w(22).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => { this.limit = Math.min(9, Math.max(1, this.limit + by)); this.lit = "limit"; cx.notify(); }).child(text);
     // Projects: the Herdr spaces as chips to tick; any other folder through "Other folder…".
@@ -958,6 +983,13 @@ export default class Bots extends View {
             .child(Input.new(this.name).w_full().h(30).text_size(19).font_semibold().text_color(t.foreground)))))
       .child(v_flex().px(16).pt(6).pb(14).gap(8)
         .children(handleField)
+        .child(label("Agent"))
+        .child(h_flex().flex_wrap().gap(6)
+          .child(pill("ag-claude", "Claude Code", this.harness === "claude", (_e, cx) => { this.harness = "claude"; cx.notify(); }))
+          .child(pill("ag-hermes", "Hermes", this.harness === "hermes", (_e, cx) => { this.harness = "hermes"; cx.notify(); })))
+        .child(label("Machine"))
+        .child(h_flex().flex_wrap().gap(6).children(mlist.map((m) => pill(`mc-${m.id ?? "here"}`, m.name, this.machine === m.id, pickMachine(m.id)))))
+        .when(this.harness === "hermes", (el) => el.child(label("Hermes profile")).child(h_flex().flex_wrap().gap(6).children(this.profiles.map((p) => pill(`pf-${p}`, p, this.profile === p, (_e, cx) => { this.profile = p; cx.notify(); })))))
         .child(label("What it is for"))
         .child(div().px(10).py(6).rounded(7).border_1().border_color(this.lit === "purpose" ? t.accent : t.border).bg(t.surface)
           .child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
@@ -985,7 +1017,7 @@ export default class Bots extends View {
         else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) make(e, cx);
       })
       .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium()
-        .child(icon("bot-message-square", 15, t.muted)).child(this.machine ? `New bot on ${this.machine}` : "New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
+        .child(icon("bot-message-square", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
       .child(h_flex().items_start().child(left).child(this.preview(t, name, purpose)))
       // 7: Make is faint until it has a name and a handle; the left says how to make it from the keyboard.
       .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border)
@@ -1003,7 +1035,7 @@ export default class Bots extends View {
     const parts = [["name", title], ["purpose", rest.join("\n").trim()], ...sections.map((s) => [/^## Projects/.test(s) ? "projects" : "limit", s.trim()])];
     return v_flex().w(320).flex_none().self_stretch().border_l(1).border_color(t.border).bg(t.surface)
       .child(h_flex().h(36).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5).text_color(t.muted)
-        .child(icon("file-text", 14, t.muted)).child("CLAUDE.md").child(div().flex_1()).child(div().text_size(11.5).text_color(t.dim).child("what the bot reads first")))
+        .child(icon("file-text", 14, t.muted)).child(this.harness === "hermes" ? "AGENTS.md" : "CLAUDE.md").child(div().flex_1()).child(div().text_size(11.5).text_color(t.dim).child("what the bot reads first")))
       .child(v_flex().px(14).py(12).gap(10).text_size(12)
         .children(parts.map(([key, body]) => v_flex().px(12).mx(-14).py(2).border_l(2).font_family(mono()).border_color(this.lit === key ? t.accent : "#00000000").when(this.lit === key, (el) => el.bg(t.accent + "1f"))
           // Blank lines are left out: the gaps between parts stand for them. What it is for wraps; paths are cut.
@@ -1017,7 +1049,7 @@ export default class Bots extends View {
     return menuBox(t, "bot-more").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("mo-chat", "message-square-plus", "New chat", () => chatOf(id)))
-      .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`, this.on)))
+      .child(row("mo-claude", "file-text", B.get(id)?.cfg?.harness === "hermes" ? "Open AGENTS.md" : "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/${B.get(id)?.cfg?.harness === "hermes" ? "AGENTS.md" : "CLAUDE.md"}`, this.on)))
       // The system's file manager sees this computer only.
       .when(!this.on, (el) => el.child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id)))));
   }

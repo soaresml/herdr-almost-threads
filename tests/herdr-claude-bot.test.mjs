@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, freeTermName, chatLabel, freeNum, mainName, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, resumeOf, runningSessions, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { harnessOf, programOf, hermesHomeOf, hermesMemDir, hermesArgv, withRules, personaOf, RULES_HERMES, slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -1660,6 +1660,30 @@ if (sh) ok("to check: the work command takes accepted out when the bot opens it 
     rmSync(`${w.dir}/.claude/accepted-before`);
     assert.equal(w.run(["list"]).out, "003-accepted.md  working  Accepted\n");
   } finally { w.done(); }
+});
+ok("a hermes bot: its harness, program, argv by profile, its profile memory folder and its AGENTS.md rules", () => {
+  assert.equal(harnessOf(undefined), "claude");
+  assert.equal(harnessOf({ harness: "claude" }), "claude");
+  assert.equal(harnessOf({ harness: "hermes" }), "hermes");
+  assert.equal(programOf({ harness: "hermes" }), "hermes");
+  assert.equal(programOf({}), "claude");
+  assert.deepEqual(hermesArgv({ harness: "hermes", profile: "default" }), ["hermes"]);
+  assert.deepEqual(hermesArgv({ harness: "hermes", profile: "work" }), ["hermes", "-p", "work"]);
+  assert.equal(hermesHomeOf("/home/u/", "default"), "/home/u/.hermes");
+  assert.equal(hermesHomeOf("/home/u", "work"), "/home/u/.hermes/profiles/work");
+  assert.equal(hermesMemDir("/home/u", "default"), "/home/u/.hermes/memories");
+  assert.equal(hermesMemDir("/home/u", "work"), "/home/u/.hermes/profiles/work/memories");
+  const doc = "# Keeper\n\nPlans work.\n\n## Projects\n- /p\n\n## Limits\n- At most 3 sub-agents at once.\n";
+  const once = withRules(doc, RULES_HERMES("/b"));
+  assert.equal(personaOf(once), doc.trimEnd());
+  assert.ok(once.includes("## Projects"));
+  assert.ok(once.includes("sh /b/.claude/work new"));
+  assert.ok(once.includes("Hermes memory (MEMORY.md and USER.md"));
+  // Rewritten at each start: the persona stays and the rules appear once.
+  assert.equal(withRules(once, RULES_HERMES("/b")), once);
+  assert.equal((once.match(/herdr-claude-bot:rules/g) ?? []).length, 1);
+  // Claude keeps its own rules.
+  assert.ok(RULES("/b").includes("## Memory"));
 });
 console.log(`\n${n} passed`);
 if (failed.length) { console.log(`${failed.length} failed:\n- ${failed.join("\n- ")}`); process.exitCode = 1; }
