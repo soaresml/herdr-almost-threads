@@ -104,7 +104,7 @@ export default class Agents extends View {
       if (!p || !inTab.has(p)) continue;
       out.push({ address: k.address, parent: k.parent, name: k.name || null, status: "ended", program: null,
         agent: Boolean(k.agent && !/^(powershell|pwsh|cmd|bash|sh|zsh|fish|nu)(\.exe)?$/i.test(k.agent) && /claude|codex|gemini|opencode|pi\b|amp|cursor|aider/i.test(k.agent)),
-        paneless: true, argv: k.argv ?? null, ended: true, exit: k.exit_code ?? null, reason: k.reason ?? null, kind: k.agent ?? null });
+        paneless: true, argv: k.argv ?? null, ended: true, exit: k.exit_code ?? null, reason: k.reason ?? null, kind: k.agent ?? null, labels: k.labels ?? {} });
     }
     return out;
   }

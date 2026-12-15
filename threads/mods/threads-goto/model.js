@@ -198,10 +198,12 @@ export function agentTree(th, ended = [], showHidden = false) {
   if (!th) return [];
   const ts = showHidden ? terminals() : terminals().filter((k) => !isHidden(k));
   const term = new Map(ts.map((k) => [k.address, k]));
+  const subRows = th.subs.map((n) => ({ ...n, hidden: Boolean(n.hidden || isHidden(n)) }));
+  const endRows = ended.map((n) => ({ ...n, hidden: Boolean(n.hidden || isHidden(n)) }));
   const nodes = [
     ...th.agents.map((a) => { const tk = term.get(a.address) ?? null; return { address: a.address, parent: tk?.parent ?? null, name: tk?.name || null, status: a.status, rawStatus: tk?.status ?? null, doneUnread: agentDoneUnread(tk), program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused }; }),
-    ...th.subs.filter((n) => !isHidden(n)),
-    ...ended.filter((n) => !isHidden(n)),
+    ...subRows.filter((n) => showHidden || !n.hidden),
+    ...endRows.filter((n) => showHidden || !n.hidden),
   ];
   // Native subagents (Hermes delegate_task, Claude task, …), read from the owner terminal's
   // labels: read-only rows hung under the terminal/agent that reported them. Only this thread's
