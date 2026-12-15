@@ -64,8 +64,8 @@ export default class PanelTabs extends View {
     // Ended by itself (exit 0 / N): its record and screen are kept, as in the Agents list. Only a
     // live one gets Stop, which kills it and removes its record (hc rm); an ended one gets a trash
     // button instead, and stays until someone removes it.
-    const ended = k.reason === "killed" ? ["Stopped", t.dim] : k.exit_code === 0 ? ["Done", t.done]
-      : k.exit_code != null ? [`Exited ${k.exit_code}`, t.blocked] : ["Ended", t.blocked];
+    const ended = k.reason === "killed" ? ["square", "Stopped", t.dim] : k.exit_code === 0 ? ["circle-check", "Done", t.done]
+      : k.exit_code != null ? ["circle-x", `Exited ${k.exit_code}`, t.blocked] : ["circle-alert", "Ended", t.blocked];
     const parent = k.parent;
     return h_flex().size_full().pl(12).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_size(12.5)
       .child(programIcon(k.program, 14, t.muted) ?? icon("bot", 14, t.muted))
@@ -73,7 +73,8 @@ export default class PanelTabs extends View {
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(parent ? `${address} · under ${parent}` : address))
       .when(live && st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
       .when(live && st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
-      .when(!live, (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).text_size(11.5).font_semibold().text_color(ended[1]).child(ended[0])))
+      .when(!live, (el) => el.child(h_flex().flex_none().px(6).h(18).gap(4).items_center().rounded(5).text_size(11.5).font_semibold().text_color(ended[2])
+        .child(icon(ended[0], 12, ended[2])).child(ended[1])))
       .child(div().flex_1())
       .when(live, (el) => el
         .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
