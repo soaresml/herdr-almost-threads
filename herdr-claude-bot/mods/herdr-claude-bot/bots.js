@@ -748,7 +748,7 @@ async function writeRules(b) {
   if (harnessOf(b.cfg) === "hermes") {
     const doc = (await read(`${dir}/AGENTS.md`, b.on)) ?? "";
     await Promise.all([
-      put(`${dir}/AGENTS.md`, withRules(personaOf(doc) || doc, RULES_HERMES(dir)), b.on),
+      put(`${dir}/AGENTS.md`, withRules(personaOf(doc) || doc, RULES_HERMES(dir, b.cfg?.profile)), b.on),
       put(`${dir}/.claude/work`, WORK_SH, b.on),
     ]);
     return;

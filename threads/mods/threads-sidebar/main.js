@@ -235,6 +235,8 @@ export default class Sidebar extends View {
    *  the machine in view (an older engine says no machine: this computer's), and not among search
    *  results; its + makes one there. */
   botsHere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) === (this.view ?? null)); }
+  /** Bots on the other machines (shown under the machine in view's, so a bot made elsewhere is seen here too). */
+  botsElsewhere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) !== (this.view ?? null)); }
   /** A click on a bot: its space right away when it is open (at the tab it shows), on whichever
    *  machine, then herdr-claude-bot shows it there (or starts it: no space yet) and the panel's Bots
    *  tab. Not left to herdr-claude-bot alone: its reply can come late, and the panel puts its Bots
@@ -257,27 +259,34 @@ export default class Sidebar extends View {
     return by ? by[this.view ?? ""] ?? 0 : this.view ? 0 : shared("herdr-claude-bot.removed") ?? 0;
   }
   bots(t) {
-    const list = this.botsHere();
+    const list = this.botsHere(), elsewhere = this.botsElsewhere();
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
+    const rows = (x, mach) => {
+      const b = this.asShown(x);
+      // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
+      const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
+      return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
+        .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(mach ? `${b.name} (${mach})` : b.name)
+        .on_click((_e, cx) => this.showBot(b, cx))
+        .on_mouse_down("right", () => this.botMenu(b))
+        .child(botFaceDot(b, 28, t, listsChats(b, this.undo)))
+        .child(v_flex().flex_1().min_w(0)
+          .child(h_flex().gap(5).items_center().min_w(0)
+            .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
+            .when(Boolean(mach), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(mach))))
+          .child(h_flex().min_w(0).gap(4).items_center()
+            .when(Boolean(b.starting), (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
+            .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
+            .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
+    };
     return v_flex().flex_none().pb(14).gap(1)
       .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
           .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
-      .children(list.map((x) => this.asShown(x)).flatMap((b) => {
-        // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
-        const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
-        return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
-          .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
-          .on_click((_e, cx) => this.showBot(b, cx))
-          .on_mouse_down("right", () => this.botMenu(b))
-          .child(botFaceDot(b, 28, t, listsChats(b, this.undo)))
-          .child(v_flex().flex_1().min_w(0)
-            .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
-            .child(h_flex().min_w(0).gap(4).items_center()
-              .when(Boolean(b.starting), (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
-              .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
-              .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
-      }))
+      .children(list.flatMap((x) => rows(x, null)))
+      .when(elsewhere.length > 0, (el) => el
+        .child(div().px(8).pt(6).pb(2).text_size(10.5).font_medium().text_color(t.dim).child("Other machines"))
+        .children(elsewhere.flatMap((x) => rows(x, x.machine ?? ""))))
       // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
       .when(this.removedHere() > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
         .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))

@@ -1687,6 +1687,10 @@ ok("a hermes bot: its harness, program, argv by profile, its profile memory fold
   // Both rule sets say how to reach other machines the hc can see.
   assert.ok(RULES("/b").includes("hc run --on <machine>"));
   assert.ok(RULES_HERMES("/b").includes("hc run --on <machine>") && RULES_HERMES("/b").includes("hc exec --on <machine>"));
+  // Hermes takes its prompt with -z (no positional prompt); a named profile goes with -p.
+  assert.ok(RULES_HERMES("/b").includes("-- hermes -z \"<task>\""));
+  assert.ok(RULES_HERMES("/b", "work").includes("-- hermes -p work -z \"<task>\""));
+  assert.ok(RULES("/b").includes("hermes -z"));
   // A project on another machine is written <machine>:<path> in Projects, and reads as such.
   const doc2 = starterClaude({ name: "K", purpose: "", projects: ["/local/p", { path: "/home/marcio/x", machine: "macro-c4" }], limit: 3 });
   assert.ok(doc2.includes("- /local/p\n- macro-c4:/home/marcio/x\n"));

@@ -250,6 +250,7 @@ You are a long-running bot in Herdr. This folder is yours: CLAUDE.md says who yo
 - Start a sub-agent, then end your turn. A note wakes you when it finishes:
   Claude: hc run --bg --keep --name <name> --cwd "<project>" -- claude "<task>"
   Codex: hc run --bg --keep --name <name> --cwd "<project>" -- codex "<task>"
+  Hermes: hc run --bg --keep --name <name> --cwd "<project>" -- hermes -z "<task>" (the prompt goes with -z)
   More work in that project goes to the same one: hc send <name> "<task>". Start another only to work in parallel or on something unrelated.
 - A task says what to do, how to check it, and "end with: what changed, how you checked it, what you learned".
 - Other machines: hc machine ls lists the machines this computer's hc reaches. A project on one of
@@ -275,7 +276,7 @@ Status is working, needs_you (anything the person has to decide or answer: --ask
 `;
 
 /** How a Hermes bot works (its AGENTS.md says who it is; this is appended there, rewritten at each start). */
-export const RULES_HERMES = (dir) => `# How you work (from the herdr-claude-bot mod, Hermes bot, rewritten at each start)
+export const RULES_HERMES = (dir, profile = "default") => { const hz = profile && profile !== "default" ? `hermes -p ${profile} -z` : "hermes -z"; return `# How you work (from the herdr-claude-bot mod, Hermes bot, rewritten at each start)
 
 You are a long-running Hermes bot in Herdr. This folder is yours: AGENTS.md says who you are and your projects.
 
@@ -284,12 +285,12 @@ You are a long-running Hermes bot in Herdr. This folder is yours: AGENTS.md says
 - Start a sub-agent, then end your turn. A note wakes you when it finishes:
   Claude: hc run --bg --keep --name <name> --cwd "<project>" -- claude "<task>"
   Codex: hc run --bg --keep --name <name> --cwd "<project>" -- codex "<task>"
-  Hermes: hc run --bg --keep --name <name> --cwd "<project>" -- hermes "<task>"
+  Hermes: hc run --bg --keep --name <name> --cwd "<project>" -- ${hz} "<task>" (the prompt goes with -z: hermes takes no positional prompt)
   More work in that project goes to the same one: hc send <name> "<task>". Start another only to work in parallel or on something unrelated.
 - A task says what to do, how to check it, and "end with: what changed, how you checked it, what you learned".
 - Other machines: hc machine ls lists the machines this computer's hc reaches. A project on one of
   them is listed under Projects as <machine>:<path> (that path is on that machine); run work there with
-  --on: hc run --on <machine> --bg --keep --name <name> --cwd "<path there>" -- hermes "<task>" (or claude/codex),
+  --on: hc run --on <machine> --bg --keep --name <name> --cwd "<path there>" -- ${hz} "<task>" (or claude/codex),
   hc send <name> "<task>"; read or run commands there with hc exec --on <machine> "<command>".
 - Two sub-agents changing one repository at once each get their own git worktree.
 - When one finishes, look at the diff and test results yourself before calling it done.
@@ -306,7 +307,7 @@ Status is working, needs_you (anything the person has to decide or answer: --ask
 - The work you hand out and its status live only in work/. Everything else you keep goes in your Hermes memory (MEMORY.md and USER.md of this Hermes profile), shared with the person's other Hermes sessions.
 - A sub-agent's report is only for checking its work, never for memory: the sub-agent keeps its own.
 - Change AGENTS.md only when the person asks.
-`;
+`; };
 
 /** The line where a Hermes bot's AGENTS.md says its persona ends and the rules (rewritten at each start) begin. */
 export const RULES_MARK = "<!-- herdr-claude-bot:rules (rewritten at each start) -->";
