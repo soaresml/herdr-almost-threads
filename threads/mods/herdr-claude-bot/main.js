@@ -220,7 +220,7 @@ export default class Bots extends View {
       this.machine = p?.machine ?? props()?.machine ?? null;
       this.name = InputState.new({ placeholder: "Name your bot" });
       this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
-      this.purpose.set_auto_grow(3, 6);
+      this.purpose.set_auto_grow(2, 4);
       this.projects = []; this.limit = 3;
       this.harness = "claude"; this.profile = "default"; this.profiles = ["default"]; this.reach = null;
       // Its handle: its folder and terminal name, checked against those taken as it is typed.
@@ -950,9 +950,9 @@ export default class Bots extends View {
         } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
       });
     };
-    const label = (text) => div().mt(6).text_size(12.5).font_medium().text_color(t.muted).child(text);
+    const label = (text) => div().mt(3).text_size(12).font_medium().text_color(t.muted).child(text);
     // A choice chip (Agent, Machine, Hermes profile).
-    const pill = (id, text, on, act) => h_flex().id(id).h(28).px(10).gap(6).items_center().rounded(14).border_1().cursor_pointer().text_size(12.5)
+    const pill = (id, text, on, act) => h_flex().id(id).h(26).px(9).gap(6).items_center().rounded(13).border_1().cursor_pointer().text_size(12)
       .border_color(on ? t.accent + "66" : t.border).bg(on ? t.accent + "1f" : t.surface).text_color(on ? t.foreground : t.muted)
       .hover((s) => s.border_color(t.accent + "99").text_color(t.foreground))
       .on_click(act).child(text);
@@ -984,8 +984,8 @@ export default class Bots extends View {
     // Wrong (and not empty): the field turns red and says why, in place of where it will be.
     const wrong = handle && bad;
     const handleField = [
-      h_flex().mt(6).gap(8).items_center()
-        .child(div().flex_1().text_size(12.5).font_medium().text_color(t.muted).child("Handle"))
+      h_flex().mt(2).gap(8).items_center()
+        .child(div().flex_1().text_size(12).font_medium().text_color(t.muted).child("Handle"))
         .child(h_flex().gap(5).items_center().text_size(11.5).text_color(t.muted).child(icon("lock", 11)).child("can’t change later")),
       h_flex().h(32).px(10).items_center().rounded(7).border_1().bg(t.surface)
         .border_color(wrong ? t.blocked : this.lit === "handle" ? t.accent : t.border)
@@ -996,21 +996,23 @@ export default class Bots extends View {
     ];
     const left = v_flex().flex_1().min_w(0)
       // Its face and its name.
-      .child(h_flex().px(16).pt(18).pb(6).gap(14).items_center()
+      .child(h_flex().px(16).pt(10).pb(4).gap(14).items_center()
         .child(div().id("nb-face").relative().cursor_pointer().tooltip("Pick its picture").on_click((_e, cx) => { this.picking = true; cx.notify(); })
           .child(face(this.look, 56)).child(div().absolute().right(-4).bottom(-4).size(18).rounded(9).bg(t.raised).border_1().border_color(t.border).flex().items_center().justify_center().child(icon("pencil", 10, t.foreground))))
         .child(v_flex().flex_1().min_w(0).gap(5)
           .child(div().border_b(1).border_color(this.lit === "name" ? t.accent : t.border)
             .child(Input.new(this.name).w_full().h(30).text_size(19).font_semibold().text_color(t.foreground)))))
-      .child(v_flex().px(16).pt(6).pb(14).gap(8)
+      .child(v_flex().px(16).pt(4).pb(10).gap(5)
         .children(handleField)
-        .child(label("Agent"))
-        .child(h_flex().flex_wrap().gap(6)
+        .child(h_flex().flex_wrap().gap(6).items_center()
+          .child(label("Agent"))
           .child(pill("ag-claude", "Claude Code", this.harness === "claude", (_e, cx) => { this.harness = "claude"; cx.notify(); }))
-          .child(pill("ag-hermes", "Hermes", this.harness === "hermes", (_e, cx) => { this.harness = "hermes"; cx.notify(); })))
-        .child(label("Machine (host of the bot)"))
-        .child(h_flex().flex_wrap().gap(6).children(mlist.map((m) => pill(`mc-${m.id ?? "here"}`, m.name, this.machine === m.id, pickMachine(m.id)))))
-        .when(this.harness === "hermes", (el) => el.child(label("Hermes profile")).child(h_flex().flex_wrap().gap(6).children(this.profiles.map((p) => pill(`pf-${p}`, p, this.profile === p, (_e, cx) => { this.profile = p; cx.notify(); })))))
+          .child(pill("ag-hermes", "Hermes", this.harness === "hermes", (_e, cx) => { this.harness = "hermes"; cx.notify(); }))
+          .when(this.harness === "hermes", (el) => el.child(div().ml(6).text_size(12).font_medium().text_color(t.muted).child("Profile"))
+            .children(this.profiles.map((p) => pill(`pf-${p}`, p, this.profile === p, (_e, cx) => { this.profile = p; cx.notify(); })))))
+        .child(h_flex().flex_wrap().gap(4).items_center()
+          .child(label("Machine (host of the bot)"))
+          .children(mlist.map((m) => pill(`mc-${m.id ?? "here"}`, m.name, this.machine === m.id, pickMachine(m.id)))))
         .child(label("What it is for"))
         .child(div().px(10).py(6).rounded(7).border_1().border_color(this.lit === "purpose" ? t.accent : t.border).bg(t.surface)
           .child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
@@ -1022,15 +1024,16 @@ export default class Bots extends View {
             .hover((s) => s.text_color(t.foreground).bg(t.hover))
             .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); const proj = { path: p, machine: null }; if (p && !this.projects.some((x) => key(x) === key(proj))) this.projects.push(proj); cx.notify(); }); })
             .child(icon("plus", 13)).child("Other folder…"))))
-        .child(div().mt(6).text_size(12.5).font_medium().text_color(t.muted).child("Projects of other machines"))
-        .child(div().mt(-2).text_size(11).text_color(t.dim).child(
-          (this.reach?.length ?? 0) > 0
-            ? "Only the ones this machine's hc reaches (hc machine ls)"
-            : "Only when this machine's hc reaches other machines (hc machine ls)"))
+        .child(h_flex().mt(3).gap(6).items_center().min_w(0)
+          .child(div().text_size(12).font_medium().text_color(t.muted).child("Projects of other machines"))
+          .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(
+            (this.reach?.length ?? 0) > 0
+              ? "only the ones this machine's hc reaches (hc machine ls)"
+              : "only when this machine's hc reaches other machines (hc machine ls)")))
         .when(choices.some((c) => c.machine), (el) => el.child(div().flex().flex_wrap().gap(6)
           .children(choices.filter((c) => c.machine).map((c) => chip(c, choices.indexOf(c))))))
         // 6: the limit reads as the line it writes.
-        .child(h_flex().mt(6).gap(8).items_center().text_size(13).text_color(t.muted)
+        .child(h_flex().mt(2).gap(8).items_center().text_size(13).text_color(t.muted)
           .child("Up to")
           .child(h_flex().h(24).px(2).gap(4).items_center().rounded(6).border_1().border_color(this.lit === "limit" ? t.accent : t.border).text_color(t.foreground)
             .child(step("lim-", "−", -1)).child(div().w(14).flex().justify_center().child(String(this.limit))).child(step("lim+", "+", 1)))
