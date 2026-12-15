@@ -971,7 +971,7 @@ export default class Bots extends View {
         .child(Input.new(this.handleIn).flex_1().h(30).text_size(13).font_family(mono()).text_color(t.foreground)),
       wrong ? div().text_size(11.5).text_color(t.blocked).child(bad)
         : h_flex().gap(8).items_center().min_w(0)
-          .child(div().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(`~/.herdr-claude-bot/bots/${handle || "…"}`)),
+          .child(div().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(B.botPathOf(this.machine, handle))),
     ];
     const left = v_flex().flex_1().min_w(0)
       // Its face and its name.
@@ -1122,7 +1122,7 @@ export default class Bots extends View {
         .child(div().id("ed-dir").flex_1().min_w(0).truncate().text_size(11.5).font_family(settings().font_family ?? "JetBrains Mono").cursor_pointer()
           .text_color(this.error ? t.blocked : t.dim).when(!this.on, (el) => el.hover((s) => s.text_color(t.foreground)).on_click(() => openFolder(dir)))
           .tooltip(this.on ? `Its folder on ${this.on}: it keeps this name.` : "Its folder: it keeps this name. Click to open it.")
-          .child(this.error ?? `${this.on ? `${this.on}: ` : ""}~/.herdr-claude-bot/bots/${b.folder}`))
+          .child(this.error ?? B.botPathOf(this.on, b.folder)))
         .child(this.button(t, "ed-cancel", "Cancel", () => { if (!this.busy) close(); }))
         .child(this.button(t, "ed-save", this.busy ? "Saving…" : "Save", (_e, cx) => this.save(cx), true)));
   }

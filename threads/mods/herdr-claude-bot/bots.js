@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { harnessOf, programOf, hermesMemDir, hermesArgv, RULES_HERMES, withRules, personaOf, removedOf, purgeTargets, deletable, handleError, termNameOf, freeTermName, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, chatLabel, freeNum, mainName, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
+import { harnessOf, programOf, hermesMemDir, hermesArgv, RULES_HERMES, withRules, personaOf, botPath, removedOf, purgeTargets, deletable, handleError, termNameOf, freeTermName, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, chatLabel, freeNum, mainName, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -30,6 +30,9 @@ function spaceNow(id) {
   }
   return { space: sp, tabs };
 }
+/** The folder a new bot will get on a machine, as the New bot dialog shows it. */
+export const botPathOf = (on, handle) => botPath(on, where(on), handle);
+
 /** The bots' folder on a machine (null: this computer); null while that machine's home is unknown. */
 export const root = (on = null) => { const w = where(on); return w ? `${w.home}/.herdr-claude-bot` : null; };
 /** A bot's folder, from its key. */

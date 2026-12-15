@@ -110,7 +110,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   On the left, at the top, its 56 px face (a picture picked at random) and its name as the title (a
   19 px field with a line under it, `accent` while typing). Under them "Handle" (with a lock and
   "can’t change later" in `muted` 11.5 px at its right), a 32 px mono field on `surface` (`accent`
-  while typing), then a line: the folder, `~/.herdr-claude-bot/bots/<handle>`, in mono
+  while typing), then a line: the folder on the machine picked, `~/.herdr-claude-bot/bots/<handle>`
+  here or `<machine>: <home>/.herdr-claude-bot/bots/<handle>` elsewhere (bots.js `botPathOf`), in mono
   `dim`. A handle that won't do turns the field `blocked` and the line says why (core.js
   `handleError`: lowercase letters, digits and -, a letter first, 2–24, no `--`, no - at the end,
   not another bot's, removed or not, nor a running terminal's name). Then "Agent" (28 px pills:

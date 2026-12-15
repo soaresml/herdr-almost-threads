@@ -60,6 +60,15 @@ export function lookOf(cfg, id) {
 /** Where Claude keeps the auto memory of a session started in `dir` (every other character becomes "-"). */
 export const memoryDir = (home, dir) => `${home.replace(/\\/g, "/")}/.claude/projects/${dir.replace(/[^A-Za-z0-9]/g, "-")}/memory`;
 
+/** How the New bot dialog shows the folder a new bot gets: `~/.herdr-claude-bot/bots/<handle>` here,
+ *  `<machine>: <home>/.herdr-claude-bot/bots/<handle>` on another machine (its home when known, else ~). */
+export function botPath(on, w, handle) {
+  const h = handle || "…";
+  if (!on) return `~/.herdr-claude-bot/bots/${h}`;
+  if (!w) return `${on}: ~/.herdr-claude-bot/bots/${h}`;
+  const p = `${w.home}/.herdr-claude-bot/bots/${h}`;
+  return `${on}: ${w.windows ? p.replace(/\//g, "\\") : p}`;
+}
 /** The harness a bot runs: "claude" (default) or "hermes". */
 export const harnessOf = (cfg) => (cfg?.harness === "hermes" ? "hermes" : "claude");
 /** Herdr's program key for a bot's agent: "claude" or "hermes". */
