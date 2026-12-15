@@ -202,9 +202,13 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   and the count in `blocked`). The tooltip: the name, "connecting" or "offline", how many need
   approval and work. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
 - **Other agents** (this fork): below the thread list, the `other-agents` block shows Herdr's
-  shipped `agents` mod — every agent on every machine, grouped by space (or by priority with its
-  sort button), the agent's machine beside it, a click focusing its pane. It shares the sidebar
-  height with the thread list (weights 2 and 1, 90 px min).
+  `agents` mod (a fork copy in `threads/mods/agents`) — every agent on every machine, grouped by
+  space (or by priority with its sort button), the agent's machine beside it, a click focusing its
+  pane. Its **Sort agents** popup (250 px) also has **Show**: "Hide bots" (a bot's space is
+  `herdr-claude-bot-*`) and "Hide agents on this machine" (no `/` in their address), both on by
+  default (shared `agents.hideBots` / `agents.hideLocal`; a pinned agent stays listed); when all
+  are hidden the empty list says so. It shares the sidebar height with the thread list (weights 2
+  and 1, 90 px min).
 
 Right of that:
 - **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the

@@ -18,7 +18,10 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 Made for Windows. macOS and Linux should mostly work but are untested.
 
 This fork adds Herdr's shipped **Agents** list (every agent, every machine, grouped by space) below
-the thread list in the sidebar (`other-agents` block in `threads/layouts/threads.json`).
+the thread list in the sidebar (`other-agents` block in `threads/layouts/threads.json`). Its
+**Sort agents** menu has "Hide bots" and "Hide agents on this machine", both on by default (the
+sidebar lists bots and this computer's tabs above), and its `agents` mod is carried in
+`threads/mods/agents` so the fork's install ships the toggles.
 
 ## threads
 
