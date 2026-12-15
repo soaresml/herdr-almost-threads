@@ -964,6 +964,17 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   under "No memories yet". Files open
   in Files with `on`; "Open its folder" and the New bot dialog's "Other folder…" (this computer's
   pickers) are left out, and the 6-hourly archive is that machine's own Herdr's to do.
+- Cron tab (Hermes bots only; a Claude bot gets no Cron segment): the cron jobs of the bot's Hermes
+  profile — `~/.hermes/cron/jobs.json` for the default profile, `~/.hermes/profiles/<profile>/cron/jobs.json`
+  for a named one, on the bot's machine — read through `readTextFile` (`on` on another machine) when
+  the tab opens and every 10 s while it shows (the 2 s tick redraws). Never written: `hermes cron`
+  owns the file. `parseCronJobs` (core.js) normalizes `jobs[]`: active first under "Active (n)" (13 px
+  medium name, schedule_display, `until` next run in `accent` — "in 2h 10m", "due now" — "ran 5m ago"
+  with fullTime in the tooltip, last_status at the right in `done`/`blocked`; deliver in the row's
+  tooltip), paused under "Paused (n)" dim related (`enabled` false, state paused or paused_at). No
+  file or no jobs: "No active cron jobs for this profile."; bad JSON: "Couldn't read this profile's
+  cron jobs." A dim hint box at the bottom: ask the Hermes bot for a Hermes cron job (`hermes cron`,
+  not the Linux crontab). No unread dot on this tab (seenNow's "cron" enters nothing).
 - `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
   bot's), `work/*.md`, and the mod's own `bot.json`, `.claude/rules/herdr-claude-bot.md` (how it
   works), `.claude/work` (the work command) and `.claude/settings.json`, rewritten at each start.
@@ -1055,7 +1066,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with the sidebar's status dot (9 px, a 2 px `canvas` edge; none while it starts or isn't running), its name, and under it its state in
   the sidebar's colours ("Needs you" in `blocked`, "Working" and "Working · 2 sub-agents" in `working`,
   else `dim`: "Idle", "Not running"; on Memory also
-  "· 2 new, 3 edited", what was news when the person came to it: core.js `newsText`). Then Tasks and Memory (the only Start is in Tasks), and "…": New chat
+  "· 2 new, 3 edited", what was news when the person came to it: core.js `newsText`). Then Tasks and Memory — and Cron on a Hermes bot — (the only Start is in Tasks), and "…": New chat
   (`message-square-plus`; asked of the engine through shared "herdr-claude-bot.chat"), Open CLAUDE.md,
   Open its folder (a popup 101 px tall, 70 on another machine, where there is no folder to open).
 - Its sub-agents are started without `--outlive-parent`: they end with the bot (Remove names

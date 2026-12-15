@@ -44,7 +44,9 @@ header already had the same; the agent runs `hc read`/`hc send`/`hc wait` on tha
 - **Bots.** Long-running Claude Code or Hermes agents that use their harness's own memory: tell one what you want,
   it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in its Bot tab what
   needs you. Its Memory tab shows what Claude just learned about the bot and each project: click one to read it,
-  or hand it to the bot to change, remove or move. Each bot
+  or hand it to the bot to change, remove or move. On a Hermes bot, the Cron tab lists its profile's
+  Hermes cron jobs (name, schedule, next and last run — `hermes cron`, not the Linux crontab) and
+  says to ask the bot to add one. Each bot
   has a handle you pick, which names its folder in `~/.herdr-claude-bot` on its machine (`herdr-claude-bot`, for any layout).
   In the New bot dialog you pick its Agent (Claude Code or Hermes), the Machine it runs on, and a Hermes
   bot's profile (its persona: `hermes -p <profile>`, default when left as is; its memory is that profile's).

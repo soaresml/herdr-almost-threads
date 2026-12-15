@@ -236,6 +236,41 @@ export function fullTime(at) {
   return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`;
 }
 
+/** A Hermes profile's cron jobs file (cron/jobs.json) parsed: the jobs the Bot panel's Cron tab
+ *  lists. Their fields are cron/jobs.py's: schedule_display, next_run_at, last_run_at, last_status,
+ *  enabled/state/paused_at. `bad`: it isn't JSON. Only reads; `hermes cron` owns the file. */
+export function parseCronJobs(text) {
+  let doc = null;
+  try { doc = JSON.parse(text ?? "null"); } catch { return { jobs: [], bad: true }; }
+  const raw = Array.isArray(doc?.jobs) ? doc.jobs : [];
+  const at = (s) => { const t = typeof s === "number" ? s : Date.parse(s ?? ""); return Number.isFinite(t) && t > 0 ? t : null; };
+  const jobs = raw.map((j) => {
+    const sched = String(j?.schedule_display ?? j?.schedule?.display ?? j?.schedule?.expr ?? "").trim();
+    const name = String(j?.name ?? "").trim() || sched || "cron job";
+    return {
+      id: String(j?.id ?? ""), name: name.slice(0, 80), sched,
+      next: at(j?.next_run_at), last: at(j?.last_run_at),
+      status: String(j?.last_status ?? "").trim(), deliver: String(j?.deliver ?? "").trim(),
+      enabled: j?.enabled !== false && j?.state !== "paused" && !j?.paused_at,
+    };
+  });
+  return { jobs };
+}
+
+/** A cron job's next run, ahead: "in 35m", "in 2h 10m", "in 3d 4h", or the date ("12/16") past a
+ *  week; "due now" once it is due or overdue. */
+export function until(at, now) {
+  if (!at) return "";
+  const m = Math.floor((at - now) / 60000);
+  if (m <= 0) return "due now";
+  if (m < 60) return `in ${m}m`;
+  if (m < 1440) { const h = Math.floor(m / 60), r = m % 60; return r ? `in ${h}h ${r}m` : `in ${h}h`; }
+  const d = Math.floor(m / 1440);
+  if (d < 7) { const h = Math.floor((m % 1440) / 60); return h ? `in ${d}d ${h}h` : `in ${d}d`; }
+  const t = new Date(at), md = `${t.getMonth() + 1}/${t.getDate()}`;
+  return t.getFullYear() === new Date(now).getFullYear() ? md : `${t.getFullYear()}/${md}`;
+}
+
 /** The newest `n` memories across sources ([{ label, items: [{ at }] }]), each with its source's label. */
 export const newest = (sources, n) => sources.flatMap((s) => s.items.filter((i) => i.at).map((i) => ({ ...i, from: s.label }))).sort((a, b) => b.at - a.at).slice(0, n);
 

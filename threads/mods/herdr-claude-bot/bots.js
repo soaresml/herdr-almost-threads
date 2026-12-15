@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { harnessOf, programOf, hermesMemDir, hermesArgv, RULES_HERMES, withRules, personaOf, botPath, parseHcMachines, removedOf, purgeTargets, deletable, handleError, termNameOf, freeTermName, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, chatLabel, freeNum, mainName, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
+import { harnessOf, programOf, hermesMemDir, hermesHomeOf, parseCronJobs, hermesArgv, RULES_HERMES, withRules, personaOf, botPath, parseHcMachines, removedOf, purgeTargets, deletable, handleError, termNameOf, freeTermName, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, chatLabel, freeNum, mainName, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -74,6 +74,24 @@ export const memDirOf = (id) => {
   if (!d || !h) return null;
   return harnessOf(cfg) === "hermes" ? hermesMemDir(h, cfg.profile) : memoryDir(h, d);
 };
+
+/** Where a Hermes bot's profile keeps its cron jobs (cron/jobs.json of its HERMES_HOME, on its
+ *  machine); null for a Claude bot or one not read yet. */
+export function cronFileOf(id) {
+  const b = get(id), w = where(machineOfBot(id));
+  if (!b || !w || harnessOf(b.cfg) !== "hermes") return null;
+  return `${hermesHomeOf(w.home, b.cfg.profile)}/cron/jobs.json`;
+}
+
+/** A Hermes bot's cron jobs, read now from its machine: { jobs, bad } (parseCronJobs); no file yet
+ *  is no jobs. Only reads: the profile's own Hermes (`hermes cron`) owns it. */
+export async function cronOf(id) {
+  const p = cronFileOf(id);
+  if (!p) return { jobs: [] };
+  const text = await readText(p, machineOfBot(id));
+  if (text == null) return { jobs: [] };
+  return parseCronJobs(text);
+}
 
 /** The bots on one machine, and how many removed ones it keeps. Throws when it can't be reached. */
 /** The ✓s and Undos written lately, laid over what a read brings (core.js overlayMarks). */

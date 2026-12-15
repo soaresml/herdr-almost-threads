@@ -12,7 +12,7 @@ import * as B from "./bots.js";
 /** A project picked in the New bot dialog: its machine (null: the bot's own) and its folder there. */
 const projKey = (p) => `${p?.machine ?? ""}|${String(p?.path ?? p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
 import * as M from "./memory.js";
-import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime, faceDot } from "./core.js";
+import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, until, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime, faceDot, harnessOf } from "./core.js";
 import { linked } from "./links.js";
 import { readText } from "./place.js";
 
@@ -261,6 +261,7 @@ export default class Bots extends View {
       return;
     }
     this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null; this.taskOpen = null;
+    this.cron = null; this.cronBusy = null; // the Cron tab's jobs read for a bot: { id, at, jobs, bad, err }
     this.watches = new Map(); this.memFor = null; this.memBot = null; this.drill = null;
     this.find = InputState.new({ placeholder: "Search" });
     this.memOpen = null; this.memFile = null; this.bodies = new Map(); // the memory shown open, and the texts read
@@ -270,7 +271,7 @@ export default class Bots extends View {
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
     cx.spawn(async (cx) => { await M.ready(); cx.notify(); });
     this.bornAt = Date.now(); // until the bots are read, what it says depends on how long it has waited
-    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); if (!B.ready()) cx.notify(); });
+    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); if (this.part === "work" && this.tab === "cron") cx.notify(); if (!B.ready()) cx.notify(); });
     this.serve(cx);
   }
 
@@ -634,6 +635,22 @@ export default class Bots extends View {
       else for (const s of dirs) this.watchMemory(s, want, cx);
     });
   }
+  /** The Cron tab (a Hermes bot): reads its profile's cron jobs from its machine when the tab opens,
+   *  then every 10 s while it shows. Reads only. */
+  syncCron(v, cx) {
+    if (!v || this.tab !== "cron" || harnessOf(v.cfg) !== "hermes" || !workShown()) return;
+    if (this.cron?.id === v.id && Date.now() - this.cron.at < 10000) return;
+    if (this.cronBusy === v.id) return;
+    this.cronBusy = v.id;
+    cx.spawn(async (cx) => {
+      const got = await B.cronOf(v.id).catch((e) => ({ jobs: [], err: String(e?.message ?? e) }));
+      if (this.cronBusy !== v.id) return;
+      this.cronBusy = null;
+      this.cron = { id: v.id, at: Date.now(), jobs: got.jobs ?? [], bad: Boolean(got.bad), err: got.err ?? null };
+      cx.notify();
+    });
+  }
+
   /** Another machine's memory folders while the tab shows them: nothing there can be watched. */
   pollMemory(dirs, on, want, cx) {
     cx.spawn(async (cx) => {
@@ -766,6 +783,44 @@ export default class Bots extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); openFile(path, this.on); }).child(label);
   }
 
+  /** The Cron tab: the cron jobs of this Hermes bot's profile — active first, paused below — and
+   *  how to add one (ask the bot for a Hermes cron job: `hermes cron`, not the Linux crontab). */
+  cronView(t, v) {
+    const now = Date.now(), c = this.cron?.id === v.id ? this.cron : null;
+    const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
+    const hint = div().flex_none().mt(6).px(8).py(6).rounded(8).bg(t.surface).text_size(11.5).line_height("16px").text_color(t.dim)
+      .child("To add a cron job, ask your Hermes bot to create a Hermes cron job (hermes cron — Hermes's own scheduler, not the Linux crontab).");
+    if (!c) return [this.empty(t, "clock", "Reading…"), hint];
+    if (c.bad || c.err) return [this.empty(t, "circle-alert", "Couldn’t read this profile’s cron jobs."), hint];
+    const active = c.jobs.filter((j) => j.enabled), paused = c.jobs.filter((j) => !j.enabled);
+    return [
+      ...(active.length ? [label(`Active (${active.length})`), ...active.map((j) => this.cronRow(t, `cr-a-${j.id || j.name}`, j, now))]
+        : [this.empty(t, "clock", "No active cron jobs for this profile.")]),
+      ...(paused.length ? [label(`Paused (${paused.length})`), ...paused.map((j) => this.cronRow(t, `cr-p-${j.id || j.name}`, j, now))] : []),
+      hint,
+    ];
+  }
+
+  /** One cron job: its name, its schedule, how soon it runs next, when it last ran and how it ended. */
+  cronRow(t, key, j, now) {
+    const st = String(j.status ?? "").toLowerCase();
+    const good = ["ok", "success", "done", "completed"].includes(st);
+    const bad = ["error", "failed", "failure", "timeout", "timed out"].includes(st);
+    const color = good ? t.done : bad ? t.blocked : t.muted;
+    const line2 = [
+      j.sched && div().flex_none().child(j.sched),
+      j.enabled && j.next && div().flex_none().text_color(t.accent).child(until(j.next, now)),
+      j.last && div().flex_none().tooltip(`Last run ${fullTime(j.last)}`).child(`ran ${ago(j.last, now)}`),
+    ].filter(Boolean);
+    return v_flex().id(key).flex_none().px(12).py(9).gap(3).rounded(10).bg(t.surface)
+      .when(Boolean(j.deliver), (el) => el.tooltip(`Deliver: ${j.deliver}`))
+      .child(h_flex().w_full().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(j.enabled ? t.foreground : t.dim).child(j.name))
+        .when(Boolean(j.status), (el) => el.child(div().flex_none().text_size(11.5).text_color(j.enabled ? color : t.dim).child(j.status))))
+      .when(line2.length > 0, (el) => el.child(h_flex().w_full().min_w(0).gap(4).overflow_hidden().text_size(12).text_color(t.dim)
+        .children(line2.flatMap((e, n) => (n ? [div().flex_none().child("·"), e] : [e])))));
+  }
+
   memory(t, v) {
     const now = Date.now();
     const sources = this.memSources(v).map((s) => ({ ...s, items: M.entries(s.dir, s.on) }));
@@ -806,7 +861,7 @@ export default class Bots extends View {
       this.polled = Date.now();
       cx.spawn(async (cx) => { await M.refresh(v.id, dirsOf(v), v.on); cx.notify(); });
     }
-    const cur = { id: v?.id ?? null, tab: this.tab === "work" ? "tasks" : "mem", seeing: this.seeingNow(v) };
+    const cur = { id: v?.id ?? null, tab: this.tab === "work" ? "tasks" : this.tab === "memory" ? "mem" : "cron", seeing: this.seeingNow(v) };
     const step = seenNow(this.seeing, cur), tasksOf = (id) => { const b = B.view(id); return b ? tasksSeen(b.items) : undefined; };
     this.seeing = cur;
     if (step.leave) { this.rows = new Set(); this.memRows = new Map(); }
@@ -849,7 +904,9 @@ export default class Bots extends View {
     this.here = here;
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
-    if (!checking()) { this.syncMemory(v, cx); this.dots(v, cx); }
+    const hermesBot = Boolean(v) && harnessOf(v.cfg) === "hermes";
+    if (v && this.tab === "cron" && !hermesBot) this.tab = "work"; // a Claude bot has no Hermes cron tab
+    if (!checking()) { this.syncMemory(v, cx); this.dots(v, cx); this.syncCron(v, cx); }
     // Nothing read yet (the module just loaded): blank for a moment, not "No bots yet"; then says so,
     // and a read that takes too long can be started again.
     if (!v && !B.ready()) return this.notRead(t);
@@ -874,8 +931,9 @@ export default class Bots extends View {
             .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim)
               .child(unseen ? `${state} · ${unseen}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks", dotOn("tasks"))).child(seg("memory", "Memory", dotOn("mem")))
+        .when(hermesBot, (el) => el.child(seg("cron", "Cron")))
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
-      .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)))
+      .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.tab === "cron" ? this.cronView(t, v) : this.memory(t, v)))
       .when(Boolean(this.undo) && this.undo.id === v.id && this.tab === "work", (el) => el.child(this.undoBar(t)));
   }
 
