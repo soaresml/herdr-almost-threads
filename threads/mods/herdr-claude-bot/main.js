@@ -939,7 +939,7 @@ export default class Bots extends View {
     const mlist = [{ id: null, name: "This computer" }, ...machines().filter((m) => m.name && m.layout === "ready").map((m) => ({ id: m.name, name: m.name }))];
     const pickMachine = (m) => (_e, cx) => {
       if (this.machine === m) return;
-      this.machine = m; this.taken = { taken: [], terms: [] }; this.lit = "machine";
+      this.machine = m; this.taken = { taken: [], terms: [] }; this.projects = []; this.lit = "machine";
       cx.spawn(async (cx) => { this.taken = await B.takenHandles(this.machine); cx.notify(); });
       this.loadProfiles(cx);
       cx.notify();
