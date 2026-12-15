@@ -15,7 +15,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces, hc, terminals, machines } from "herdr";
 import { VERSION, checkIfDue, available } from "./version.js";
-import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState, placement, strays } from "./model.js";
+import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ackTerminalDone, ICON, machineOf, machineList, machineName, machineState, placement, strays } from "./model.js";
 import { STRAYS, machineOfAddress } from "./strays.js";
 import { showPanel, panelShows, togglePanel, panelClosedByUser } from "./actions.js";
 
@@ -238,7 +238,7 @@ export default class Sidebar extends View {
         .when(!on, (el) => el.hover((s) => s.bg(t.hover))))
       .tooltip(grouped ? th.title : `${th.title} · ${th.space.name}`)
       .on_hover((h, cx) => { if (h) this.hovered = th.id; else if (this.hovered === th.id) this.hovered = null; cx.notify(); })
-      .on_click(() => { if (!this.dragging()) openThread(th, run); })
+      .on_click(() => { if (!this.dragging()) { if (th.lead) ackTerminalDone(th.lead.address); openThread(th, run); } })
       .on_mouse_down("right", () => openOverlay({ mod: "threads-menu", kind: "popup", width: 220, height: 300, props: { thread: th.id } }));
   }
 
@@ -277,6 +277,7 @@ export default class Sidebar extends View {
    *  tab. Not left to herdr-claude-bot alone: its reply can come late, and the panel puts its Bots
    *  tab away while another tab is shown. */
   showBot(b, cx) {
+    if (b.term) ackTerminalDone(b.term);
     // One not running says Starting… at once, not when the engine gets to it (20 s at most).
     if (cx && b.status === "off" && !b.starting) {
       this.startingAt = { ...this.startingAt, [b.id]: Date.now() };

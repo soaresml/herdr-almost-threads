@@ -316,10 +316,11 @@ export function view(id) {
   const agents = subs.filter((k) => k.program?.agent);
   // Only its own sub-agents can be in no work item: theirs belong to the item their parent is in.
   const loose = untracked(agents.filter((k) => tops.includes(k.parent)), items);
-  // agents() (not terminals().status): its done means "finished while you weren't looking" and
-  // turns idle once its conversation is opened; the raw done would stay Done forever.
-  const norm = term ? agentsNow().find((a) => a.address === term.address)?.status : null;
-  const status = !term?.agentRuns ? "off" : term.status === "error" || norm === "error" ? "blocked" : norm ?? term.status ?? "idle";
+  // Raw "done" stays Done until the conversation is opened (threads.doneSeen, set on click);
+  // then it reads as idle, not Done forever.
+  const doneKey = (k) => k?.turn ?? k?.status_ms ?? 0;
+  const doneUnread = Boolean(term && term.status === "done" && (shared("threads.doneSeen") ?? {})[term.address] !== doneKey(term));
+  const status = !term?.agentRuns ? "off" : term.status === "error" ? "blocked" : term.status === "done" ? (doneUnread ? "done" : "idle") : term.status ?? "idle";
   // Needs you: its items', and any of its conversations asking for an approval.
   const needs = items.filter((i) => i.state === "needs_you").length + (status === "blocked" ? 1 : 0) + others.filter((c) => c.color === "blocked").length;
   return { ...b, term, items, agents, loose, status, needs, working: agents.filter((k) => k.status === "working").length,
@@ -336,7 +337,7 @@ function publish() {
     // Its space (every tab of it is the bot's, chat or not), and its rows under it: its main first,
     // its chats (a click shows one's tab), and the closed ones, dimmed.
     const working = v.working || (v.chatWorking ? 1 : 0);
-    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working, check, note, starting: isStarting(b.id), tab, machine: b.on,
+    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, term: v.term?.address ?? null, needs: v.needs, working, check, note, starting: isStarting(b.id), tab, machine: b.on,
       dot: faceDot({ starting: isStarting(b.id), needs: v.needs, working, status: v.status }),
       space: sp?.id ?? null, tabs: sp ? sp.tabs.map((t) => t.id) : [tab].filter(Boolean),
       rows: v.rows.map((c) => ({ ...(c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at, ...(c.closing ? { closing: true } : {}) }), ...(c.main ? { main: true } : {}) })) };

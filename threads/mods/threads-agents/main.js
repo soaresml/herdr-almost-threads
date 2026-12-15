@@ -18,7 +18,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme, hc, layout, window, openOverlay, notify, checking, settings, shared, setShared } from "herdr";
-import { threads, currentThread, agentTree, icon, programIcon, find, unwatch, folderLabel, ICON } from "./model.js";
+import { threads, currentThread, agentTree, icon, programIcon, find, unwatch, folderLabel, ackTerminalDone, ICON } from "./model.js";
 import { jumpTo, openInPanel } from "./actions.js";
 
 // The last line worth reading from a terminal's screen: above an agent's input box (the last two
@@ -227,7 +227,8 @@ export default class Agents extends View {
     // A pane-less live sub-agent is done when its last turn ended. Codex/pi report raw "done" for a
     // while then drop to "idle"; idle with turn > 0 is still Done (a fresh idle at turn 0 shows Stop).
     const doneRaw = Boolean(!native && r.paneless && !r.ended && (r.raw === "done" || (r.raw === "idle" && (r.turn ?? 0) > 0)));
-    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (doneRaw ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
+    const mainStatus = !native && r.rawStatus === "done" ? (r.doneUnread ? "done" : "idle") : r.status;
+    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (doneRaw ? STATUS.done : STATUS[mainStatus] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
@@ -285,7 +286,12 @@ export default class Agents extends View {
       .border_color(r.focused || depth === 0 ? t.input : t.border).bg(depth === 0 ? t.popover : t.surface).when(Boolean(r.ended || hiddenShown), (el) => el.opacity(0.6))
       .cursor_pointer().hover((st) => st.border_color(t.input))
       .tooltip(slim && line ? `${line}\n${shortAddress(r.address)} · ${look}` : look)
-      .on_click((_e, cx) => (native ? this.toggleNative(r, cx) : r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
+      .on_click((_e, cx) => {
+        if (native) return this.toggleNative(r, cx);
+        if (r.ended) return this.toggleTail(r.address, cx);
+        if (!r.paneless && r.rawStatus === "done") ackTerminalDone(r.address);
+        jumpTo(r.address);
+      })
       // On its rail: a branch to its first row, from the rail's right edge (the last one's is the
       // rail's own corner, drawn by branch()).
       .when(depth > 0 && !last, (el) => el.child(div().absolute().left(-PAD).top(mid - 1).w(PAD).h(2).bg(t.input)))

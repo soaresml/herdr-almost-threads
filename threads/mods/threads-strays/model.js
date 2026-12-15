@@ -3,7 +3,7 @@
 // sub-agents that agent started with `hc run` (pane-less, found through `terminals()`' parent),
 // its branch and where it runs. Read fresh on every render: Herdr's data is live.
 import { svg, image, div } from "gpui-kit";
-import { spaces, panes, agents, terminals, shared, home, machines } from "herdr";
+import { spaces, panes, agents, terminals, shared, setShared, home, machines } from "herdr";
 import { STRAYS, placeAll } from "./strays.js";
 
 // Machines. Every space lives on one: this computer (null) or another from `hc machine ls`.
@@ -20,6 +20,17 @@ export const machineName = (m) => m ?? "This computer";
 /** Hidden from the lists: the × on a Done sub-agent (label in the terminal's own core, so every
  *  machine sees it) or the local threads.hiddenAgents map for the instant before the label lands. */
 export const isHidden = (k) => Boolean(k?.labels?.["threads.hidden"]) || Boolean((shared("threads.hiddenAgents") ?? {})[k?.address]);
+/** A finished turn stays Done until its conversation is opened: the terminal's raw status stays
+ *  "done"; opening it records the turn in threads.doneSeen, then it reads as idle. */
+const doneKey = (k) => k?.turn ?? k?.status_ms ?? 0;
+export const agentDoneUnread = (k) => Boolean(k && k.status === "done" && (shared("threads.doneSeen") ?? {})[k.address] !== doneKey(k));
+export function ackTerminalDone(address) {
+  const k = terminals().find((x) => x.address === address);
+  if (!k || k.status !== "done") return;
+  const seen = { ...(shared("threads.doneSeen") ?? {}) };
+  seen[k.address] = doneKey(k);
+  setShared("threads.doneSeen", seen);
+}
 /** Native subagents reported by a harness adapter (label `herdr.subagent.<id>` = JSON doc, see
  *  herdr-subagents/docs/labels.md): parsed docs, ordered by start time. */
 export function nativeSubagents(k) {
@@ -157,6 +168,7 @@ export function threads(showHidden = false) {
       const tabPanes = ps.filter((p) => p.tab === tab.id);
       const tabAgents = ag.filter((a) => a.tab === tab.id);
       const lead = tabAgents.find((a) => !term.get(a.address)?.parent || !tabAgents.some((b) => b.address === term.get(a.address)?.parent)) ?? tabAgents[0] ?? null;
+      const leadRaw = lead ? term.get(lead.address) ?? null : null;
       const first = tabPanes.find((p) => p.terminal) ?? tabPanes[0] ?? null;
       const program = lead?.program ?? first?.program ?? null;
       const title = tab.named ? tab.name : lead ? agentTitle(lead) : first?.mod ? tab.name : plainTitle(first, program, tab);
@@ -164,7 +176,7 @@ export function threads(showHidden = false) {
       const branch = tabPanes.find((p) => p.branch)?.branch ?? null;
       out.push({
         id: tab.id, tab, space: s, title,
-        status: tab.status, changed_at: tab.changed_at, working_since: tab.working_since,
+        status: tab.status !== "working" && tab.status !== "blocked" && leadRaw?.status === "done" ? (agentDoneUnread(leadRaw) ? "done" : "idle") : tab.status, changed_at: tab.changed_at, working_since: tab.working_since,
         settled: tab.settled, pinned: tabAgents.some((a) => a.pinned),
         active: s.active && tab.active, lead, agents: tabAgents, program, branch,
         cwd: first?.cwd ?? s.folder ?? null, panes: tabPanes, subs,
@@ -187,7 +199,7 @@ export function agentTree(th, ended = [], showHidden = false) {
   const ts = showHidden ? terminals() : terminals().filter((k) => !isHidden(k));
   const term = new Map(ts.map((k) => [k.address, k]));
   const nodes = [
-    ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
+    ...th.agents.map((a) => { const tk = term.get(a.address) ?? null; return { address: a.address, parent: tk?.parent ?? null, name: tk?.name || null, status: a.status, rawStatus: tk?.status ?? null, doneUnread: agentDoneUnread(tk), program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused }; }),
     ...th.subs.filter((n) => !isHidden(n)),
     ...ended.filter((n) => !isHidden(n)),
   ];
