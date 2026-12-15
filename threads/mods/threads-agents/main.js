@@ -285,7 +285,9 @@ export default class Agents extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).font_medium()
         .text_size(depth === 0 ? 13.5 : slim ? 12.5 : 13).when(depth === 0, (el) => el.font_semibold()).child(label))
       .when(Boolean(chip), (el) => el.child(chip))
-      .when(!slim, (el) => el.child(div().id(`addr-${r.address}`).flex_none().text_size(11).text_color(t.dim).cursor_pointer()
+      // Native sub-agents keep their id visible even in the slim (depth >= 2) row, so it can be
+      // copied where it matters most: a sub-agent of a sub-agent.
+      .when(!slim || r.native, (el) => el.child(div().id(`addr-${r.address}`).flex_none().text_size(slim ? 10.5 : 11).text_color(t.dim).cursor_pointer()
         .hover((st) => st.text_color(t.foreground))
         .tooltip(r.orphan ? `Its parent, ${shortAddress(r.missing)}, has ended` : `${r.native ? "Copy code" : "Copy address"}: ${codeOf(r)}`)
         .on_click((_e, cx) => { cx.stop_propagation(); this.copyCode(r, cx); })
