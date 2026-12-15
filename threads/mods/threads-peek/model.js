@@ -157,6 +157,10 @@ export function threads(showHidden = false) {
       const tabPanes = ps.filter((p) => p.tab === tab.id);
       const tabAgents = ag.filter((a) => a.tab === tab.id);
       const lead = tabAgents.find((a) => !term.get(a.address)?.parent || !tabAgents.some((b) => b.address === term.get(a.address)?.parent)) ?? tabAgents[0] ?? null;
+      // Herdr's own "done" can read as idle once the tab is being looked at; keep the raw turn-end
+      // state when it is the lead terminal's, so the sidebar/Agents card can say Done.
+      const leadRaw = lead ? term.get(lead.address)?.status ?? null : null;
+      const tabStatus = tab.status ?? null;
       const first = tabPanes.find((p) => p.terminal) ?? tabPanes[0] ?? null;
       const program = lead?.program ?? first?.program ?? null;
       const title = tab.named ? tab.name : lead ? agentTitle(lead) : first?.mod ? tab.name : plainTitle(first, program, tab);
@@ -164,7 +168,7 @@ export function threads(showHidden = false) {
       const branch = tabPanes.find((p) => p.branch)?.branch ?? null;
       out.push({
         id: tab.id, tab, space: s, title,
-        status: tab.status, changed_at: tab.changed_at, working_since: tab.working_since,
+        status: (tabStatus == null || tabStatus === "idle") && leadRaw === "done" ? "done" : tabStatus, changed_at: tab.changed_at, working_since: tab.working_since,
         settled: tab.settled, pinned: tabAgents.some((a) => a.pinned),
         active: s.active && tab.active, lead, agents: tabAgents, program, branch,
         cwd: first?.cwd ?? s.folder ?? null, panes: tabPanes, subs,
@@ -187,7 +191,7 @@ export function agentTree(th, ended = [], showHidden = false) {
   const ts = showHidden ? terminals() : terminals().filter((k) => !isHidden(k));
   const term = new Map(ts.map((k) => [k.address, k]));
   const nodes = [
-    ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
+    ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, rawStatus: term.get(a.address)?.status ?? null, turn: term.get(a.address)?.turn ?? term.get(a.address)?.reported ?? 0, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
     ...th.subs.filter((n) => !isHidden(n)),
     ...ended.filter((n) => !isHidden(n)),
   ];
