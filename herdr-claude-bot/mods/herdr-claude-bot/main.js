@@ -270,17 +270,7 @@ export default class Bots extends View {
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
     cx.spawn(async (cx) => { await M.ready(); cx.notify(); });
     this.bornAt = Date.now(); // until the bots are read, what it says depends on how long it has waited
-    cx.timer.every(2000, (cx) => {
-      this.takeOpen(cx); this.serve(cx); this.hideMemory();
-      if (this.part === "work") {
-        this.dots(this.id ? B.view(this.id) : null, cx);
-        // The shown tab (or its bot) changed, e.g. a click on a tab that is no bot: draw again so the panel follows.
-        const spNow = spaces().find((s) => s.active);
-        const seen = `${B.shownBot() ?? ""}|${spNow?.id ?? ""}|${spNow?.tabs.find((x) => x.active)?.id ?? ""}`;
-        if (seen !== this.seenTab) { this.seenTab = seen; cx.notify(); }
-      }
-      if (!B.ready()) cx.notify();
-    });
+    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); if (!B.ready()) cx.notify(); });
     this.serve(cx);
   }
 
@@ -855,20 +845,7 @@ export default class Bots extends View {
       }
     }
     const all = B.list(), here = B.shownBot();
-    const spOn = spaces().find((s) => s.active), tabOn = spOn?.tabs.find((x) => x.active)?.id ?? null;
-    const nowOn = `${spOn?.id ?? ""}|${tabOn ?? ""}`;
-    const moved = this.onNow !== undefined && this.onNow !== nowOn;
-    this.onNow = nowOn;
     if (here && here !== this.here) { this.id = here; this.said = null; }
-    else if (moved && !here) {
-      // The shown tab (or space) changed to one that is no bot (a shell, one's own chat): the panel
-      // goes to a bot of the machine that tab is on, not left on another machine's bot.
-      const on = spOn ? machineOf(spOn.id) ?? null : null;
-      if (this.id && (B.machineOfBot(this.id) ?? null) !== on) {
-        const pick = all.find((b) => (b.machine ?? null) === on);
-        if (pick) { this.id = pick.id; this.said = null; }
-      }
-    }
     this.here = here;
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;

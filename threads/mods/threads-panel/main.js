@@ -114,7 +114,11 @@ export default class PanelTabs extends View {
     // The bot's tab went away (another tab is in view): its panel goes with it. Not while a bot was
     // just asked for (a click on it): its tab is on the way, a started one's a moment later. Left
     // meanwhile, nothing may draw this again: it looks once more when that wait ends.
-    const asked = shared("herdr-claude-bot.open"), coming = asked && Date.now() - asked.at < 15000;
+    const asked = shared("herdr-claude-bot.open");
+    // Only a bot still starting (no tab yet) may bring its tab in a moment: one already on its tab (or
+    // a click that only shows its panel from another machine) needs no wait; leaving it shows Agents at once.
+    const askedBot = asked ? (shared("herdr-claude-bot.bots") ?? []).find((b) => b.id === asked.id) : null;
+    const coming = Boolean(asked && Date.now() - asked.at < 15000 && (!askedBot || askedBot.starting || (!askedBot.space && !askedBot.tab)));
     if (active === "bot-work" && !bot && !coming) { if (!this.leftBot) { this.leftBot = true; run("layout.select", { stack: "panel-body", child: "agents" }); } }
     else this.leftBot = false;
     if (active === "bot-work" && !bot && coming && this.recheck !== asked.at) {
