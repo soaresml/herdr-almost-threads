@@ -288,6 +288,9 @@ Right of that:
     One whose parent ended is back in its home tab (see "Strays"): a card on the main agent's
     rail like any other (counted in "started n", Agents n, the sidebar and the details card),
     whose address reads "t1mf · parent ended" (tooltip: "Its parent, t1mc, has ended").
+    A live pane-less sub-agent whose terminal reports `done` (its turn ended; pi, Claude… stay
+    alive) shows Done (`t.done`), not Idle: the card uses the terminal's raw status for it
+    (`raw` in the model; the tab status still counts it idle).
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
@@ -419,6 +422,12 @@ list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use 
 `space.close` ends its terminals).
 
 ## How it behaves
+
+- A live sub-agent's turn ending wakes its parent: threads-sidebar checks the terminals every 3 s
+  (`watchChildDone`): a live terminal with a parent whose `program.agent` is set, whose `turn`
+  changed and whose status is `done`, gets one `hc send <parent> -- "<hc>t1b name finished its turn.
+  Read: hc read t1b</hc>"` (hc only types a note on exit; an interactive agent stays alive after its
+  turn). One note per address per turn; what was already `done` on the first tick is not noted.
 
 ### Looking at an agent
 
@@ -1219,7 +1228,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   Ctrl+Shift+[ / ] panel tabs, F11 expand Files (`threads-header.expand`), Ctrl+Shift+K chat or
   terminals (`threads-header.chat`).
 - Mods: `threads-sidebar` (list, rail, brand; owns the icons in `icons/`, lucide, ISC),
-  `threads-header`, `threads-details`, `threads-panel` (strip and watch bar),
+  `threads-header`, `threads-details`, `threads-panel` (strip and watch bar: a live watched
+  sub-agent whose terminal reports `done` gets a `circle-check` Done chip, like the peek bar),
   `threads-agents`, `threads-new`, `threads-menu`, `threads-pane` (clone of `pane`),
   `threads-changes` (clone of `changes`), `threads-mentions`, `threads-files` (tree, preview,
   menu and dialogs, `link.js`; `lib/` from huntaway-files), `threads-goto`. `threads-new` has

@@ -58,6 +58,26 @@ const STATUS = {
 };
 
 export default class Sidebar extends View {
+  /** The parent's hand-off made for us: a live child agent that reported done. hc only types a note
+   *  into the parent when a child exits, and an interactive agent (pi, Claude…) stays alive after
+   *  its turn; without this its parent would never know. The note is hc's own text, so the parent
+   *  reads it like an exit note; its screen stays (hc read). One per address, per turn. */
+  watchChildDone(cx) {
+    if (this.doneNoted === undefined) { this.doneNoted = {}; this.turnAt = {}; return; } // first ticks: what was already done is old
+    const now = Date.now();
+    for (const k of terminals()) {
+      if (k.state !== "live" || !k.parent || !k.program?.agent) continue;
+      const nu = k.turn ?? k.reported ?? 0, prev = this.turnAt[k.address];
+      this.turnAt[k.address] = nu;
+      if (prev === undefined || prev === nu || k.status !== "done") continue;
+      if (this.doneNoted[k.address] === nu) continue;
+      this.doneNoted[k.address] = nu;
+      const name = k.name ? `${k.address} ${k.name}` : k.address;
+      const text = `<hc>${name} finished its turn. Read: hc read ${k.address}</hc>`;
+      cx.spawn(async (cx) => { await hc(["send", k.parent, "--", text]).catch(() => {}); });
+    }
+  }
+
   init(_props, cx) {
     if (props()?.part === "brand") return;
     this.query = "";
@@ -87,6 +107,7 @@ export default class Sidebar extends View {
     this.missingSeen = new Map(); // missing parent -> polls in a row it was missing
     this.startedAt = Date.now();
     cx.timer.every(3500, (cx) => this.watchStrays(cx));
+    cx.timer.every(3000, (cx) => this.watchChildDone(cx));
     // Keys (keys.json "layout:threads"): threads-sidebar.next / prev / search.
     cx.spawn(async (cx) => {
       for (;;) {

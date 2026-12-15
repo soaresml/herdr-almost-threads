@@ -72,6 +72,8 @@ export default class PanelTabs extends View {
       .child(div().min_w(0).truncate().font_medium().text_color(t.foreground).child(k.name || k.template || address))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(parent ? `${address} · under ${parent}` : address))
       .when(live && st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
+      .when(live && st === "done", (el) => el.child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(t.done)
+        .child(icon("circle-check", 12, t.done)).child("Done")))
       .when(live && st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(!live, (el) => el.child(h_flex().flex_none().px(6).h(18).gap(4).items_center().rounded(5).text_size(11.5).font_semibold().text_color(ended[2])
         .child(icon(ended[0], 12, ended[2])).child(ended[1])))

@@ -173,7 +173,7 @@ export default class Agents extends View {
    *  Below the top, but for the last on its rail, a branch from the rail to its first row (the
    *  card's own, fixed in size: nothing to stretch). */
   card(t, r, depth, last = false) {
-    const s = r.ended ? ended(r, t) : (STATUS[r.status] ?? STATUS.idle)(t);
+    const s = r.ended ? ended(r, t) : (r.paneless && r.raw === "done" ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
