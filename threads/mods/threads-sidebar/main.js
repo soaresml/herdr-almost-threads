@@ -248,13 +248,17 @@ export default class Sidebar extends View {
       cx.timer.after(20000, (cx) => cx.notify());
       cx.notify();
     }
-    // A bot on another machine (the Other machines list): only the panel shows it here; selecting its
-    // space would switch the machine shown (spaces, tabs, everything), and quiet tells the panel not
-    // to reveal or start it either.
+    // A bot on another machine (the Other machines list): its screen shows in the middle (its space
+    // selected) and the panel its work, while the list stays on the machine in view (pinned in
+    // render()). One without a tab there is not started: only the panel shows it (quiet).
     const mine = (b.machine ?? null) === (this.view ?? null);
-    const sp = !mine ? null : b.space ? spaces().find((s) => s.id === b.space) : b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
-    if (sp) { if (!sp.active) run("space.select", { id: sp.id }); if (!b.space) run("tab.select", { id: b.tab }); }
-    setShared("herdr-claude-bot.open", { id: b.id, at: Date.now(), ...(mine ? {} : { quiet: true }) });
+    const sp = b.space ? spaces().find((s) => s.id === b.space) : b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
+    if (sp) {
+      if (!mine) this.pin = { on: this.view ?? null };
+      if (!sp.active) run("space.select", { id: sp.id });
+      if (!b.space) run("tab.select", { id: b.tab });
+    }
+    setShared("herdr-claude-bot.open", { id: b.id, at: Date.now(), ...(mine || sp ? {} : { quiet: true }) });
     showPanel("bot-work");
   }
   /** How many removed bots the machine in view keeps (an older engine counts only this computer's). */
@@ -760,7 +764,12 @@ export default class Sidebar extends View {
     const names = machineList();
     const shown = listed.find((th) => th.active);
     const shownOn = shown ? machineOf(shown.space) : this.lastShown ?? null;
-    if (shownOn !== this.lastShown) { this.lastShown = shownOn; this.view = shownOn; }
+    if (shownOn !== this.lastShown) {
+      this.lastShown = shownOn;
+      // A bot of another machine was clicked: its tab shows in the middle, the list stays here.
+      if (this.pin && (this.pin.on ?? null) === (this.view ?? null)) this.pin = null;
+      else this.view = shownOn;
+    }
     if (!names.length) this.view = null;
     else if (!names.includes(this.view)) this.view = names.includes(shownOn) ? shownOn : null;
     const all = names.length ? every.filter((th) => machineOf(th.space) === this.view) : every;
