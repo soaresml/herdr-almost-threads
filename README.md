@@ -23,8 +23,8 @@ the thread list in the sidebar (`other-agents` block in `threads/layouts/threads
 footer's machine switch), both on by default (the sidebar lists bots and this computer's tabs above),
 in the fork's `other-agents` mod
 (`threads/mods/other-agents`, a copy of Herdr's shipped `agents` mod); each row shows the terminal
-address (`t7`, `micro-m4/t10`) and a click copies `hc read t7` / `hc read micro-m4/t10`, to point
-another agent at it (threads-pane's header already had the same).
+address (`t7`, `micro-m4/t10`) and a click copies it, to point another agent at it (threads-pane's
+header already had the same; the agent runs `hc read`/`hc send`/`hc wait` on that address — `hc --help`).
 
 ## threads
 

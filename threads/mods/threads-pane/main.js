@@ -59,8 +59,9 @@ export default class Pane extends View {
   }
 
   /**
-   * The terminal's address (`t38`), dim, after the folder: click copies `hc read t38`, ready to tell
-   * another agent. It stays the same when spaces and tabs are renamed or share a name.
+   * The terminal's address (`t38`), dim, after the folder: click copies it, to tell another agent
+   * (`hc read t38`, `hc send t38`, ...). It stays the same when spaces and tabs are renamed or
+   * share a name.
    */
   address(t, p, quiet) {
     if (!p.terminal) return null;
@@ -77,13 +78,12 @@ export default class Pane extends View {
       .text_color(quiet ? t.dim : t.muted)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(`Copy hc read ${ref} for another agent`)
+      .tooltip(`Copy terminal address ${ref} for another agent`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        const cmd = `hc read ${ref}`;
-        cx.write_to_clipboard(cmd);
-        notify({ title: "Copied", body: cmd, level: "success", timeout: 2000 });
+        cx.write_to_clipboard(ref);
+        notify({ title: "Copied", body: ref, level: "success", timeout: 2000 });
       })
       .child(p.terminal);
   }

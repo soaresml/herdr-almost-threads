@@ -238,7 +238,7 @@ export default class Agents extends View {
       .child(this.status(t, { status: st }, compact));
   }
 
-  /** Terminal address (`t38`, `vps/t7`): click copies `hc read t38`, ready to tell another agent. */
+  /** Terminal address (`t38`, `vps/t7`): click copies it, to tell another agent (`hc read t38`). */
   addr(t, address) {
     return div()
       .id(`ag-addr-${address}`)
@@ -252,13 +252,12 @@ export default class Agents extends View {
       .text_color(t.accent)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(`Copy hc read ${address} for another agent`)
+      .tooltip(`Copy terminal address ${address} for another agent`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        const cmd = `hc read ${address}`;
-        cx.write_to_clipboard(cmd);
-        notify({ title: "Copied", body: cmd, level: "success", timeout: 2000 });
+        cx.write_to_clipboard(address);
+        notify({ title: "Copied", body: address, level: "success", timeout: 2000 });
       })
       .child(address);
   }
