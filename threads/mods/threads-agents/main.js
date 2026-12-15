@@ -167,6 +167,15 @@ export default class Agents extends View {
     cx.notify();
   }
 
+  /** Hide a native subagent (a label row; no terminal of its own): shared, like hideAgent. */
+  hideNative(address, cx) {
+    const h = { ...(shared("threads.hiddenAgents") ?? {}) };
+    h[address] = 1;
+    setShared("threads.hiddenAgents", h);
+    if (this.tail?.address === address) this.tail = null;
+    cx.notify();
+  }
+
   remove(addresses, cx) {
     for (const a of addresses) { unwatch(a); delete this.lines[a]; hcRm(a); }
     if (this.all) this.all = this.all.filter((k) => !addresses.includes(k.address));
@@ -178,6 +187,7 @@ export default class Agents extends View {
     if (this.tail?.address === r.address) { this.tail = null; cx.notify(); return; }
     const st = r.status === "working" ? "Working" : r.status === "done" ? "Done" : r.status === "failed" ? "Failed" : r.status === "interrupted" ? "Interrupted" : r.status;
     const lines = [`${r.nativeHarness} · ${r.nativeRole || "subagent"} · ${st}`];
+    if (r.nativeModel) lines.push(`Model: ${r.nativeModel}${r.nativeEffort ? ` · effort ${r.nativeEffort}` : ""}`);
     if (r.nativeGoal) lines.push(`Task: ${r.nativeGoal}`);
     if (r.nativeSummary) lines.push("", r.nativeSummary);
     if (r.nativeDuration) lines.push(`(${(r.nativeDuration / 1000).toFixed(1)}s)`);
@@ -210,7 +220,9 @@ export default class Agents extends View {
     const tail = (r.ended || native) && this.tail?.address === r.address ? this.tail : null;
     const label = this.label(r);
     const said = this.lines[r.address];
-    const line = native ? (r.status === "working" ? "Working…" : (r.nativeSummary || r.nativeGoal || "")) : (said && said !== label ? said : "") || where;
+    const route = native && r.nativeModel ? `${r.nativeModel}${r.nativeEffort ? ` · ${r.nativeEffort}` : ""}` : "";
+    const saidLine = native ? (r.status === "working" ? "Working…" : (r.nativeSummary || r.nativeGoal || "")) : (said && said !== label ? said : "") || where;
+    const line = route ? (saidLine ? `${route} · ${saidLine}` : route) : saidLine;
     const stopping = this.stopping === r.address;
     const folded = this.folded.has(r.address);
     const slim = depth >= 2;
@@ -219,7 +231,8 @@ export default class Agents extends View {
     // A live sub-agent whose turn ended (pi, Claude… stay alive) is Done: the same × that removes
     // an ended one (it ends the agent first, then its record); Stop is only for a working one.
     const settled = Boolean(!native && r.paneless && !r.ended && r.raw === "done");
-    const hasButtons = !native && ((r.paneless && !r.ended) || Boolean(r.ended));
+    const nativeDone = native && r.status !== "working";
+    const hasButtons = (!native && ((r.paneless && !r.ended) || Boolean(r.ended))) || nativeDone;
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
       .when(r.paneless && !r.ended && !settled, (el) => el
@@ -231,7 +244,8 @@ export default class Agents extends View {
             .child("Stop?")
           : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
       .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
-      .when(settled, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (it keeps running)", (cx) => this.hideAgent(r.address, cx))));
+      .when(settled, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (it keeps running)", (cx) => this.hideAgent(r.address, cx))))
+      .when(nativeDone, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list", (cx) => this.hideNative(r.address, cx))));
     // What this tab's main agent started: a chip that folds them (a sub-agent's are few, on its rail).
     const chip = r.root && r.kids.length > 0 && h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)
       .bg(t.raised).text_size(11.5).text_color(t.muted).hover((st) => st.text_color(t.foreground))
