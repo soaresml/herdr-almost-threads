@@ -841,7 +841,11 @@ export default class Sidebar extends View {
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
         .when(!this.query.trim(), (el) => el.child(this.bots(t))
           // What follows the bots gets a name like theirs, so the two read as two parts.
-          .child(h_flex().flex_none().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(grouped ? "Spaces" : "Tabs")))
+          // With more than one machine, name the one whose spaces/tabs are listed (Spaces · macro-c4).
+          .child(h_flex().flex_none().h(28).px(8).gap(4).items_center().text_size(12).text_color(t.dim)
+            .child(grouped ? "Spaces" : "Tabs")
+            .when(names.length > 0, (el) => el.child(div().min_w(0).truncate().text_color(t.dim)
+              .child(`· ${machineName(this.view).replace(/^This/, "this")}`)))))
         .children(body))
       .when(lost > 0, (el) => el.child(this.straysRow(t, lost)))
       .child(this.footer(t, names, every));
