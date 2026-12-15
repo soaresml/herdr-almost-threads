@@ -772,6 +772,8 @@ export default class Sidebar extends View {
     }
     if (!names.length) this.view = null;
     else if (!names.includes(this.view)) this.view = names.includes(shownOn) ? shownOn : null;
+    // The machine in view, for the mods that follow it (other-agents: hides the agents of this one).
+    if ((shared("threads.machine") ?? "") !== (this.view ?? "")) setShared("threads.machine", this.view ?? "");
     const all = names.length ? every.filter((th) => machineOf(th.space) === this.view) : every;
     if (narrow()) return this.rail(t, all, names, every);
     const grouped = shared("threads.grouped") !== false;

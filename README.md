@@ -19,11 +19,12 @@ Made for Windows. macOS and Linux should mostly work but are untested.
 
 This fork adds Herdr's shipped **Agents** list (every agent, every machine, grouped by space) below
 the thread list in the sidebar (`other-agents` block in `threads/layouts/threads.json`). Its
-**Sort agents** menu has "Hide bots" and "Hide agents on this machine", both on by default (the
-sidebar lists bots and this computer's tabs above), in the fork's `other-agents` mod
+**Sort agents** menu has "Hide bots" and "Hide agents on viewed machine" (the machine picked in the
+footer's machine switch), both on by default (the sidebar lists bots and this computer's tabs above),
+in the fork's `other-agents` mod
 (`threads/mods/other-agents`, a copy of Herdr's shipped `agents` mod); each row shows the terminal
-address (`t7`, `micro-m4/t10`) and a click copies it, to point another agent at it (threads-pane's
-header already had the same).
+address (`t7`, `micro-m4/t10`) and a click copies `hc read t7` / `hc read micro-m4/t10`, to point
+another agent at it (threads-pane's header already had the same).
 
 ## threads
 

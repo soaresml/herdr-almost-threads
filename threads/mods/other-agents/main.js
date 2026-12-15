@@ -69,7 +69,8 @@ const SORTS = [
 // bots and this computer's agents above already. Shared, so every agents panel follows.
 const HIDE = [
   { id: "hideBots", label: "Hide bots", test: (a) => /^herdr-claude-bot-/.test(String(a.space ?? "").split("/").pop() ?? "") },
-  { id: "hideLocal", label: "Hide agents on this machine", test: (a) => !String(a.address ?? "").includes("/") },
+  // The machine in view in the threads sidebar (shared threads.machine): "" is this computer.
+  { id: "hideLocal", label: "Hide agents on viewed machine", test: (a) => (String(a.address ?? "").includes("/") ? String(a.address).split("/")[0] : "") === (shared("threads.machine") ?? "") },
 ];
 const hiddenBy = (k) => shared(`agents.${k.id}`) !== false;
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
