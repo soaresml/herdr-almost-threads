@@ -13,11 +13,23 @@
 // (watchStrays): each sub-agent's home tab as a label, and which missing parents are really gone.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces, hc, terminals } from "herdr";
+import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces, hc, terminals, machines } from "herdr";
 import { VERSION, checkIfDue, available } from "./version.js";
 import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState, placement, strays } from "./model.js";
 import { STRAYS, machineOfAddress } from "./strays.js";
 import { showPanel, panelShows, togglePanel, panelClosedByUser } from "./actions.js";
+
+// One note per done turn, even when the App mounts more than one copy of this mod.
+const DONE_TURN = {};
+const DONE_NOTED = {};
+/** Bare id when the address is on this computer (its alias is not a remote machine name);
+ *  remote addresses keep the machine/ prefix. */
+const hcRef = (address) => {
+  const a = String(address ?? "");
+  const m = a.includes("/") ? a.slice(0, a.lastIndexOf("/")) : "";
+  const remotes = new Set(machines().map((x) => x.name).filter(Boolean));
+  return m && !remotes.has(m) ? a.slice(a.lastIndexOf("/") + 1) : a;
+};
 
 // A bot's face as herdr-claude-bot draws it: its picture on a tile of its colour (an older engine sends neither).
 const botFace = (b, size, t) => b.avatar
@@ -63,20 +75,20 @@ export default class Sidebar extends View {
    *  its turn; without this its parent would never know. The note is hc's own text, so the parent
    *  reads it like an exit note; its screen stays (hc read). One per address, per turn. */
   watchChildDone(cx) {
-    if (this.doneNoted === undefined) { this.doneNoted = {}; this.turnAt = {}; return; } // first ticks: what was already done is old
-    const now = Date.now();
+    if (this.doneNoted === undefined) { this.doneNoted = DONE_NOTED; this.turnAt = DONE_TURN; return; } // first ticks: what was already done is old
     for (const k of terminals()) {
       if (k.state !== "live" || !k.parent || !k.program?.agent) continue;
-      const nu = k.turn ?? k.reported ?? 0, prev = this.turnAt[k.address];
-      this.turnAt[k.address] = nu;
+      const nu = k.turn ?? k.reported ?? 0, prev = DONE_TURN[k.address];
+      DONE_TURN[k.address] = nu;
       if (prev === undefined || prev === nu || k.status !== "done") continue;
-      if (this.doneNoted[k.address] === nu) continue;
-      this.doneNoted[k.address] = nu;
+      if (DONE_NOTED[k.address] === nu) continue;
+      DONE_NOTED[k.address] = nu;
       // Parent on this computer: bare id (hc here does not resolve this machine's own name).
-      const ref = String(k.parent).includes("/") ? k.address : k.address.slice(k.address.lastIndexOf("/") + 1);
+      const ref = hcRef(k.address);
       const name = k.name ? `${ref} ${k.name}` : ref;
       const text = `<hc>${name} finished its turn. Read: hc read ${ref}</hc>`;
-      cx.spawn(async (cx) => { await hc(["send", k.parent, "--", text]).catch(() => {}); });
+      const parent = hcRef(k.parent);
+      cx.spawn(async (cx) => { await hc(["send", parent, "--", text]).catch(() => {}); });
     }
   }
 
