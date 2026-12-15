@@ -204,8 +204,8 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   Another machine with tabs needing approval carries a 16 px pill (`blocked` at 15%, a shield
   and the count in `blocked`). The tooltip: the name, "connecting" or "offline", how many need
   approval and work. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
-- **Other agents** (this fork): below the thread list, the `other-agents` block shows Herdr's
-  `agents` mod (a fork copy in `threads/mods/agents`) — every agent on every machine, grouped by
+- **Other agents** (this fork): below the thread list, the `other-agents` block shows the fork's
+  `other-agents` mod (a copy of Herdr's `agents` in `threads/mods/other-agents`) — every agent on every machine, grouped by
   space (or by priority with its sort button), the agent's machine beside it, a click focusing its
   pane. Its **Sort agents** popup (250 px) also has **Show**: "Hide bots" (a bot's space is
   `herdr-claude-bot-*`) and "Hide agents on this machine" (no `/` in their address), both on by

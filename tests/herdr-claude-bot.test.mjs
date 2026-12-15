@@ -1690,6 +1690,8 @@ ok("a hermes bot: its harness, program, argv by profile, its profile memory fold
   // Hermes takes its prompt with -z (no positional prompt); a named profile goes with -p.
   assert.ok(RULES_HERMES("/b").includes("-- hermes -z \"<task>\""));
   assert.ok(RULES_HERMES("/b", "work").includes("-- hermes -p work -z \"<task>\""));
+  // Hermes sub-agents get --parent (their terminal in .claude/self), so hc wakes the bot when they end.
+  assert.ok(RULES_HERMES("/b").includes('--parent "$(cat /b/.claude/self)"'));
   assert.ok(RULES("/b").includes("hermes -z"));
   // A project on another machine is written <machine>:<path> in Projects, and reads as such.
   const doc2 = starterClaude({ name: "K", purpose: "", projects: ["/local/p", { path: "/home/marcio/x", machine: "macro-c4" }], limit: 3 });

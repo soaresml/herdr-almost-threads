@@ -788,6 +788,8 @@ export async function open(id, cx) {
       await writeRules(b);
       if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
       const address = await startIn(b, hermesArgv(cfg), termNameNow(b, true), tabId(b));
+      // Its terminal: the rules' hc run passes it as --parent (Hermes tool shells have no HC_TERMINAL_ID).
+      await put(`${dir}/.claude/self`, `${bareAddress(address)}\n`, on);
       changed();
       reveal(address, 40, cx, true, 1);
       return;
@@ -866,6 +868,7 @@ async function startChat(b, chat, cx, show = true, index = null) {
   await writeRules(b);
   if (harnessOf(b.cfg) === "hermes") {
     const address = await startIn(b, hermesArgv(b.cfg), termNameNow(b), tabId(b));
+    await put(`${b.dir}/.claude/self`, `${bareAddress(address)}\n`, b.on);
     changed();
     reveal(address, 40, cx, show, index);
     return address;

@@ -40,7 +40,7 @@
         { "id": "sidebar-brand", "type": "block", "size": { "px": 52 }, "window_drag": true, "content": { "mod": "threads-sidebar", "props": { "part": "brand" } } },
         { "id": "bots-engine", "type": "block", "size": { "px": 1 }, "content": { "mod": "herdr-claude-bot", "props": { "part": "engine" } } },
         { "id": "threads", "type": "block", "size": { "weight": 2 }, "content": { "mod": "threads-sidebar" } },
-        { "id": "other-agents", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "agents" } }
+        { "id": "other-agents", "type": "block", "size": { "weight": 1 }, "min": 90, "content": { "mod": "other-agents" } }
       ]
     },
     {
