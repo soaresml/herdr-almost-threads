@@ -428,6 +428,10 @@ list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use 
 
 ## How it behaves
 
+- New sub-agent passes the parent as a bare terminal id (`--parent t14`): the terminal runs on the
+  same machine as that parent, and a prefixed address (`--on lenovo-m4 --parent lenovo-m4/t14`)
+  fails there with `unknown machine "lenovo-m4"` (the target core only knows local ids).
+
 - A live sub-agent's turn ending wakes its parent: threads-sidebar checks the terminals every 3 s
   (`watchChildDone`): a live terminal with a parent whose `program.agent` is set, whose `turn`
   changed and whose status is `done`, gets one `hc send <parent> -- "<hc>t1b name finished its turn.

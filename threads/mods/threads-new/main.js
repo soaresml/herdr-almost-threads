@@ -506,7 +506,10 @@ export default class NewThread extends View {
     // Nothing is required: the agent starts idle, a terminal is hc run with no argv (a shell).
     const name = slug(this.name.value()) || (term ? `shell-${tail}` : `${slug(this.agent) || "agent"}-${tail}`).slice(0, 32);
     const on = th.space.machine;
-    const args = ["run", "--bg", "--keep", "--json", "--parent", lead.address, "--name", name.replace(/-+$/, ""),
+    // The parent lives on the machine the sub-agent runs on: give that machine's own core a bare
+    // terminal id (a prefixed "lenovo-m4/t14" is unknown to it: "this core only runs local terminals").
+    const parent = String(lead.address).slice(String(lead.address).lastIndexOf("/") + 1);
+    const args = ["run", "--bg", "--keep", "--json", "--parent", parent, "--name", name.replace(/-+$/, ""),
       ...(th.cwd ? ["--cwd", th.cwd] : []), ...(on ? ["--on", on] : []), ...(this.notifyLead ? [] : ["--no-notify"]), ...(term ? [] : ["--", ...argv])];
     this.busy = true; cx.notify();
     cx.spawn(async (cx) => {
