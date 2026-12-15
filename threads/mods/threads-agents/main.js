@@ -47,6 +47,9 @@ const RAIL = 17, PAD = 12, ELBOW = 8;
 
 /** An address as this machine's list shows it: a remote one's machine is said elsewhere. */
 const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
+/** The code/id to show and copy for a row: a native sub-agent's id, else the terminal address. */
+const codeOf = (r) => r.native ? (r.nativeId || shortAddress(r.address)) : shortAddress(r.address);
+const shownCode = (r) => { const c = codeOf(r); return r.native && c.length > 16 ? `${c.slice(0, 8)}…` : c; };
 /** hc rm; this computer's prefixed address (lenovo-m4/t1c) is not known to hc, retry bare. */
 const hcRm = (a) => hc(["rm", a]).catch(() => { const b = shortAddress(a); if (b !== a) hc(["rm", b]).catch(() => {}); });
 /** The hide label lives in the terminal's own core: any machine looking at it sees it. */
@@ -187,6 +190,13 @@ export default class Agents extends View {
     cx.notify();
   }
 
+  copyCode(r, cx) {
+    const code = codeOf(r);
+    if (!code) return;
+    cx.write_to_clipboard(code);
+    notify({ title: "Copiado", body: code, level: "info", timeout: 1800 });
+  }
+
   remove(addresses, cx) {
     for (const a of addresses) { unwatch(a); delete this.lines[a]; hcRm(a); }
     if (this.all) this.all = this.all.filter((k) => !addresses.includes(k.address));
@@ -275,9 +285,11 @@ export default class Agents extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).font_medium()
         .text_size(depth === 0 ? 13.5 : slim ? 12.5 : 13).when(depth === 0, (el) => el.font_semibold()).child(label))
       .when(Boolean(chip), (el) => el.child(chip))
-      .when(!slim, (el) => el.child(div().id(`addr-${r.address}`).flex_none().text_size(11).text_color(t.dim)
-        .when(Boolean(r.orphan), (el) => el.tooltip(`Its parent, ${shortAddress(r.missing)}, has ended`))
-        .child(r.orphan ? `${shortAddress(r.address)} · parent ended` : shortAddress(r.address))))
+      .when(!slim, (el) => el.child(div().id(`addr-${r.address}`).flex_none().text_size(11).text_color(t.dim).cursor_pointer()
+        .hover((st) => st.text_color(t.foreground))
+        .tooltip(r.orphan ? `Its parent, ${shortAddress(r.missing)}, has ended` : `${r.native ? "Copy code" : "Copy address"}: ${codeOf(r)}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.copyCode(r, cx); })
+        .child(r.orphan ? `${shortAddress(r.address)} · parent ended` : shownCode(r))))
       .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(s.color)
         .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
         .child(s.text))
@@ -287,7 +299,7 @@ export default class Agents extends View {
       .cursor_pointer().hover((st) => st.border_color(t.input))
       .tooltip(slim && line ? `${line}\n${shortAddress(r.address)} · ${look}` : look)
       .on_click((_e, cx) => {
-        if (native) return this.toggleNative(r, cx);
+        if (native) { this.copyCode(r, cx); return this.toggleNative(r, cx); }
         if (r.ended) return this.toggleTail(r.address, cx);
         if (!r.paneless && r.rawStatus === "done") ackTerminalDone(r.address);
         jumpTo(r.address);
