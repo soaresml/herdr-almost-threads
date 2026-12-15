@@ -192,9 +192,12 @@ export function agentTree(th, ended = [], showHidden = false) {
     ...ended.filter((n) => !isHidden(n)),
   ];
   // Native subagents (Hermes delegate_task, Claude task, …), read from the owner terminal's
-  // labels: read-only rows hung under the terminal/agent that reported them.
+  // labels: read-only rows hung under the terminal/agent that reported them. Only this thread's
+  // terminals: labels belong to their own tab, not to every Agents panel.
+  const inThread = new Set([...th.agents.map((a) => a.address), ...th.subs.map((s) => s.address), ...th.panes.map((p) => p.terminal).filter(Boolean)]);
   const hsByOwner = new Map();
   for (const k of ts) {
+    if (!inThread.has(k.address)) continue;
     for (const d of nativeSubagents(k)) {
       const id = String(d.id ?? "").trim();
       if (!id) continue;
