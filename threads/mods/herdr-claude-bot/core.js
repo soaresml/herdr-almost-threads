@@ -44,7 +44,7 @@ export const base = (p) => (p ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop()
 
 /** The pictures a bot can have: avatars/<id>.png. Ids are plain numbers, so a new set of art can replace
  *  the files without anyone losing their pick. */
-export const AVATARS = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, "0"));
+export const AVATARS = Array.from({ length: 17 }, (_, i) => String(i + 1).padStart(2, "0"));
 /** The tile colours behind a picture. */
 export const TILES = ["#6ea0f5", "#4fc6c0", "#5fd08a", "#f0a35a", "#ef7aa6", "#b391f2", "#8b8b94"];
 const hash = (s) => { let h = 0; for (const ch of s ?? "") h = (h * 31 + ch.codePointAt(0)) >>> 0; return h; };
