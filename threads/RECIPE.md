@@ -429,7 +429,8 @@ list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use 
 - A live sub-agent's turn ending wakes its parent: threads-sidebar checks the terminals every 3 s
   (`watchChildDone`): a live terminal with a parent whose `program.agent` is set, whose `turn`
   changed and whose status is `done`, gets one `hc send <parent> -- "<hc>t1b name finished its turn.
-  Read: hc read t1b</hc>"` (hc only types a note on exit; an interactive agent stays alive after its
+  Read: hc read t1b</hc>"` (bare id when the parent is on this computer: hc here does not resolve
+  this machine's own name; `hc rm` retries bare after a prefixed local address fails) (hc only types a note on exit; an interactive agent stays alive after its
   turn). One note per address per turn; what was already `done` on the first tick is not noted.
 
 ### Looking at an agent

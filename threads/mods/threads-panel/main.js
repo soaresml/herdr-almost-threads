@@ -8,6 +8,9 @@ import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props,
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
 import { openAsPane } from "./actions.js";
 
+/** hc rm; this computer's prefixed address (lenovo-m4/t1b) is not known to hc, retry bare. */
+const hcRm = (a) => hc(["rm", a]).catch(() => { const b = String(a).slice(String(a).lastIndexOf("/") + 1); if (b !== a) hc(["rm", b]).catch(() => {}); });
+
 const BASE = [
   { id: "agents", label: "Agents", icon: "bot" },
   { id: "mentions", label: "Mentions", icon: "at-sign" },
@@ -82,7 +85,7 @@ export default class PanelTabs extends View {
         .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
         .when(st === "done", (el) => el.child(this.button(t, "wb-rm", "trash", "Remove from the list (ends it)", (_e, cx) => {
           run("terminal.kill", { terminal: address }); unwatch(address);
-          cx.timer.after(1200, () => { hc(["rm", address]).catch(() => {}); });
+          cx.timer.after(1200, () => { hcRm(address); });
           notify({ title: "Removed", body: k.name || address, level: "info", timeout: 2000 }); cx.notify();
         }))))
       .when(live && st !== "done", (el) => el

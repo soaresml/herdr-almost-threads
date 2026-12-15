@@ -47,6 +47,8 @@ const RAIL = 17, PAD = 12, ELBOW = 8;
 
 /** An address as this machine's list shows it: a remote one's machine is said elsewhere. */
 const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
+/** hc rm; this computer's prefixed address (lenovo-m4/t1c) is not known to hc, retry bare. */
+const hcRm = (a) => hc(["rm", a]).catch(() => { const b = shortAddress(a); if (b !== a) hc(["rm", b]).catch(() => {}); });
 
 const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
@@ -154,13 +156,13 @@ export default class Agents extends View {
   dropLive(r, label, cx) {
     run("terminal.kill", { terminal: r.address });
     unwatch(r.address);
-    cx.timer.after(1200, () => { hc(["rm", r.address]).catch(() => {}); });
+    cx.timer.after(1200, () => { hcRm(r.address); });
     notify({ title: "Removed", body: label, level: "info", timeout: 2500 });
     cx.notify();
   }
 
   remove(addresses, cx) {
-    for (const a of addresses) { unwatch(a); delete this.lines[a]; hc(["rm", a]).catch(() => {}); }
+    for (const a of addresses) { unwatch(a); delete this.lines[a]; hcRm(a); }
     if (this.all) this.all = this.all.filter((k) => !addresses.includes(k.address));
     cx.notify();
   }

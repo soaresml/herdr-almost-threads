@@ -72,8 +72,10 @@ export default class Sidebar extends View {
       if (prev === undefined || prev === nu || k.status !== "done") continue;
       if (this.doneNoted[k.address] === nu) continue;
       this.doneNoted[k.address] = nu;
-      const name = k.name ? `${k.address} ${k.name}` : k.address;
-      const text = `<hc>${name} finished its turn. Read: hc read ${k.address}</hc>`;
+      // Parent on this computer: bare id (hc here does not resolve this machine's own name).
+      const ref = String(k.parent).includes("/") ? k.address : k.address.slice(k.address.lastIndexOf("/") + 1);
+      const name = k.name ? `${ref} ${k.name}` : ref;
+      const text = `<hc>${name} finished its turn. Read: hc read ${ref}</hc>`;
       cx.spawn(async (cx) => { await hc(["send", k.parent, "--", text]).catch(() => {}); });
     }
   }
