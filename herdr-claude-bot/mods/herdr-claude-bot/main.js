@@ -1008,24 +1008,27 @@ export default class Bots extends View {
         .child(h_flex().flex_wrap().gap(6)
           .child(pill("ag-claude", "Claude Code", this.harness === "claude", (_e, cx) => { this.harness = "claude"; cx.notify(); }))
           .child(pill("ag-hermes", "Hermes", this.harness === "hermes", (_e, cx) => { this.harness = "hermes"; cx.notify(); })))
-        .child(label("Machine"))
+        .child(label("Machine (host of the bot)"))
         .child(h_flex().flex_wrap().gap(6).children(mlist.map((m) => pill(`mc-${m.id ?? "here"}`, m.name, this.machine === m.id, pickMachine(m.id)))))
         .when(this.harness === "hermes", (el) => el.child(label("Hermes profile")).child(h_flex().flex_wrap().gap(6).children(this.profiles.map((p) => pill(`pf-${p}`, p, this.profile === p, (_e, cx) => { this.profile = p; cx.notify(); })))))
         .child(label("What it is for"))
         .child(div().px(10).py(6).rounded(7).border_1().border_color(this.lit === "purpose" ? t.accent : t.border).bg(t.surface)
           .child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
-        .child(label("Projects"))
-        .child(div().mt(-2).text_size(11).text_color(t.dim).child(
-          (this.reach?.length ?? 0) > 0
-            ? "Other machines: only the ones this machine's hc reaches"
-            : "Other machines' projects appear here only when this machine's hc reaches them"))
+        .child(label("Projects of this machine"))
         .child(div().flex().flex_wrap().gap(6)
-          .children(choices.map(chip))
+          .children(choices.filter((c) => !c.machine).map((c) => chip(c, choices.indexOf(c))))
           // The system's folder picker sees this computer only.
           .when(!this.machine, (el) => el.child(h_flex().id("pj-other").h(30).px(10).gap(6).items_center().rounded(15).border_1().border_dashed().border_color(t.border).cursor_pointer().text_size(13).text_color(t.muted)
             .hover((s) => s.text_color(t.foreground).bg(t.hover))
             .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); const proj = { path: p, machine: null }; if (p && !this.projects.some((x) => key(x) === key(proj))) this.projects.push(proj); cx.notify(); }); })
             .child(icon("plus", 13)).child("Other folder…"))))
+        .child(div().mt(6).text_size(12.5).font_medium().text_color(t.muted).child("Projects of other machines"))
+        .child(div().mt(-2).text_size(11).text_color(t.dim).child(
+          (this.reach?.length ?? 0) > 0
+            ? "Only the ones this machine's hc reaches (hc machine ls)"
+            : "Only when this machine's hc reaches other machines (hc machine ls)"))
+        .when(choices.some((c) => c.machine), (el) => el.child(div().flex().flex_wrap().gap(6)
+          .children(choices.filter((c) => c.machine).map((c) => chip(c, choices.indexOf(c))))))
         // 6: the limit reads as the line it writes.
         .child(h_flex().mt(6).gap(8).items_center().text_size(13).text_color(t.muted)
           .child("Up to")

@@ -121,11 +121,11 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   then each folder in `~/.hermes/profiles` of that machine, read by bots.js `profilesOn`).
   A click on the face opens the picker over the form (it doesn't push it down): 16 pictures as 38 px
   tiles, then 7 tile colours; picking a picture, a click outside or Escape closes it. Then "What it is
-  for" (3 to 6 lines), "Projects" (the machine's Herdr spaces as 30 px chips with the sidebar's
-  badge, ticked when chosen, and — only when that machine's `hc machine ls` reaches other machines —
-  their spaces too, prefixed `<machine>:` and written `<machine>:<path>` in Projects; a line under
-  the label says so; "Other folder…" for any other on this computer; the bots' own space isn't
-  offered), and
+  for" (3 to 6 lines), "Projects of this machine" (the machine's Herdr spaces as 30 px chips with the
+  sidebar's badge, ticked when chosen; "Other folder…" for any other on this computer; the bots' own
+  space isn't offered), "Projects of other machines" (only when that machine's `hc machine ls`
+  reaches other machines: their spaces as chips, prefixed `<machine>:` and written `<machine>:<path>`
+  in Projects; a line under the label says so), and
   "Up to − n + sub-agents at once" (1 to 9). Labels are 12.5 px in `muted`, not capitals. On the
   right, 320 px on `surface`: the CLAUDE.md (AGENTS.md for a Hermes bot) the bot starts with, as it will be written, with the part
   being filled in lit (2 px `accent` line, `accent` at 12%). Footer: "Ctrl+Enter makes it", Cancel,
