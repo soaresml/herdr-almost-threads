@@ -292,9 +292,13 @@ Right of that:
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
     closed elsewhere) were ended on purpose: they never show and their records are removed. A
-    New sub-agent button at the bottom. The watch bar: Keep as a pane in this tab (`square-terminal`), Stop, and × "Back to
-    Agents (it keeps running)": closing the shown one goes to the next watched one still
-    running, else back to Agents (`unwatch` reads the slot itself); one that ends does the same.
+    New sub-agent button at the bottom. A live one's watch bar: Keep as a pane in this tab
+    (`square-terminal`), Stop (kills it and removes its record, hc rm), and × "Back to Agents (it
+    keeps running)". A watched one that ended by itself (`state` not `live`) shows Done / Exited N
+    / Stopped and a trash "Remove from the list (hc rm)" instead of Stop/Keep (× is "Back to
+    Agents"): its record and screen stay, as in the Agents list. Closing the shown one goes to the
+    next watched one still running, else back to Agents (`unwatch` reads the slot itself); one
+    removed does the same.
   - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
     newest first, each row 40 px with an icon, a name and a dim second line:
     Agents & terminals (live addresses like `t5s` and `hc run --name` names the agents printed:
