@@ -51,6 +51,7 @@ const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
 const hcRm = (a) => hc(["rm", a]).catch(() => { const b = shortAddress(a); if (b !== a) hc(["rm", b]).catch(() => {}); });
 /** The hide label lives in the terminal's own core: any machine looking at it sees it. */
 const hcHide = (a) => hc(["label", a, "threads.hidden=1"]).catch(() => { const b = shortAddress(a); if (b !== a) return hc(["label", b, "threads.hidden=1"]); });
+const hcUnhide = (a) => hc(["label", a, "threads.hidden="]).catch(() => { const b = shortAddress(a); if (b !== a) return hc(["label", b, "threads.hidden="]); });
 
 const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
@@ -73,6 +74,7 @@ export default class Agents extends View {
     this.readAs = {}; // address -> its status when its line was read
     this.stopping = null; // address waiting for its second click
     this.folded = new Set(); // addresses whose branch is folded away
+    this.showHidden = false; // whether the ×ed sub-agents are shown dimmed in this tab
     this.tall = {}; // address (or rail-address) -> its measured height, to end a rail at its last dot
     if (checking()) return;
     cx.timer.every(3500, (cx) => this.poll(cx));
@@ -106,8 +108,8 @@ export default class Agents extends View {
 
   poll(cx) {
     if (!this.shown() || this.polling) return;
-    const th = currentThread();
-    const rows = agentTree(th, this.endedRows(th));
+    const th = currentThread(threads(this.showHidden));
+    const rows = agentTree(th, this.endedRows(th), this.showHidden);
     // Working ones every time; the rest once, and again when their status changes (one read
     // while it worked would keep its spinner line) (an ended one: once).
     const due = rows.filter((r) => r.status === "working" || !(r.address in this.lines) || this.readAs[r.address] !== r.status).slice(0, 8);
@@ -176,6 +178,15 @@ export default class Agents extends View {
     cx.notify();
   }
 
+  /** Unhide a sub-agent that was ×ed (it keeps running): drop the map entry and its label. */
+  unhideAgent(address, cx) {
+    const h = { ...(shared("threads.hiddenAgents") ?? {}) };
+    delete h[address];
+    setShared("threads.hiddenAgents", h);
+    hcUnhide(address);
+    cx.notify();
+  }
+
   remove(addresses, cx) {
     for (const a of addresses) { unwatch(a); delete this.lines[a]; hcRm(a); }
     if (this.all) this.all = this.all.filter((k) => !addresses.includes(k.address));
@@ -235,7 +246,8 @@ export default class Agents extends View {
     // an ended one (it ends the agent first, then its record); Stop is only for a working one.
     const settled = doneRaw;
     const nativeDone = native && r.status !== "working";
-    const hasButtons = (!native && ((r.paneless && !r.ended) || Boolean(r.ended))) || nativeDone;
+    const hiddenShown = Boolean(this.showHidden && r.hidden);
+    const hasButtons = (!native && ((r.paneless && !r.ended) || Boolean(r.ended))) || nativeDone || hiddenShown;
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
       .when(!native && r.paneless && !r.ended && !settled, (el) => el
@@ -247,8 +259,9 @@ export default class Agents extends View {
             .child("Stop?")
           : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
       .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
-      .when(settled, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (it keeps running)", (cx) => this.hideAgent(r.address, cx))))
-      .when(nativeDone, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list", (cx) => this.hideNative(r.address, cx))));
+      .when(settled && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (it keeps running; Show hidden brings it back)", (cx) => this.hideAgent(r.address, cx))))
+      .when(nativeDone && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (Show hidden brings it back)", (cx) => this.hideNative(r.address, cx))))
+      .when(hiddenShown, (el) => el.child(this.action(t, `un-${r.address}`, "undo-2", "Show it in the list again (unhide)", (cx) => this.unhideAgent(r.address, cx))));
     // What this tab's main agent started: a chip that folds them (a sub-agent's are few, on its rail).
     const chip = r.root && r.kids.length > 0 && h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)
       .bg(t.raised).text_size(11.5).text_color(t.muted).hover((st) => st.text_color(t.foreground))
@@ -269,7 +282,7 @@ export default class Agents extends View {
         .child(s.text))
       .when(slim && hasButtons, (el) => el.child(buttons));
     return v_flex().id(`agc-${r.address}`).relative().px(10).py(slim ? 4 : 8).gap(3).rounded(8).border_1()
-      .border_color(r.focused || depth === 0 ? t.input : t.border).bg(depth === 0 ? t.popover : t.surface).when(Boolean(r.ended), (el) => el.opacity(0.6))
+      .border_color(r.focused || depth === 0 ? t.input : t.border).bg(depth === 0 ? t.popover : t.surface).when(Boolean(r.ended || hiddenShown), (el) => el.opacity(0.6))
       .cursor_pointer().hover((st) => st.border_color(t.input))
       .tooltip(slim && line ? `${line}\n${shortAddress(r.address)} · ${look}` : look)
       .on_click((_e, cx) => (native ? this.toggleNative(r, cx) : r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
@@ -327,22 +340,30 @@ export default class Agents extends View {
 
   render() {
     const t = theme();
-    const th = currentThread(threads());
-    // Hidden ones (× on a Done one that is still alive) and what hangs under them stay out.
-    const hidden = shared("threads.hiddenAgents") ?? {};
+    // Include the ×ed ones to count them and, when Show hidden is on, list them dimmed.
+    const th = currentThread(threads(true));
+    const allRows = agentTree(th, this.endedRows(th), true);
     const gone = new Set();
-    const rows = agentTree(th, this.endedRows(th)).filter((r) => {
-      if (hidden[r.address] || (r.parent && gone.has(r.parent))) { gone.add(r.address); return false; }
+    const rows = allRows.filter((r) => {
+      if (!this.showHidden) {
+        if (r.hidden || (r.parent && gone.has(r.parent))) { gone.add(r.address); return false; }
+      }
       return true;
     });
+    const hiddenCount = allRows.filter((r) => r.hidden).length;
     const lead = th?.lead;
     const done = rows.filter((r) => r.ended).map((r) => r.address);
     return v_flex().size_full().min_h(0).bg(t.canvas)
       .child(v_flex().id("agents-list").flex_1().min_h(0).p(10).gap(8).overflow_y_scrollbar()
-        .when(done.length > 1, (el) => el.child(h_flex().flex_none().justify_end()
-          .child(h_flex().id("clear-ended").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
+        .when(done.length > 1 || hiddenCount > 0, (el) => el.child(h_flex().flex_none().justify_end().gap(6)
+          .when(hiddenCount > 0, (el) => el.child(h_flex().id("show-hidden").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .tooltip(this.showHidden ? "Hide them again (they keep running)" : "Show hidden sub-agents: × hides from the list but keeps them running")
+            .on_click((_e, cx) => { this.showHidden = !this.showHidden; cx.notify(); })
+            .child(icon(this.showHidden ? "eye-off" : "eye", 11)).child(this.showHidden ? `Hide hidden (${hiddenCount})` : `Show hidden (${hiddenCount})`)))
+          .when(done.length > 1, (el) => el.child(h_flex().id("clear-ended").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove the ones that ended from the list")
-            .on_click((_e, cx) => this.remove(done, cx)).child(icon("x", 11)).child(`Clear ended (${done.length})`))))
+            .on_click((_e, cx) => this.remove(done, cx)).child(icon("x", 11)).child(`Clear ended (${done.length})`)))))
         .when(!rows.length, (el) => el.child(v_flex().py(30).gap(8).items_center().text_color(t.dim)
           .child(icon("bot", 26)).child(div().text_size(13).child("No agents in this tab"))
           .child(div().text_size(12).text_center().child("Start one with New sub-agent, or an agent here can run hc run --bg."))))

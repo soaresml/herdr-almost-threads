@@ -129,13 +129,13 @@ export function strays(ts = terminals()) {
   return placement(ts).strays.map((s) => ({ ...s, k: term.get(s.address) })).filter((s) => s.k);
 }
 
-/** Every tab as a thread, in space then tab order. */
-export function threads() {
+/** Every tab as a thread, in space then tab order. `showHidden` keeps the ×ed ones in. */
+export function threads(showHidden = false) {
   const sp = spaces(), ps = panes(), tsAll = terminals(), allAg = agents();
   const hiddenAddr = new Set(tsAll.filter(isHidden).map((k) => k.address));
   for (const a of allAg) if ((shared("threads.hiddenAgents") ?? {})[a.address]) hiddenAddr.add(a.address);
-  const ts = tsAll.filter((k) => !hiddenAddr.has(k.address));
-  const ag = allAg.filter((a) => !hiddenAddr.has(a.address));
+  const ts = showHidden ? tsAll : tsAll.filter((k) => !hiddenAddr.has(k.address));
+  const ag = showHidden ? allAg : allAg.filter((a) => !hiddenAddr.has(a.address));
   const term = new Map(ts.map((k) => [k.address, k]));
   // Sub-agents and terminals started under the tab's agents (live ones: the Agents tab finds the
   // ended ones with hc ls --all), and those whose parent ended, back in their home tab (orphan).
@@ -146,8 +146,8 @@ export function threads() {
     if (!at) continue;
     if (!subsByTab.has(at.tab)) subsByTab.set(at.tab, []);
     subsByTab.get(at.tab).push({
-      address: k.address, parent: k.parent, name: k.name || k.template || null,
-      status: kidStatus(k.status), raw: k.status, program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
+      address: k.address, parent: k.parent, name: k.name || k.template || null, hidden: Boolean(isHidden(k)),
+      status: kidStatus(k.status), raw: k.status, turn: k.turn ?? k.reported ?? 0, program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
       title: k.report?.title ?? null, argv: k.argv ?? null, orphan: at.orphan, missing: at.missing,
     });
   }
@@ -182,9 +182,9 @@ export function currentThread(list = threads()) {
 
 /** Sub-agent tree under a thread: its agents with panes first, each followed by what it started.
  *  `ended`: more nodes (ones that ended, from hc ls --all), placed under their parents too. */
-export function agentTree(th, ended = []) {
+export function agentTree(th, ended = [], showHidden = false) {
   if (!th) return [];
-  const ts = terminals().filter((k) => !isHidden(k));
+  const ts = showHidden ? terminals() : terminals().filter((k) => !isHidden(k));
   const term = new Map(ts.map((k) => [k.address, k]));
   const nodes = [
     ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
@@ -209,6 +209,7 @@ export function agentTree(th, ended = []) {
         nativeGoal: d.goal || "", nativeSummary: d.summary || "", nativeParent: d.parent_id || "",
         nativeModel: d.model || "", nativeEffort: d.effort || "",
         nativeOwner: k.address, nativeStarted: d.started ?? null, nativeDuration: d.duration_ms ?? null,
+        hidden: Boolean(isHidden({ address }) || (shared("threads.hiddenAgents") ?? {})[address]),
       };
       nodes.push(node);
     }
