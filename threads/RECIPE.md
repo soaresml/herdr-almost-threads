@@ -431,6 +431,13 @@ list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use 
 
 ## How it behaves
 
+- Native subagents (a harness's own children, not `hc run` terminals) arrive as
+  `herdr.subagent.<id>` labels on the owner terminal (adapters in `~/teste/herdr-subagents`,
+  protocol in `docs/labels.md`). `agentTree` turns each label into a read-only node hung under
+  that terminal (nested by `parent_id`); the Agents tab draws them like the others, with Failed /
+  Interrupted statuses, no buttons, and a click showing task + summary (`toggleNative`). Hidden by
+  the same `isHidden`.
+
 - Closing the side panel by hand (its ×, the header's panel toggle, the details' toggles) sets
   `threads.panel.hiddenByUser`: a click on a bot still switches to its tab, but does not reopen
   the panel (`panelClosedByUser()` in the sidebar's showBot / chat rows). Any explicit open

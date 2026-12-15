@@ -20,6 +20,19 @@ export const machineName = (m) => m ?? "This computer";
 /** Hidden from the lists: the × on a Done sub-agent (label in the terminal's own core, so every
  *  machine sees it) or the local threads.hiddenAgents map for the instant before the label lands. */
 export const isHidden = (k) => Boolean(k?.labels?.["threads.hidden"]) || Boolean((shared("threads.hiddenAgents") ?? {})[k?.address]);
+/** Native subagents reported by a harness adapter (label `herdr.subagent.<id>` = JSON doc, see
+ *  herdr-subagents/docs/labels.md): parsed docs, ordered by start time. */
+export function nativeSubagents(k) {
+  const out = [];
+  for (const [key, raw] of Object.entries(k?.labels ?? {})) {
+    if (!key.startsWith("herdr.subagent.")) continue;
+    try {
+      const d = JSON.parse(raw);
+      if (d && typeof d === "object") out.push({ key, ...d });
+    } catch { /* an old or foreign value: ignore */ }
+  }
+  return out.sort((a, b) => (a.started ?? 0) - (b.started ?? 0));
+}
 /** "ready", "loading" or "unavailable" (asleep, offline, needs a login). */
 export const machineState = (m) => (m ? machines().find((k) => k.name === m)?.layout ?? "ready" : "ready");
 
@@ -178,6 +191,32 @@ export function agentTree(th, ended = []) {
     ...th.subs.filter((n) => !isHidden(n)),
     ...ended.filter((n) => !isHidden(n)),
   ];
+  // Native subagents (Hermes delegate_task, Claude task, …), read from the owner terminal's
+  // labels: read-only rows hung under the terminal/agent that reported them.
+  const hsByOwner = new Map();
+  for (const k of ts) {
+    for (const d of nativeSubagents(k)) {
+      const id = String(d.id ?? "").trim();
+      if (!id) continue;
+      const ownerKey = `${k.address}\u0000${id}`;
+      const address = `hs/${k.address}/${id}`;
+      hsByOwner.set(ownerKey, address);
+      const node = {
+        address, parent: k.address, name: d.goal || d.role || id, title: null,
+        status: d.status === "done" ? "done" : d.status === "failed" ? "failed" : d.status === "interrupted" ? "interrupted" : "working",
+        program: { name: d.harness || "native", agent: true }, agent: true, paneless: true, pane: null,
+        native: true, nativeId: id, nativeHarness: d.harness || "native", nativeRole: d.role || "",
+        nativeGoal: d.goal || "", nativeSummary: d.summary || "", nativeParent: d.parent_id || "",
+        nativeOwner: k.address, nativeStarted: d.started ?? null, nativeDuration: d.duration_ms ?? null,
+      };
+      nodes.push(node);
+    }
+  }
+  for (const n of nodes) {
+    if (!n.native || !n.nativeParent) continue;
+    const p = hsByOwner.get(`${n.nativeOwner}\u0000${n.nativeParent}`);
+    if (p) n.parent = p;
+  }
   const known = new Set(nodes.map((n) => n.address));
   const kids = new Map();
   const tops = [];

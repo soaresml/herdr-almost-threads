@@ -56,6 +56,8 @@ const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
   blocked: (t) => ({ text: "Needs you", color: t.blocked }),
   done: (t) => ({ text: "Done", color: t.done }),
+  failed: (t) => ({ text: "Failed", color: t.blocked }),
+  interrupted: (t) => ({ text: "Interrupted", color: t.dim }),
   idle: (t) => ({ text: "Idle", color: t.dim }),
 };
 
@@ -171,6 +173,18 @@ export default class Agents extends View {
     cx.notify();
   }
 
+  /** A native subagent (from the owner terminal's herdr.subagent.* labels): its task and result. */
+  toggleNative(r, cx) {
+    if (this.tail?.address === r.address) { this.tail = null; cx.notify(); return; }
+    const st = r.status === "working" ? "Working" : r.status === "done" ? "Done" : r.status === "failed" ? "Failed" : r.status === "interrupted" ? "Interrupted" : r.status;
+    const lines = [`${r.nativeHarness} · ${r.nativeRole || "subagent"} · ${st}`];
+    if (r.nativeGoal) lines.push(`Task: ${r.nativeGoal}`);
+    if (r.nativeSummary) lines.push("", r.nativeSummary);
+    if (r.nativeDuration) lines.push(`(${(r.nativeDuration / 1000).toFixed(1)}s)`);
+    this.tail = { address: r.address, text: lines.join("\n") };
+    cx.notify();
+  }
+
   /** An ended one's last lines, in its card: read once when the eye opens them. */
   toggleTail(address, cx) {
     if (this.tail?.address === address) { this.tail = null; cx.notify(); return; }
@@ -188,23 +202,24 @@ export default class Agents extends View {
    *  Below the top, but for the last on its rail, a branch from the rail to its first row (the
    *  card's own, fixed in size: nothing to stretch). */
   card(t, r, depth, last = false) {
-    const s = r.ended ? ended(r, t) : (r.paneless && r.raw === "done" ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
+    const native = Boolean(r.native);
+    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (r.paneless && r.raw === "done" ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
-    const tail = r.ended && this.tail?.address === r.address ? this.tail : null;
+    const tail = (r.ended || native) && this.tail?.address === r.address ? this.tail : null;
     const label = this.label(r);
     const said = this.lines[r.address];
-    const line = (said && said !== label ? said : "") || where;
+    const line = native ? (r.status === "working" ? "Working…" : (r.nativeSummary || r.nativeGoal || "")) : (said && said !== label ? said : "") || where;
     const stopping = this.stopping === r.address;
     const folded = this.folded.has(r.address);
     const slim = depth >= 2;
     const mid = slim ? 17 : 19; // the middle of its first row
-    const look = r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
+    const look = native ? (tail ? "Hide its task" : "Its task") : r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
     // A live sub-agent whose turn ended (pi, Claude… stay alive) is Done: the same × that removes
     // an ended one (it ends the agent first, then its record); Stop is only for a working one.
-    const settled = Boolean(r.paneless && !r.ended && r.raw === "done");
-    const hasButtons = (r.paneless && !r.ended) || Boolean(r.ended);
+    const settled = Boolean(!native && r.paneless && !r.ended && r.raw === "done");
+    const hasButtons = !native && ((r.paneless && !r.ended) || Boolean(r.ended));
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
       .when(r.paneless && !r.ended && !settled, (el) => el
@@ -240,7 +255,7 @@ export default class Agents extends View {
       .border_color(r.focused || depth === 0 ? t.input : t.border).bg(depth === 0 ? t.popover : t.surface).when(Boolean(r.ended), (el) => el.opacity(0.6))
       .cursor_pointer().hover((st) => st.border_color(t.input))
       .tooltip(slim && line ? `${line}\n${shortAddress(r.address)} · ${look}` : look)
-      .on_click((_e, cx) => (r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
+      .on_click((_e, cx) => (native ? this.toggleNative(r, cx) : r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
       // On its rail: a branch to its first row, from the rail's right edge (the last one's is the
       // rail's own corner, drawn by branch()).
       .when(depth > 0 && !last, (el) => el.child(div().absolute().left(-PAD).top(mid - 1).w(PAD).h(2).bg(t.input)))
