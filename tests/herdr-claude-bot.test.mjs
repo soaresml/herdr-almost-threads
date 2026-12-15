@@ -1684,6 +1684,9 @@ ok("a hermes bot: its harness, program, argv by profile, its profile memory fold
   assert.equal((once.match(/herdr-claude-bot:rules/g) ?? []).length, 1);
   // Claude keeps its own rules.
   assert.ok(RULES("/b").includes("## Memory"));
+  // Both rule sets say how to reach other machines the hc can see.
+  assert.ok(RULES("/b").includes("hc run --on <machine>"));
+  assert.ok(RULES_HERMES("/b").includes("hc run --on <machine>") && RULES_HERMES("/b").includes("hc exec --on <machine>"));
   // The New bot dialog shows the folder on the machine picked (its home when known).
   assert.equal(botPath(null, null, ""), "~/.herdr-claude-bot/bots/…");
   assert.equal(botPath(null, null, "dev"), "~/.herdr-claude-bot/bots/dev");
