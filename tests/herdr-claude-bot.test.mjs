@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, freeTermName, chatLabel, freeNum, mainName, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, resumeOf, runningSessions, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { botPath, harnessOf, programOf, hermesHomeOf, hermesMemDir, hermesArgv, withRules, personaOf, RULES_HERMES, slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { parseHcMachines, botPath, harnessOf, programOf, hermesHomeOf, hermesMemDir, hermesArgv, withRules, personaOf, RULES_HERMES, slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -1687,6 +1687,13 @@ ok("a hermes bot: its harness, program, argv by profile, its profile memory fold
   // Both rule sets say how to reach other machines the hc can see.
   assert.ok(RULES("/b").includes("hc run --on <machine>"));
   assert.ok(RULES_HERMES("/b").includes("hc run --on <machine>") && RULES_HERMES("/b").includes("hc exec --on <machine>"));
+  // A project on another machine is written <machine>:<path> in Projects, and reads as such.
+  const doc2 = starterClaude({ name: "K", purpose: "", projects: ["/local/p", { path: "/home/marcio/x", machine: "macro-c4" }], limit: 3 });
+  assert.ok(doc2.includes("- /local/p\n- macro-c4:/home/marcio/x\n"));
+  assert.deepEqual(projectsOf(doc2), ["/local/p"]);
+  // The machines a machine's hc reaches: connected ones from `hc machine ls`.
+  assert.deepEqual(parseHcMachines(JSON.stringify({ machines: [{ name: "macro-c4", state: "connected" }, { name: "nitro-m4", state: "offline" }] })), ["macro-c4"]);
+  assert.deepEqual(parseHcMachines(""), []);
   // The New bot dialog shows the folder on the machine picked (its home when known).
   assert.equal(botPath(null, null, ""), "~/.herdr-claude-bot/bots/…");
   assert.equal(botPath(null, null, "dev"), "~/.herdr-claude-bot/bots/dev");

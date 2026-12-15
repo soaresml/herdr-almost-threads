@@ -9,6 +9,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
 import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, machines } from "herdr";
 import * as B from "./bots.js";
+/** A project picked in the New bot dialog: its machine (null: the bot's own) and its folder there. */
+const projKey = (p) => `${p?.machine ?? ""}|${String(p?.path ?? p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
 import * as M from "./memory.js";
 import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime, faceDot } from "./core.js";
 import { linked } from "./links.js";
@@ -220,12 +222,12 @@ export default class Bots extends View {
       this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
       this.purpose.set_auto_grow(3, 6);
       this.projects = []; this.limit = 3;
-      this.harness = "claude"; this.profile = "default"; this.profiles = ["default"];
+      this.harness = "claude"; this.profile = "default"; this.profiles = ["default"]; this.reach = null;
       // Its handle: its folder and terminal name, checked against those taken as it is typed.
       this.handleIn = InputState.new({ placeholder: "e.g. docs-bot" });
       this.taken = { taken: [], terms: [] };
       if (!checking()) cx.spawn(async (cx) => { this.taken = await B.takenHandles(this.machine); cx.notify(); });
-      if (!checking()) this.loadProfiles(cx);
+      if (!checking()) { this.loadProfiles(cx); this.loadReach(cx); }
       // A picture picked at random, to change with a click on it.
       this.look = { avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: TILES[Math.floor(Math.random() * TILES.length)] };
       // The part of CLAUDE.md being filled in lights up on the right.
@@ -901,16 +903,34 @@ export default class Bots extends View {
     });
   }
 
-  /** The folders to offer as projects: the Herdr spaces of the machine it is made on, then any other folder picked. */
+  /** The machines the bot's machine's hc reaches (for offering their projects too). */
+  loadReach(cx) {
+    this.reach = null;
+    cx.spawn(async (cx) => {
+      const names = await B.reachableFrom(this.machine).catch(() => []);
+      this.reach = names.filter((n) => n && n !== this.machine);
+      cx.notify();
+    });
+  }
+
+  /** The folders to offer as projects: the Herdr spaces of the machine it is made on (and, when its hc
+   *  reaches other machines, those machines' spaces, marked <machine>:<path>), then any other folder picked. */
   projectChoices() {
-    const key = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    const out = [], seen = new Set(), own = B.root(this.machine);
+    const pathKey = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const key = projKey, out = [], seen = new Set(), own = B.root(this.machine), reach = new Set(this.reach ?? []);
     for (const sp of spaces()) {
-      // Not that machine's, or the bots' own space (its folder is under ~/.herdr-claude-bot).
-      if ((sp.machine ?? null) !== this.machine || !sp.folder || seen.has(key(sp.folder)) || (own && key(sp.folder).startsWith(key(own)))) continue;
-      seen.add(key(sp.folder)); out.push({ path: sp.folder, name: sp.name });
+      const m = sp.machine ?? null;
+      if (!sp.folder) continue;
+      if (m === this.machine) {
+        // Not the bots' own space (its folder is under ~/.herdr-claude-bot).
+        if ((own && pathKey(sp.folder).startsWith(pathKey(own))) || seen.has(key({ path: sp.folder, machine: null }))) continue;
+        seen.add(key({ path: sp.folder, machine: null })); out.push({ path: sp.folder, name: sp.name, machine: null });
+      } else if (reach.has(m)) {
+        if (seen.has(key({ path: sp.folder, machine: m }))) continue;
+        seen.add(key({ path: sp.folder, machine: m })); out.push({ path: sp.folder, name: sp.name, machine: m });
+      }
     }
-    for (const p of this.projects) if (!seen.has(key(p))) { seen.add(key(p)); out.push({ path: p, name: base(p) }); }
+    for (const p of this.projects) { const k = key(p); if (!seen.has(k)) { seen.add(k); out.push({ path: p.path, name: base(p.path), machine: p.machine ?? null }); } }
     return { out, key };
   }
 
@@ -941,7 +961,7 @@ export default class Bots extends View {
       if (this.machine === m) return;
       this.machine = m; this.taken = { taken: [], terms: [] }; this.projects = []; this.lit = "machine";
       cx.spawn(async (cx) => { this.taken = await B.takenHandles(this.machine); cx.notify(); });
-      this.loadProfiles(cx);
+      this.loadProfiles(cx); this.loadReach(cx);
       cx.notify();
     };
     const step = (id, text, by) => div().id(id).w(22).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
@@ -950,14 +970,15 @@ export default class Bots extends View {
     const { out: choices, key } = this.projectChoices();
     const picked = new Set(this.projects.map(key));
     const chip = (c, n) => {
-      const on = picked.has(key(c.path));
-      return h_flex().id(`pj-${n}`).h(30).pl(6).pr(10).gap(7).items_center().rounded(15).border_1().cursor_pointer().text_size(13).tooltip(c.path)
+      const on = picked.has(key(c));
+      return h_flex().id(`pj-${n}`).h(30).pl(6).pr(10).gap(7).items_center().rounded(15).border_1().cursor_pointer().text_size(13).tooltip(c.machine ? `${c.machine}:${c.path}` : c.path)
         .border_color(on ? t.accent + "66" : t.border).bg(on ? t.accent + "1f" : t.surface).hover((s) => s.border_color(t.accent + "99"))
         .on_click((_e, cx) => {
-          this.projects = on ? this.projects.filter((p) => key(p) !== key(c.path)) : [...this.projects, c.path];
+          this.projects = on ? this.projects.filter((p) => key(p) !== key(c)) : [...this.projects, { path: c.path, machine: c.machine }];
           this.lit = "projects"; cx.notify();
         })
         .when(on, (el) => el.child(div().size(14).rounded(7).bg(t.accent).flex().items_center().justify_center().child(icon("check", 9, t.background))))
+        .when(Boolean(c.machine), (el) => el.child(div().text_size(11).text_color(t.dim).child(`${c.machine}:`)))
         .child(badge(c.name)).child(div().max_w(180).truncate().child(c.name));
     };
     // Wrong (and not empty): the field turns red and says why, in place of where it will be.
@@ -994,12 +1015,16 @@ export default class Bots extends View {
         .child(div().px(10).py(6).rounded(7).border_1().border_color(this.lit === "purpose" ? t.accent : t.border).bg(t.surface)
           .child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
         .child(label("Projects"))
+        .child(div().mt(-2).text_size(11).text_color(t.dim).child(
+          (this.reach?.length ?? 0) > 0
+            ? "Other machines: only the ones this machine's hc reaches"
+            : "Other machines' projects appear here only when this machine's hc reaches them"))
         .child(div().flex().flex_wrap().gap(6)
           .children(choices.map(chip))
           // The system's folder picker sees this computer only.
           .when(!this.machine, (el) => el.child(h_flex().id("pj-other").h(30).px(10).gap(6).items_center().rounded(15).border_1().border_dashed().border_color(t.border).cursor_pointer().text_size(13).text_color(t.muted)
             .hover((s) => s.text_color(t.foreground).bg(t.hover))
-            .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); if (p && !this.projects.some((x) => key(x) === key(p))) this.projects.push(p); cx.notify(); }); })
+            .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); const proj = { path: p, machine: null }; if (p && !this.projects.some((x) => key(x) === key(proj))) this.projects.push(proj); cx.notify(); }); })
             .child(icon("plus", 13)).child("Other folder…"))))
         // 6: the limit reads as the line it writes.
         .child(h_flex().mt(6).gap(8).items_center().text_size(13).text_color(t.muted)

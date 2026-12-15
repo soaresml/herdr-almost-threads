@@ -69,6 +69,14 @@ export function botPath(on, w, handle) {
   const p = `${w.home}/.herdr-claude-bot/bots/${h}`;
   return `${on}: ${w.windows ? p.replace(/\//g, "\\") : p}`;
 }
+/** The connected machine names in `hc machine ls` output (JSON). */
+export function parseHcMachines(stdout) {
+  try {
+    const j = JSON.parse(String(stdout ?? "").trim());
+    return (j?.machines ?? []).filter((m) => m?.name && (!m.state || m.state === "connected")).map((m) => m.name);
+  } catch { return []; }
+}
+
 /** The harness a bot runs: "claude" (default) or "hermes". */
 export const harnessOf = (cfg) => (cfg?.harness === "hermes" ? "hermes" : "claude");
 /** Herdr's program key for a bot's agent: "claude" or "hermes". */
@@ -245,8 +253,9 @@ You are a long-running bot in Herdr. This folder is yours: CLAUDE.md says who yo
   More work in that project goes to the same one: hc send <name> "<task>". Start another only to work in parallel or on something unrelated.
 - A task says what to do, how to check it, and "end with: what changed, how you checked it, what you learned".
 - Other machines: hc machine ls lists the machines this computer's hc reaches. A project on one of
-  them runs there with --on: hc run --on <machine> --bg --keep --name <name> --cwd "<path there>" -- claude "<task>"
-  (or codex), hc send <name> "<task>"; read or run commands there with hc exec --on <machine> "<command>".
+  them is listed under Projects as <machine>:<path> (that path is on that machine); run work there with
+  --on: hc run --on <machine> --bg --keep --name <name> --cwd "<path there>" -- claude "<task>" (or codex),
+  hc send <name> "<task>"; read or run commands there with hc exec --on <machine> "<command>".
 - Two sub-agents changing one repository at once each get their own git worktree.
 - When one finishes, look at the diff and test results yourself before calling it done.
 - Don't write a project's CLAUDE.md or AGENTS.md unless the person asks.
@@ -279,8 +288,9 @@ You are a long-running Hermes bot in Herdr. This folder is yours: AGENTS.md says
   More work in that project goes to the same one: hc send <name> "<task>". Start another only to work in parallel or on something unrelated.
 - A task says what to do, how to check it, and "end with: what changed, how you checked it, what you learned".
 - Other machines: hc machine ls lists the machines this computer's hc reaches. A project on one of
-  them runs there with --on: hc run --on <machine> --bg --keep --name <name> --cwd "<path there>" -- hermes "<task>"
-  (or claude/codex), hc send <name> "<task>"; read or run commands there with hc exec --on <machine> "<command>".
+  them is listed under Projects as <machine>:<path> (that path is on that machine); run work there with
+  --on: hc run --on <machine> --bg --keep --name <name> --cwd "<path there>" -- hermes "<task>" (or claude/codex),
+  hc send <name> "<task>"; read or run commands there with hc exec --on <machine> "<command>".
 - Two sub-agents changing one repository at once each get their own git worktree.
 - When one finishes, look at the diff and test results yourself before calling it done.
 - Don't write a project's CLAUDE.md or AGENTS.md unless the person asks.
@@ -315,7 +325,8 @@ export function personaOf(doc) {
 }
 /** A new bot's CLAUDE.md: who it is. The person and the bot change it later. */
 export function starterClaude({ name, purpose, projects, limit }) {
-  return `# ${name}\n\n${purpose.trim() || "Plans work, hands it to sub-agents and checks it."}\n\n## Projects\n\n${projects.length ? projects.map((p) => `- ${p}`).join("\n") : "- (none yet)"}\n\n## Limits\n\n- At most ${limit} sub-agents at once.\n`;
+  const line = (p) => { const o = typeof p === "string" ? { path: p, machine: null } : p; return `- ${o.machine ? `${o.machine}:` : ""}${o.path}`; };
+  return `# ${name}\n\n${purpose.trim() || "Plans work, hands it to sub-agents and checks it."}\n\n## Projects\n\n${projects.length ? projects.map(line).join("\n") : "- (none yet)"}\n\n## Limits\n\n- At most ${limit} sub-agents at once.\n`;
 }
 
 /** The folders under Projects in CLAUDE.md. */
