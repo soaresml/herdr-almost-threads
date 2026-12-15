@@ -207,6 +207,7 @@ export function agentTree(th, ended = []) {
         program: { name: d.harness || "native", agent: true }, agent: true, paneless: true, pane: null,
         native: true, nativeId: id, nativeHarness: d.harness || "native", nativeRole: d.role || "",
         nativeGoal: d.goal || "", nativeSummary: d.summary || "", nativeParent: d.parent_id || "",
+        nativeModel: d.model || "", nativeEffort: d.effort || "",
         nativeOwner: k.address, nativeStarted: d.started ?? null, nativeDuration: d.duration_ms ?? null,
       };
       nodes.push(node);
