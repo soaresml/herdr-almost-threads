@@ -275,7 +275,8 @@ export default class Bots extends View {
       if (this.part === "work") {
         this.dots(this.id ? B.view(this.id) : null, cx);
         // The shown tab (or its bot) changed, e.g. a click on a tab that is no bot: draw again so the panel follows.
-        const seen = `${B.shownBot() ?? ""}|${spaces().find((s) => s.active)?.id ?? ""}`;
+        const spNow = spaces().find((s) => s.active);
+        const seen = `${B.shownBot() ?? ""}|${spNow?.id ?? ""}|${spNow?.tabs.find((x) => x.active)?.id ?? ""}`;
         if (seen !== this.seenTab) { this.seenTab = seen; cx.notify(); }
       }
       if (!B.ready()) cx.notify();
@@ -854,11 +855,14 @@ export default class Bots extends View {
       }
     }
     const all = B.list(), here = B.shownBot();
+    const spOn = spaces().find((s) => s.active), tabOn = spOn?.tabs.find((x) => x.active)?.id ?? null;
+    const nowOn = `${spOn?.id ?? ""}|${tabOn ?? ""}`;
+    const moved = this.onNow !== undefined && this.onNow !== nowOn;
+    this.onNow = nowOn;
     if (here && here !== this.here) { this.id = here; this.said = null; }
-    else if (!here && this.here) {
-      // Left a bot's tab for one that is no bot (a shell, one's own chat): the panel goes back to the
-      // machine that tab is on, not left on another machine's bot.
-      const spOn = spaces().find((s) => s.active);
+    else if (moved && !here) {
+      // The shown tab (or space) changed to one that is no bot (a shell, one's own chat): the panel
+      // goes to a bot of the machine that tab is on, not left on another machine's bot.
       const on = spOn ? machineOf(spOn.id) ?? null : null;
       if (this.id && (B.machineOfBot(this.id) ?? null) !== on) {
         const pick = all.find((b) => (b.machine ?? null) === on);
