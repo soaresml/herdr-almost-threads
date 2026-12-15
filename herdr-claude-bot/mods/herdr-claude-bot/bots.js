@@ -581,7 +581,7 @@ export function takeOpen() {
   const want = shared("herdr-claude-bot.open");
   if (!want?.id || want.at <= seenOpen || Date.now() - want.at > 5000) return null;
   seenOpen = want.at;
-  return want.id;
+  return want;
 }
 
 /** Shows a running bot's tab now, with no read first; false when it isn't known or running here

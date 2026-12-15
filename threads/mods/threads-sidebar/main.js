@@ -248,9 +248,13 @@ export default class Sidebar extends View {
       cx.timer.after(20000, (cx) => cx.notify());
       cx.notify();
     }
-    const sp = b.space ? spaces().find((s) => s.id === b.space) : b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
+    // A bot on another machine (the Other machines list): only the panel shows it here; selecting its
+    // space would switch the machine shown (spaces, tabs, everything), and quiet tells the panel not
+    // to reveal or start it either.
+    const mine = (b.machine ?? null) === (this.view ?? null);
+    const sp = !mine ? null : b.space ? spaces().find((s) => s.id === b.space) : b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
     if (sp) { if (!sp.active) run("space.select", { id: sp.id }); if (!b.space) run("tab.select", { id: b.tab }); }
-    setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() });
+    setShared("herdr-claude-bot.open", { id: b.id, at: Date.now(), ...(mine ? {} : { quiet: true }) });
     showPanel("bot-work");
   }
   /** How many removed bots the machine in view keeps (an older engine counts only this computer's). */

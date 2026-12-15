@@ -296,7 +296,8 @@ export default class Bots extends View {
     // A bot already read acts at once, then reads again (seconds, and its program call slows the
     // start's own calls when they run together); one not read yet is read first.
     const act = (id, fn) => cx.spawn(async (cx) => { const known = Boolean(B.get(id)); if (!known) await B.tick(this, cx, true); await fn(cx); if (known) await B.tick(this, cx, true); });
-    if (want && !B.revealNow(want, cx)) act(want, (cx) => B.open(want, cx));
+    // quiet (a bot of another machine clicked from the Other machines list): only the panel here.
+    if (want && !want.quiet && !B.revealNow(want.id, cx)) act(want.id, (cx) => B.open(want.id, cx));
     // A chat asked for (New chat, or a closed one back from the sidebar).
     const c = B.takeChat();
     if (c) act(c.id, (cx) => B.chat(c.id, c.chat, cx));
