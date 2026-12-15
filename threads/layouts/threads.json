@@ -107,6 +107,14 @@
               ]
             }
           ]
+        },
+        {
+          "id": "status-row",
+          "type": "row",
+          "size": { "px": 24 },
+          "children": [
+            { "id": "automations-status", "type": "block", "size": { "weight": 1 }, "content": { "mod": "automations", "props": { "part": "status" } } }
+          ]
         }
       ]
     }

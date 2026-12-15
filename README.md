@@ -17,6 +17,10 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 
 Made for Windows. macOS and Linux should mostly work but are untested.
 
+The bottom of the work column has a 24 px status row with the `automations` mod's status item (third
+party, [dougcunha/herdr-mods](https://github.com/dougcunha/herdr-mods/tree/main/automations-app)); it
+is the runner for scheduled automations, so install that mod too (the layout does not vendor it).
+
 This fork adds Herdr's shipped **Agents** list (every agent, every machine, grouped by space) below
 the thread list in the sidebar (`other-agents` block in `threads/layouts/threads.json`). Its
 **Sort agents** menu has "Hide bots" and "Hide agents on viewed machine" (the machine picked in the

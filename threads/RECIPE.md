@@ -217,6 +217,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   are hidden the empty list says so. It shares the sidebar height with the thread list (weights 2
   and 1, 90 px min).
 
+The work column ends in a 24 px status row (`status-row`) with one block: the third-party
+`automations` mod (`dougcunha/herdr-mods`, `props: { part: "status" }`). That block is the
+automations runner — without it in the shown layout nothing runs, and without the mod installed
+Herdr logs a missing-mod warning. The layout does not vendor the mod; install it separately
+(`~/.config/herdr-app/mods/automations`).
+
 Right of that:
 - **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the
   space to rename it; a space on another machine has `server` and its name first, `devbox /`), then the space's tabs as Herdr's bar (28 px pills, 7 px corners: program
