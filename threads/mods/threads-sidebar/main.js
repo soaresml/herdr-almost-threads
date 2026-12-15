@@ -17,7 +17,7 @@ import { run, theme, props, window, shared, setShared, layout, openOverlay, setA
 import { VERSION, checkIfDue, available } from "./version.js";
 import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState, placement, strays } from "./model.js";
 import { STRAYS, machineOfAddress } from "./strays.js";
-import { showPanel, panelShows, togglePanel } from "./actions.js";
+import { showPanel, panelShows, togglePanel, panelClosedByUser } from "./actions.js";
 
 // A bot's face as herdr-claude-bot draws it: its picture on a tile of its colour (an older engine sends neither).
 const botFace = (b, size, t) => b.avatar
@@ -282,7 +282,8 @@ export default class Sidebar extends View {
       if (!b.space) run("tab.select", { id: b.tab });
     }
     setShared("herdr-claude-bot.open", { id: b.id, at: Date.now(), ...(mine || sp ? {} : { quiet: true }) });
-    showPanel("bot-work");
+    // The panel was closed on purpose: a bot click still shows its tab, but the panel stays closed.
+    if (!panelClosedByUser()) showPanel("bot-work");
   }
   /** How many removed bots the machine in view keeps (an older engine counts only this computer's). */
   removedHere() {
@@ -375,7 +376,7 @@ export default class Sidebar extends View {
         .when(Boolean(c.tab) && c.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(c.title)
         .on_click(() => {
           const sp = c.tab ? spaces().find((s) => s.tabs.some((x) => x.id === c.tab)) : null;
-          if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); showPanel("bot-work"); }
+          if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); if (!panelClosedByUser()) showPanel("bot-work"); }
         })
         // Make main, Rename…, Close (herdr-claude-bot's menu, as the bot's): only an open chat's row has one.
         .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: 112, props: { part: "chatmenu", id: b.id, chat: c.id, tab: c.tab, main: Boolean(c.main) } }))

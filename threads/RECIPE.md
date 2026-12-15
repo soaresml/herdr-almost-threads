@@ -431,6 +431,11 @@ list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use 
 
 ## How it behaves
 
+- Closing the side panel by hand (its ×, the header's panel toggle, the details' toggles) sets
+  `threads.panel.hiddenByUser`: a click on a bot still switches to its tab, but does not reopen
+  the panel (`panelClosedByUser()` in the sidebar's showBot / chat rows). Any explicit open
+  (header toggle, details, files, watch, openFile) clears the flag.
+
 - New sub-agent passes the parent as a bare terminal id (`--parent t14`): the terminal runs on the
   same machine as that parent, and a prefixed address (`--on lenovo-m4 --parent lenovo-m4/t14`)
   fails there with `unknown machine "lenovo-m4"` (the target core only knows local ids).

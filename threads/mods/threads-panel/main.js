@@ -6,7 +6,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, layout, shared, setShared, terminals, nextCommand, openOverlay, props, notify, checking, hc, spaces } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
-import { openAsPane } from "./actions.js";
+import { openAsPane, closePanel } from "./actions.js";
 
 /** hc rm; this computer's prefixed address (lenovo-m4/t1b) is not known to hc, retry bare. */
 const hcRm = (a) => hc(["rm", a]).catch(() => { const b = String(a).slice(String(a).lastIndexOf("/") + 1); if (b !== a) hc(["rm", b]).catch(() => {}); });
@@ -170,6 +170,6 @@ export default class PanelTabs extends View {
         })))
       .child(this.button(t, "pt-delegate", "split", "New sub-agent of the main agent",
         () => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: { delegate: true } })))
-      .child(this.button(t, "pt-close", "x", "Close panel", () => run("layout.hide", { id: "panel" })));
+      .child(this.button(t, "pt-close", "x", "Close panel", () => closePanel()));
   }
 }

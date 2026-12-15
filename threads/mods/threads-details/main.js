@@ -127,7 +127,8 @@ export default class Details extends View {
 
   /** Opens that side-panel tab; when it already shows, closes the panel (a toggle, like the header's). */
   showPanel(child) {
-    if (this.showing(child)) { run("layout.hide", { id: "panel" }); return; }
+    if (this.showing(child)) { setShared("threads.panel.hiddenByUser", true); run("layout.hide", { id: "panel" }); return; }
+    if (shared("threads.panel.hiddenByUser")) setShared("threads.panel.hiddenByUser", false);
     run("layout.select", { stack: "panel-body", child });
     run("layout.show", { id: "panel" });
   }

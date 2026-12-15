@@ -196,6 +196,7 @@ const wordColor = (t, key) => key === "online" ? t.ansi2 : t[key];
 function openFile(path, on = null) {
   if (has(layout(), "threads-panel")) {
     setShared("threads.file", { path, line: null, on, from: null, at: Date.now() });
+    setShared("threads.panel.hiddenByUser", false);
     run("layout.select", { stack: "panel-body", child: "files" });
     run("layout.show", { id: "panel" });
     return;
