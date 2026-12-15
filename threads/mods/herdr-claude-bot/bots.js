@@ -328,7 +328,7 @@ function publish() {
     const v = view(b.id);
     const stalled = v.items.filter((i) => i.state === "stalled").length, check = v.items.filter((i) => i.state === "tocheck").length;
     // Needs you, then what waits for the person to check, then what runs.
-    const note = botNote({ starting: isStarting(b.id), needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", stalled });
+    const note = botNote({ starting: isStarting(b.id), needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", done: v.status === "done", stalled });
     const tab = v.chats.find((c) => c.main)?.tab ?? v.chats[0]?.tab ?? tabOf(b.id), sp = spaces().find((s) => s.id === spaceOf(b.id));
     // Its space (every tab of it is the bot's, chat or not), and its rows under it: its main first,
     // its chats (a click shows one's tab), and the closed ones, dimmed.

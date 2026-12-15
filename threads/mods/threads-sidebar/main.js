@@ -308,7 +308,7 @@ export default class Sidebar extends View {
     const rows = (x, mach) => {
       const b = this.asShown(x);
       // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
-      const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
+      const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : b.status === "done" ? t.done : t.dim;
       return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
         .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(mach ? `${b.name} (${mach})` : b.name)
         .on_click((_e, cx) => this.showBot(b, cx))
@@ -321,6 +321,7 @@ export default class Sidebar extends View {
           .child(h_flex().min_w(0).gap(4).items_center()
             .when(Boolean(b.starting), (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
             .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
+            .when(!b.starting && !b.needs && !b.check && b.status === "done", (el) => el.child(icon("circle-check", 11, t.done)))
             .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
     };
     // Each line folds its own group: this machine's bots (threads.botsCollapsed) and the other machines' (threads.botsElsewhereCollapsed).

@@ -918,7 +918,7 @@ export default class Bots extends View {
       .on_click((_e, cx) => { this.tab = id; this.dots(v, cx); cx.notify(); }).child(label).when(dot, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.done)));
     const off = v.status === "off", dot = faceDot({ starting: B.isStarting(v.id), needs: v.needs, working: v.working, status: v.status });
     const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
-    const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
+    const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : v.status === "done" ? "Done" : "Idle";
     // On Memory, what was news when the person came to it: "2 new, 3 edited".
     const unseen = this.tab === "memory" ? newsText(this.memRows.values()) : "";
     return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
@@ -929,7 +929,7 @@ export default class Bots extends View {
             .when(Boolean(dot), (el) => el.child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(dotColor(t, dot)))))
           .child(v_flex().min_w(0)
             .child(div().truncate().text_size(13).font_semibold().child(v.name))
-            .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim)
+            .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : v.status === "done" ? t.done : t.dim)
               .child(unseen ? `${state} · ${unseen}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks", dotOn("tasks"))).child(seg("memory", "Memory", dotOn("mem")))
         .when(hermesBot, (el) => el.child(seg("cron", "Cron")))
