@@ -279,19 +279,29 @@ export default class Sidebar extends View {
             .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
             .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
     };
-    return v_flex().flex_none().pb(14).gap(1)
-      .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
+    // The Bots line folds the whole section (shared threads.botsCollapsed), so many bots take one line.
+    const folded = Boolean(shared("threads.botsCollapsed"));
+    const count = list.length + elsewhere.length;
+    return v_flex().flex_none().pb(folded ? 6 : 14).gap(1)
+      .child(h_flex().id("bots-head").h(28).px(8).gap(4).items_center().rounded(5).cursor_pointer().text_size(12).text_color(t.dim)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(folded ? "Show bots" : "Hide bots")
+        .on_click(() => setShared("threads.botsCollapsed", !folded))
+        .child(icon(folded ? "chevron-right" : "chevron-down", 12, t.dim))
+        .child(div().child("Bots"))
+        .when(folded && count > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(count))))
+        .child(div().flex_1())
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
-          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
-      .children(list.flatMap((x) => rows(x, null)))
-      .when(elsewhere.length > 0, (el) => el
-        .child(div().px(8).pt(6).pb(2).text_size(10.5).font_medium().text_color(t.dim).child("Other machines"))
-        .children(elsewhere.flatMap((x) => rows(x, x.machine ?? ""))))
-      // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
-      .when(this.removedHere() > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
-        .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed", machine: this.view ?? "" } }))
-        .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere())))));
+          .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } }); }).child(icon("plus", 13))))
+      .when(!folded, (el) => el
+        .children(list.flatMap((x) => rows(x, null)))
+        .when(elsewhere.length > 0, (e2) => e2
+          .child(div().px(8).pt(6).pb(2).text_size(10.5).font_medium().text_color(t.dim).child("Other machines"))
+          .children(elsewhere.flatMap((x) => rows(x, x.machine ?? ""))))
+        // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
+        .when(this.removedHere() > 0, (e2) => e2.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+          .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed", machine: this.view ?? "" } }))
+          .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere()))))));
   }
 
   /** A bot as its rows show: without a closed chat taken off its list for 10 s after its Undo went
