@@ -846,6 +846,16 @@ export default class Bots extends View {
     }
     const all = B.list(), here = B.shownBot();
     if (here && here !== this.here) { this.id = here; this.said = null; }
+    else if (!here && this.here) {
+      // Left a bot's tab for one that is no bot (a shell, one's own chat): the panel goes back to the
+      // machine that tab is on, not left on another machine's bot.
+      const spOn = spaces().find((s) => s.active);
+      const on = spOn ? machineOf(spOn.id) ?? null : null;
+      if (this.id && (B.machineOfBot(this.id) ?? null) !== on) {
+        const pick = all.find((b) => (b.machine ?? null) === on);
+        if (pick) { this.id = pick.id; this.said = null; }
+      }
+    }
     this.here = here;
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
