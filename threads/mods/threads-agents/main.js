@@ -17,7 +17,7 @@
 // The bottom button delegates a new task to a sub-agent of the lead (threads-new).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, theme, hc, layout, window, openOverlay, notify, checking, settings } from "herdr";
+import { run, theme, hc, layout, window, openOverlay, notify, checking, settings, shared, setShared } from "herdr";
 import { threads, currentThread, agentTree, icon, programIcon, find, unwatch, folderLabel, ICON } from "./model.js";
 import { jumpTo, openInPanel } from "./actions.js";
 
@@ -152,12 +152,13 @@ export default class Agents extends View {
     cx.notify();
   }
 
-  /** x on a live sub-agent whose turn ended: ends it, then its record (hc rm only takes a finished one). */
-  dropLive(r, label, cx) {
-    run("terminal.kill", { terminal: r.address });
-    unwatch(r.address);
-    cx.timer.after(1200, () => { hcRm(r.address); });
-    notify({ title: "Removed", body: label, level: "info", timeout: 2500 });
+  /** × on a live sub-agent whose turn ended: hide it from the list only — it keeps running and
+   *  its parent is not woken (no kill, no note). Shared, so every copy hides it. */
+  hideAgent(address, cx) {
+    const h = { ...(shared("threads.hiddenAgents") ?? {}) };
+    h[address] = 1;
+    setShared("threads.hiddenAgents", h);
+    unwatch(address);
     cx.notify();
   }
 
@@ -212,7 +213,7 @@ export default class Agents extends View {
             .child("Stop?")
           : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
       .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
-      .when(settled, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list (ends it)", (cx) => this.dropLive(r, label, cx))));
+      .when(settled, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (it keeps running)", (cx) => this.hideAgent(r.address, cx))));
     // What this tab's main agent started: a chip that folds them (a sub-agent's are few, on its rail).
     const chip = r.root && r.kids.length > 0 && h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)
       .bg(t.raised).text_size(11.5).text_color(t.muted).hover((st) => st.text_color(t.foreground))
@@ -292,7 +293,13 @@ export default class Agents extends View {
   render() {
     const t = theme();
     const th = currentThread(threads());
-    const rows = agentTree(th, this.endedRows(th));
+    // Hidden ones (× on a Done one that is still alive) and what hangs under them stay out.
+    const hidden = shared("threads.hiddenAgents") ?? {};
+    const gone = new Set();
+    const rows = agentTree(th, this.endedRows(th)).filter((r) => {
+      if (hidden[r.address] || (r.parent && gone.has(r.parent))) { gone.add(r.address); return false; }
+      return true;
+    });
     const lead = th?.lead;
     const done = rows.filter((r) => r.ended).map((r) => r.address);
     return v_flex().size_full().min_h(0).bg(t.canvas)

@@ -4,7 +4,7 @@
 // Shared state: "threads.watch" = [address...] (open tabs), the stack's active child says which shows.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc, spaces } from "herdr";
+import { run, theme, layout, shared, setShared, terminals, nextCommand, openOverlay, props, notify, checking, hc, spaces } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
 import { openAsPane } from "./actions.js";
 
@@ -83,10 +83,10 @@ export default class PanelTabs extends View {
       .child(div().flex_1())
       .when(live, (el) => el
         .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
-        .when(st === "done", (el) => el.child(this.button(t, "wb-rm", "trash", "Remove from the list (ends it)", (_e, cx) => {
-          run("terminal.kill", { terminal: address }); unwatch(address);
-          cx.timer.after(1200, () => { hcRm(address); });
-          notify({ title: "Removed", body: k.name || address, level: "info", timeout: 2000 }); cx.notify();
+        .when(st === "done", (el) => el.child(this.button(t, "wb-rm", "trash", "Hide from the list (it keeps running)", (_e, cx) => {
+          const h = { ...(shared("threads.hiddenAgents") ?? {}) }; h[address] = 1; setShared("threads.hiddenAgents", h);
+          unwatch(address);
+          notify({ title: "Hidden", body: k.name || address, level: "info", timeout: 2000 }); cx.notify();
         }))))
       .when(live && st !== "done", (el) => el
         .child(this.stopping
