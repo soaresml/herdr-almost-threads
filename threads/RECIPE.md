@@ -209,7 +209,11 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
 - **Other agents** (this fork): below the thread list, the `other-agents` block shows the fork's
   `other-agents` mod (a copy of Herdr's `agents` in `threads/mods/other-agents`) — every agent on every machine, grouped by
   space (or by priority with its sort button), the agent's machine beside it, a click focusing its
-  pane. Its **Sort agents** popup (250 px) also has **Show**: "Hide bots" (a bot's space is
+  pane. The address chip (`t7`, `micro-m4/t10`) prefixes this computer's name (`lenovo-m4/t7`) when
+  more than one machine is registered (`machines()` has a named entry); the name is what this
+  computer's peers call it (`calls_me` in herdr-core's `peers.json`:
+  `~/.local/state/herdr-core/default/peers.json`, on Windows `%LOCALAPPDATA%\herdr-core\default\peers.json`),
+  read at init and every 60 s. With only this computer, addresses stay bare. Its **Sort agents** popup (250 px) also has **Show**: "Hide bots" (a bot's space is
   `herdr-claude-bot-*`) and "Hide agents on viewed machine" (the address's machine matches the one
   in view — the footer's machine, shared `threads.machine` set by the sidebar in render(); this
   computer is ""), both on by default (shared `agents.hideBots` / `agents.hideLocal`; a pinned agent
