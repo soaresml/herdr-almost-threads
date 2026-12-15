@@ -28,7 +28,10 @@ footer's machine switch), both on by default (the sidebar lists bots and this co
 in the fork's `other-agents` mod
 (`threads/mods/other-agents`, a copy of Herdr's shipped `agents` mod); each row shows the terminal
 address (`t7`, `micro-m4/t10`) and a click copies it, to point another agent at it (threads-pane's
-header already had the same; the agent runs `hc read`/`hc send`/`hc wait` on that address — `hc --help`).
+header has the same; the agent runs `hc read`/`hc send`/`hc wait` on that address — `hc --help`).
+With more than one machine registered, a terminal of this computer shows its machine name too
+(`lenovo-m4/t7`, the name this computer's peers call it, from herdr-core's `peers.json`), so an
+agent never confuses it with one of its own; with only this computer, addresses stay bare.
 
 ## threads
 
