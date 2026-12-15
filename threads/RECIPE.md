@@ -290,7 +290,10 @@ Right of that:
     whose address reads "t1mf · parent ended" (tooltip: "Its parent, t1mc, has ended").
     A live pane-less sub-agent whose terminal reports `done` (its turn ended; pi, Claude… stay
     alive) shows Done (`t.done`), not Idle: the card uses the terminal's raw status for it
-    (`raw` in the model; the tab status still counts it idle).
+    (`raw` in the model; the tab status still counts it idle). Its buttons are the ended ones (×
+    "Remove from the list (ends it)": terminal.kill, then hc rm 1.2 s later), not Open/Stop: Stop
+    stays only while it is working. In the watch bar a live `done` one gets the Done chip, Keep as
+    a pane and trash "Remove from the list (ends it)" instead of Stop.
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,

@@ -150,6 +150,15 @@ export default class Agents extends View {
     cx.notify();
   }
 
+  /** x on a live sub-agent whose turn ended: ends it, then its record (hc rm only takes a finished one). */
+  dropLive(r, label, cx) {
+    run("terminal.kill", { terminal: r.address });
+    unwatch(r.address);
+    cx.timer.after(1200, () => { hc(["rm", r.address]).catch(() => {}); });
+    notify({ title: "Removed", body: label, level: "info", timeout: 2500 });
+    cx.notify();
+  }
+
   remove(addresses, cx) {
     for (const a of addresses) { unwatch(a); delete this.lines[a]; hc(["rm", a]).catch(() => {}); }
     if (this.all) this.all = this.all.filter((k) => !addresses.includes(k.address));
@@ -188,7 +197,7 @@ export default class Agents extends View {
     const look = r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
-      .when(r.paneless && !r.ended, (el) => el
+      .when(r.paneless && !r.ended && !settled, (el) => el
         // Keep it as a pane is peek's (a glance first, then the choice), and the side panel's watch bar.
         .child(this.action(t, `w-${r.address}`, "external", "Open in the side panel", () => openInPanel(r.address)))
         .child(stopping
@@ -196,7 +205,11 @@ export default class Agents extends View {
             .tooltip("Click again to stop it").on_click((_e, cx) => { cx.stop_propagation(); this.stop(r, label, cx); })
             .child("Stop?")
           : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
-      .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))));
+      .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
+      .when(settled, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list (ends it)", (cx) => this.dropLive(r, label, cx))));
+    // A live sub-agent whose turn ended (pi, Claude… stay alive) is Done: the same × that removes
+    // an ended one (it ends the agent first, then its record); Stop is only for a working one.
+    const settled = Boolean(r.paneless && !r.ended && r.raw === "done");
     const hasButtons = (r.paneless && !r.ended) || Boolean(r.ended);
     // What this tab's main agent started: a chip that folds them (a sub-agent's are few, on its rail).
     const chip = r.root && r.kids.length > 0 && h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)

@@ -80,6 +80,12 @@ export default class PanelTabs extends View {
       .child(div().flex_1())
       .when(live, (el) => el
         .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
+        .when(st === "done", (el) => el.child(this.button(t, "wb-rm", "trash", "Remove from the list (ends it)", (_e, cx) => {
+          run("terminal.kill", { terminal: address }); unwatch(address);
+          cx.timer.after(1200, () => { hc(["rm", address]).catch(() => {}); });
+          notify({ title: "Removed", body: k.name || address, level: "info", timeout: 2000 }); cx.notify();
+        }))))
+      .when(live && st !== "done", (el) => el
         .child(this.stopping
           ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
             .tooltip("Click again to stop it")
