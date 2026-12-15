@@ -434,7 +434,9 @@ list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use 
 - Closing the side panel by hand (its ×, the header's panel toggle, the details' toggles) sets
   `threads.panel.hiddenByUser`: a click on a bot still switches to its tab, but does not reopen
   the panel (`panelClosedByUser()` in the sidebar's showBot / chat rows). Any explicit open
-  (header toggle, details, files, watch, openFile) clears the flag.
+  (header toggle, details, files, watch, openFile) clears the flag. The header's 300 ms tick
+  (`guardPanel`) also catches a hide made outside the mods (the app's `layout.toggle`, Ctrl+Shift+J):
+  open → hidden sets the flag, hidden → open clears it.
 
 - New sub-agent passes the parent as a bare terminal id (`--parent t14`): the terminal runs on the
   same machine as that parent, and a prefixed address (`--on lenovo-m4 --parent lenovo-m4/t14`)
