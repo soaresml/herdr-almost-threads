@@ -316,7 +316,10 @@ export function view(id) {
   const agents = subs.filter((k) => k.program?.agent);
   // Only its own sub-agents can be in no work item: theirs belong to the item their parent is in.
   const loose = untracked(agents.filter((k) => tops.includes(k.parent)), items);
-  const status = !term?.agentRuns ? "off" : term.status === "error" ? "blocked" : term.status ?? "idle";
+  // agents() (not terminals().status): its done means "finished while you weren't looking" and
+  // turns idle once its conversation is opened; the raw done would stay Done forever.
+  const norm = term ? agentsNow().find((a) => a.address === term.address)?.status : null;
+  const status = !term?.agentRuns ? "off" : term.status === "error" || norm === "error" ? "blocked" : norm ?? term.status ?? "idle";
   // Needs you: its items', and any of its conversations asking for an approval.
   const needs = items.filter((i) => i.state === "needs_you").length + (status === "blocked" ? 1 : 0) + others.filter((c) => c.color === "blocked").length;
   return { ...b, term, items, agents, loose, status, needs, working: agents.filter((k) => k.status === "working").length,

@@ -227,8 +227,7 @@ export default class Agents extends View {
     // A pane-less live sub-agent is done when its last turn ended. Codex/pi report raw "done" for a
     // while then drop to "idle"; idle with turn > 0 is still Done (a fresh idle at turn 0 shows Stop).
     const doneRaw = Boolean(!native && r.paneless && !r.ended && (r.raw === "done" || (r.raw === "idle" && (r.turn ?? 0) > 0)));
-    const agentDone = Boolean(!native && !r.paneless && !r.ended && r.rawStatus === "done");
-    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (doneRaw || agentDone ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
+    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (doneRaw ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
