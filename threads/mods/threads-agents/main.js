@@ -12,8 +12,8 @@
 // without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
 // or finished) stays, dimmed, with how it ended: a click shows its last lines in the card, ×
-// removes it (hc rm), "Clear ended" all of them. terminals() lists only live terminals, so the
-// ended ones come from hc ls --all.
+// hides it into Finished (reversible), "Clear ended" removes them (hc rm). terminals() lists only
+// live terminals, so the ended ones come from hc ls --all.
 // The bottom button delegates a new task to a sub-agent of the lead (threads-new).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -269,7 +269,8 @@ export default class Agents extends View {
             .tooltip("Click again to stop it").on_click((_e, cx) => { cx.stop_propagation(); this.stop(r, label, cx); })
             .child("Stop?")
           : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
-      .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
+      // Ended records hide into Finished too (reversible); only "Clear ended" deletes them.
+      .when(r.ended && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (Finished brings it back)", (cx) => this.hideAgent(r.address, cx))))
       .when(settled && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (it keeps running; Show hidden brings it back)", (cx) => this.hideAgent(r.address, cx))))
       .when(nativeDone && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (Show hidden brings it back)", (cx) => this.hideNative(r.address, cx))))
       .when(hiddenShown, (el) => el.child(this.action(t, `un-${r.address}`, "undo-2", "Show it in the list again (unhide)", (cx) => this.unhideAgent(r.address, cx))));
