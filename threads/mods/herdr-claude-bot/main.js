@@ -834,6 +834,16 @@ export default class Bots extends View {
   }
 
   workPanel(t, cx) {
+    // The clicked bot (herdr-claude-bot.open), every panel instance: quiet (a bot of another machine, from
+    // the Other machines list) only this panel shows it here, the machine in view stays as it is.
+    const oq = shared("herdr-claude-bot.open");
+    if (oq?.id && oq.at && B.get(oq.id)) {
+      const seen = oq.quiet ? this.quietAt : this.openAt;
+      if (oq.at !== seen) {
+        if (oq.quiet) this.quietAt = oq.at; else this.openAt = oq.at;
+        this.id = oq.id; this.here = B.shownBot(); this.said = null;
+      }
+    }
     const all = B.list(), here = B.shownBot();
     if (here && here !== this.here) { this.id = here; this.said = null; }
     this.here = here;
