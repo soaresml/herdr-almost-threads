@@ -195,6 +195,10 @@ export default class Agents extends View {
     const slim = depth >= 2;
     const mid = slim ? 17 : 19; // the middle of its first row
     const look = r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
+    // A live sub-agent whose turn ended (pi, Claude… stay alive) is Done: the same × that removes
+    // an ended one (it ends the agent first, then its record); Stop is only for a working one.
+    const settled = Boolean(r.paneless && !r.ended && r.raw === "done");
+    const hasButtons = (r.paneless && !r.ended) || Boolean(r.ended);
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
       .when(r.paneless && !r.ended && !settled, (el) => el
@@ -207,10 +211,6 @@ export default class Agents extends View {
           : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
       .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))))
       .when(settled, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list (ends it)", (cx) => this.dropLive(r, label, cx))));
-    // A live sub-agent whose turn ended (pi, Claude… stay alive) is Done: the same × that removes
-    // an ended one (it ends the agent first, then its record); Stop is only for a working one.
-    const settled = Boolean(r.paneless && !r.ended && r.raw === "done");
-    const hasButtons = (r.paneless && !r.ended) || Boolean(r.ended);
     // What this tab's main agent started: a chip that folds them (a sub-agent's are few, on its rail).
     const chip = r.root && r.kids.length > 0 && h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)
       .bg(t.raised).text_size(11.5).text_color(t.muted).hover((st) => st.text_color(t.foreground))
