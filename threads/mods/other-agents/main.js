@@ -9,6 +9,15 @@ import { agents, terminals, panes, focused, spaces, run, theme, shared, setShare
 /** Hidden from the lists: the × on a Done sub-agent stamps a label in the terminal's own core
  *  (so every machine sees it); threads.hiddenAgents is the local map for the instant before it lands. */
 const hiddenTerm = (k) => Boolean(k?.labels?.["threads.hidden"]) || Boolean((shared("threads.hiddenAgents") ?? {})[k?.address]);
+/** Opening a finished conversation clears its Done (same threads.doneSeen as the Agents tab). */
+const ackDone = (address) => {
+  const k = terminals().find((x) => x.address === address);
+  if (!k || k.status !== "done") return;
+  const seen = { ...(shared("threads.doneSeen") ?? {}) }, key = k.turn ?? k.status_ms ?? 0;
+  if (seen[k.address] === key) return;
+  seen[k.address] = key;
+  setShared("threads.doneSeen", seen);
+};
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -380,7 +389,7 @@ export default class Agents extends View {
           .gap(4)
           .when(a.focused, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
-          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .on_click(() => { ackDone(a.address); run("pane.focus", { pane: a.pane }); })
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
       }
@@ -424,7 +433,7 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_click(() => { ackDone(a.address); run("pane.focus", { pane: a.pane }); })
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();
