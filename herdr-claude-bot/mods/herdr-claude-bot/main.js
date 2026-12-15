@@ -270,7 +270,16 @@ export default class Bots extends View {
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
     cx.spawn(async (cx) => { await M.ready(); cx.notify(); });
     this.bornAt = Date.now(); // until the bots are read, what it says depends on how long it has waited
-    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); if (!B.ready()) cx.notify(); });
+    cx.timer.every(2000, (cx) => {
+      this.takeOpen(cx); this.serve(cx); this.hideMemory();
+      if (this.part === "work") {
+        this.dots(this.id ? B.view(this.id) : null, cx);
+        // The shown tab (or its bot) changed, e.g. a click on a tab that is no bot: draw again so the panel follows.
+        const seen = `${B.shownBot() ?? ""}|${spaces().find((s) => s.active)?.id ?? ""}`;
+        if (seen !== this.seenTab) { this.seenTab = seen; cx.notify(); }
+      }
+      if (!B.ready()) cx.notify();
+    });
     this.serve(cx);
   }
 
