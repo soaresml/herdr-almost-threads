@@ -17,6 +17,9 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 
 Made for Windows. macOS and Linux should mostly work but are untested.
 
+This fork adds Herdr's shipped **Agents** list (every agent, every machine, grouped by space) below
+the thread list in the sidebar (`other-agents` block in `threads/layouts/threads.json`).
+
 ## threads
 
 ![Herdr Threads](threads/preview.png)
