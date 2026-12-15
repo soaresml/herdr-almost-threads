@@ -213,7 +213,10 @@ export default class Agents extends View {
    *  card's own, fixed in size: nothing to stretch). */
   card(t, r, depth, last = false) {
     const native = Boolean(r.native);
-    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (r.paneless && r.raw === "done" ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
+    // A pane-less live sub-agent is done when its last turn ended. Codex/pi report raw "done" for a
+    // while then drop to "idle"; idle with turn > 0 is still Done (a fresh idle at turn 0 shows Stop).
+    const doneRaw = Boolean(!native && r.paneless && !r.ended && (r.raw === "done" || (r.raw === "idle" && (r.turn ?? 0) > 0)));
+    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (doneRaw ? STATUS.done : STATUS[r.status] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
@@ -230,7 +233,7 @@ export default class Agents extends View {
     const look = native ? (tail ? "Hide its task" : "Its task") : r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
     // A live sub-agent whose turn ended (pi, Claude… stay alive) is Done: the same × that removes
     // an ended one (it ends the agent first, then its record); Stop is only for a working one.
-    const settled = Boolean(!native && r.paneless && !r.ended && r.raw === "done");
+    const settled = doneRaw;
     const nativeDone = native && r.status !== "working";
     const hasButtons = (!native && ((r.paneless && !r.ended) || Boolean(r.ended))) || nativeDone;
     const buttons = h_flex().flex_none().gap(0).items_center()

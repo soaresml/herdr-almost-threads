@@ -147,7 +147,7 @@ export function threads() {
     if (!subsByTab.has(at.tab)) subsByTab.set(at.tab, []);
     subsByTab.get(at.tab).push({
       address: k.address, parent: k.parent, name: k.name || k.template || null,
-      status: kidStatus(k.status), raw: k.status, program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
+      status: kidStatus(k.status), raw: k.status, turn: k.turn ?? k.reported ?? 0, program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
       title: k.report?.title ?? null, argv: k.argv ?? null, orphan: at.orphan, missing: at.missing,
     });
   }
