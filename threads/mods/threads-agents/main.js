@@ -235,7 +235,7 @@ export default class Agents extends View {
     const hasButtons = (!native && ((r.paneless && !r.ended) || Boolean(r.ended))) || nativeDone;
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
-      .when(r.paneless && !r.ended && !settled, (el) => el
+      .when(!native && r.paneless && !r.ended && !settled, (el) => el
         // Keep it as a pane is peek's (a glance first, then the choice), and the side panel's watch bar.
         .child(this.action(t, `w-${r.address}`, "external", "Open in the side panel", () => openInPanel(r.address)))
         .child(stopping
