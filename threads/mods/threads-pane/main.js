@@ -7,7 +7,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, spaces, props, run, theme, home, layout, notify, machines, window, readTextFile } from "herdr";
+import { panes, spaces, props, run, theme, home, layout, notify } from "herdr";
 
 
 // Match the first visible tab frame, including the active child of a stack.
@@ -26,37 +26,6 @@ function paneFrame(node) {
   return null;
 }
 
-// More than one machine registered: a local terminal's address gets this computer's machine name
-// before it ("lenovo-m4/t7"), so an agent knows which one; the name is what this computer's peers
-// call it (herdr-core peers.json: calls_me). With only this computer, addresses stay bare.
-let localName = null, nameAt = 0, nameAsking = false;
-async function readLocalName() {
-  const base = home().replace(/\\/g, "/").replace(/\/+$/, "");
-  const dir = window()?.platform === "windows" ? `${base}/AppData/Local/herdr-core/default` : `${base}/.local/state/herdr-core/default`;
-  try {
-    const doc = JSON.parse(await readTextFile(`${dir}/peers.json`));
-    const names = Object.values(doc ?? {}).map((p) => p?.calls_me).filter((s) => typeof s === "string" && s.trim());
-    if (!names.length) return null;
-    const count = new Map();
-    for (const n of names) count.set(n.trim(), (count.get(n.trim()) ?? 0) + 1);
-    return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
-  } catch { return null; }
-}
-function ensureLocalName(cx) {
-  if (!machines().some((m) => m.name)) return; // only this computer: no prefix
-  if (nameAsking || (localName && Date.now() - nameAt < 60000)) return;
-  nameAsking = true;
-  cx.spawn(async (cx) => {
-    const got = await readLocalName();
-    nameAsking = false; nameAt = Date.now();
-    if (got && got !== localName) { localName = got; cx.notify(); }
-  });
-}
-const withMachine = (address) => {
-  const a = String(address ?? "");
-  return a.includes("/") || !localName ? a : `${localName}/${a}`;
-};
-
 function icon(p, size, color) {
   if (!p?.icon) return null;
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
@@ -69,11 +38,7 @@ function folder(cwd) {
 }
 
 export default class Pane extends View {
-  init(_p, cx) {
-    this.hovered = false;
-    ensureLocalName(cx);
-    cx.timer.every(60000, (cx) => ensureLocalName(cx));
-  }
+  init() { this.hovered = false; }
 
   me() {
     return panes().find((p) => p.pane === props()?.pane);
@@ -100,8 +65,7 @@ export default class Pane extends View {
    */
   address(t, p, quiet) {
     if (!p.terminal) return null;
-    const sp = spaces().find((s) => s.tabs.some((tb) => tb.id === p.tab));
-    const ref = sp?.machine ? p.terminal : withMachine(p.terminal);
+    const ref = p.terminal;
     return div()
       .id(`ph-id-${p.pane}`)
       .flex_none()
@@ -121,7 +85,7 @@ export default class Pane extends View {
         cx.write_to_clipboard(ref);
         notify({ title: "Copied", body: ref, level: "success", timeout: 2000 });
       })
-      .child(ref);
+      .child(p.terminal);
   }
 
   render(cx) {

@@ -4,7 +4,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, notify, home, machines, readTextFile } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, notify } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -17,37 +17,6 @@ function find(node, id) {
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// More than one machine registered: a local terminal's address gets this computer's machine name
-// before it ("lenovo-m4/t7"), so an agent knows which one; the name is what this computer's peers
-// call it (herdr-core peers.json: calls_me). With only this computer, addresses stay bare.
-let localName = null, nameAt = 0, nameAsking = false;
-async function readLocalName() {
-  const base = home().replace(/\\/g, "/").replace(/\/+$/, "");
-  const dir = window()?.platform === "windows" ? `${base}/AppData/Local/herdr-core/default` : `${base}/.local/state/herdr-core/default`;
-  try {
-    const doc = JSON.parse(await readTextFile(`${dir}/peers.json`));
-    const names = Object.values(doc ?? {}).map((p) => p?.calls_me).filter((s) => typeof s === "string" && s.trim());
-    if (!names.length) return null;
-    const count = new Map();
-    for (const n of names) count.set(n.trim(), (count.get(n.trim()) ?? 0) + 1);
-    return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
-  } catch { return null; }
-}
-function ensureLocalName(cx) {
-  if (!machines().some((m) => m.name)) return; // only this computer: no prefix
-  if (nameAsking || (localName && Date.now() - nameAt < 60000)) return;
-  nameAsking = true;
-  cx.spawn(async (cx) => {
-    const got = await readLocalName();
-    nameAsking = false; nameAt = Date.now();
-    if (got && got !== localName) { localName = got; cx.notify(); }
-  });
-}
-const withMachine = (address) => {
-  const a = String(address ?? "");
-  return a.includes("/") || !localName ? a : `${localName}/${a}`;
-};
 
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
@@ -133,9 +102,7 @@ export default class Agents extends View {
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
-    ensureLocalName(cx);
     cx.timer.every(30000, (cx) => cx.notify());
-    cx.timer.every(60000, (cx) => ensureLocalName(cx));
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -273,7 +240,6 @@ export default class Agents extends View {
 
   /** Terminal address (`t38`, `vps/t7`): click copies it, to tell another agent (`hc read t38`). */
   addr(t, address) {
-    const full = withMachine(address);
     return div()
       .id(`ag-addr-${address}`)
       .flex_none()
@@ -286,14 +252,14 @@ export default class Agents extends View {
       .text_color(t.accent)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(`Copy terminal address ${full} for another agent`)
+      .tooltip(`Copy terminal address ${address} for another agent`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        cx.write_to_clipboard(full);
-        notify({ title: "Copied", body: full, level: "success", timeout: 2000 });
+        cx.write_to_clipboard(address);
+        notify({ title: "Copied", body: address, level: "success", timeout: 2000 });
       })
-      .child(full);
+      .child(address);
   }
 
   // compact: a ! for blocked where a header already says "Needs you".
