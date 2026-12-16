@@ -386,8 +386,9 @@ space's machine's. A tab starts in its space's folder.
 
 New space always makes a new space, also in a folder another space already works in (two spaces
 may share a folder). It is on one machine: the one it was opened for, else the shown space's;
-with several machines, a segmented switch in the title row (`monitor` This computer, `server`
-and each machine's name) changes it, and the folder and agents follow. It opens on the folder
+with several machines, a dropdown in the title row (current machine with `monitor` / `server` and
+a chevron) lists every machine (`monitor` This computer, `server` and each machine's name) in a
+MACHINE panel, never clipped; choosing one changes it, and the folder and agents follow. It opens on the folder
 picker — a search field ("Search folders, or paste a path") over 34 px rows (folder icon, name,
 a `raised` "1 space" tag when spaces already work there, `~\Code\app`); with nothing typed,
 "Suggested": the folders your spaces on that machine work in, the folders beside them (never

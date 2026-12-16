@@ -12,7 +12,7 @@
 // New space (props.add: the sidebar's new-space button, a machine's +, or New space at the end of
 // a machine's spaces in New tab) always makes a new space, even in a folder another space already
 // works in: two spaces may share a folder. It is on one machine (props.machine, "" for this
-// computer, else the shown space's; switched in its title row when there are several), and the
+// computer, else the shown space's; picked from a dropdown in its title row when there are several), and the
 // folders it searches and lists, the agents it offers, are that machine's only.
 // Claude Code can start in Code Mode (`--settings` with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1).
 // props: { delegate?: boolean, space?: id, add?: boolean, machine?: string (New space's machine;
@@ -72,6 +72,7 @@ export default class NewThread extends View {
     this.fixedSpace = Boolean(p.space) && spaces().some((s) => s.id === p.space);
     // New space's machine: props.machine ("" this computer), else the shown space's.
     this.machine = typeof p.machine === "string" ? p.machine || null : machineOf(spaces().find((s) => s.active));
+    this.machinePicking = false;
     // New tab with props.machine (the sidebar shows that machine): a space there, the shown one if
     // it is, else the one whose tab changed last.
     if (this.mode === "thread" && !this.fixedSpace && typeof p.machine === "string" && machineOf(spaces().find((s) => s.id === this.space)) !== this.machine) {
@@ -569,23 +570,48 @@ export default class NewThread extends View {
       .when(Boolean(hint), (el) => el.child(div().text_color(t.dim).opacity(0.7).child(hint)));
   }
 
-  /** New space's machine, in the title row when there are several: one segment per machine. */
+  /** New space's machine: a dropdown in the title row when there are several. Every machine is
+   *  listed in the panel (inline segments clipped the row when there were many machines). */
   machineSwitch(t) {
     const names = machineList();
     if (!names.length) return null;
-    return h_flex().flex_none().h(28).p(2).gap(2).items_center().rounded(7).bg(t.canvas).border_1().border_color(t.border)
-      .children(names.map((m) => {
-        const on = m === this.machine;
-        return h_flex().id(`m-${m ?? "local"}`).h(22).px(8).gap(6).items_center().rounded(5).cursor_pointer().text_size(12)
-          .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.raised)).hover((s) => s.text_color(t.foreground))
-          .tooltip(`New space on ${machineName(m).replace(/^This/, "this")}`)
-          .on_click((_e, cx) => {
-            if (on) return;
-            this.machine = m; this.newFolder = null; this.error = null;
-            this.loadAgents(cx); this.addProject(cx);
-          })
-          .child(icon(m ? "server" : "monitor", 13)).child(div().max_w(110).truncate().child(machineName(m)));
-      }));
+    const on = this.machine;
+    return h_flex().id("machine-field").flex_none().h(28).px(8).gap(6).items_center().rounded(7).cursor_pointer()
+      .border_1().border_color(this.machinePicking ? t.accent : t.border).bg(t.canvas)
+      .hover((s) => s.border_color(t.input)).tooltip("Pick the space's machine")
+      .on_click((_e, cx) => { this.machinePicking = !this.machinePicking; cx.notify(); })
+      .child(icon(on ? "server" : "monitor", 13, t.muted))
+      .child(div().max_w(110).truncate().text_size(12).text_color(t.foreground).child(machineName(on)))
+      .child(icon(this.machinePicking ? "chevron-up" : "chevron-down", 13, t.dim));
+  }
+
+  /** One machine from the dropdown: a different one clears the folder and asks for its folders. */
+  chooseMachine(m, cx) {
+    this.machinePicking = false;
+    if (m === this.machine) { cx.notify(); return; }
+    this.machine = m; this.newFolder = null; this.error = null;
+    this.loadAgents(cx); this.addProject(cx);
+  }
+
+  /** The machine dropdown's list: all machines of this connection, never clipped. */
+  machinePicker(t) {
+    return v_flex().h(LIST_H).flex_none().px(16).py(12).gap(10)
+      .child(h_flex().gap(8).items_center()
+        .child(div().id("mach-back").size(24).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Back (Esc)")
+          .on_click((_e, cx) => { this.machinePicking = false; cx.notify(); })
+          .child(icon("chevron-left", 14)))
+        .child(this.label(t, "MACHINE")))
+      .child(v_flex().id("mach-list").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
+        .children(machineList().map((m) => {
+          const on = m === this.machine;
+          return h_flex().id(`machine-${m ?? "local"}`).flex_none().h(34).px(10).gap(9).items_center().rounded(7).cursor_pointer()
+            .when(on, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => this.chooseMachine(m, cx))
+            .child(icon(m ? "server" : "monitor", 15, on ? t.accent : t.muted))
+            .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(on ? t.foreground : t.muted).child(machineName(m)))
+            .when(on, (el) => el.child(icon("check", 14, t.accent)));
+        })));
   }
 
   /** A field that opens a list (the space for New tab, the folder for New space). */
@@ -606,6 +632,10 @@ export default class NewThread extends View {
     // grows and shrinks with its fields; the space and folder lists keep LIST_H and scroll.
     return v_flex().id("new-root").w_full().rounded(12).border_1().border_color(t.input).bg(t.popover).overflow_hidden()
       .on_key_down((e, cx) => {
+        if (this.machinePicking) {
+          if (e.key === "escape") { this.machinePicking = false; cx.stop_propagation(); cx.notify(); }
+          return;
+        }
         if (this.adding && e.key === "tab") {
           // Tab into the highlighted folder (or the first), Shift+Tab up one.
           if (e.modifiers?.shift) this.browseUp(cx);
@@ -638,9 +668,10 @@ export default class NewThread extends View {
         .when(making, (el) => el.child(this.machineSwitch(t) ?? div()).child(div().w(6)))
         .child(div().id("x").size(26).flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => this.close()).child(icon("x", 14))))
-      .when(making && this.adding, (el) => el.child(this.picker(t)))
+      .when(making && this.machinePicking, (el) => el.child(this.machinePicker(t)))
+      .when(making && this.adding && !this.machinePicking, (el) => el.child(this.picker(t)))
       .when(this.mode === "thread" && this.picking, (el) => el.child(this.spaceList(t)))
-      .when(!(making && this.adding) && !(this.mode === "thread" && this.picking), (el) => el.child(v_flex().flex_none().px(16).py(12).gap(10)
+      .when(!(making && (this.adding || this.machinePicking)) && !(this.mode === "thread" && this.picking), (el) => el.child(v_flex().flex_none().px(16).py(12).gap(10)
         .when(this.mode === "thread" && !this.fixedSpace, (el) => {
           const s = spaces().find((x) => x.id === this.space), m = machineOf(s);
           return el.child(this.label(t, "SPACE")).child(this.opener(t, "space-field", "Pick the space", [
