@@ -73,7 +73,8 @@ export function monogram(name) {
   if (!clean) return "~";
   const parts = clean.split(/[\s\-_.\/\\]+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  const w = [...parts[0]];
+  const w = [...(parts[0] ?? "")];
+  if (!w.length) return clean[0].toUpperCase();
   return (w.length > 1 ? w[0] + w[w.length - 1] : w[0]).toUpperCase();
 }
 
