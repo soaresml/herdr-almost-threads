@@ -279,10 +279,15 @@ export function view(id) {
   // Its main is its own conversation's chat, wherever its tab is; the others are the rest.
   const mainChat = term ? chats.live.find((c) => c.address === term.address)?.id ?? null : null, others = chats.live.filter((c) => c.id !== mainChat);
   const titled = new Map(chats.live.map((c) => [c.id, c.title]));
+  // A live agent terminal that reports no status is at work: `hermes -z` sub-agents never report
+  // one (their foreground process is python, so program.agent is false too), so without this they
+  // read as idle. Recognise them by their argv (`hermes -z ...`).
+  const isAgentTerm = (k) => Boolean(k.program?.agent) || (Array.isArray(k.argv) && /(^|[\\/])hermes(\.exe)?$/i.test(k.argv[0] ?? "") && k.argv.includes("-z"));
+  const termState = (k) => k.status ?? (isAgentTerm(k) ? "working" : "idle");
   const live = new Map(), since = new Map(), address = new Map(), times = new Map(agentsNow().map((a) => [a.address, a.since]));
   for (const k of ts) {
     const s = typeof k.since === "number" ? k.since : times.get(k.address) ?? null;
-    for (const key of [k.address, bareAddress(k.address), k.name].filter(Boolean)) { live.set(key, k.status ?? "idle"); since.set(key, s); address.set(key, k.address); }
+    for (const key of [k.address, bareAddress(k.address), k.name].filter(Boolean)) { live.set(key, termState(k)); since.set(key, s); address.set(key, k.address); }
   }
   const asks = shared("herdr-claude-bot.asks") ?? {};
   // What an agent waiting for an approval asks, read when it turned blocked (`asked`).
@@ -323,7 +328,7 @@ export function view(id) {
   const status = !term?.agentRuns ? "off" : term.status === "error" ? "blocked" : term.status === "done" ? (doneUnread ? "done" : "idle") : term.status ?? "idle";
   // Needs you: its items', and any of its conversations asking for an approval.
   const needs = items.filter((i) => i.state === "needs_you").length + (status === "blocked" ? 1 : 0) + others.filter((c) => c.color === "blocked").length;
-  return { ...b, term, items, agents, loose, status, needs, working: agents.filter((k) => k.status === "working").length,
+  return { ...b, term, items, agents, loose, status, needs, working: agents.filter((k) => termState(k) === "working").length,
     chats: chats.live, rows: chats.rows, chatWorking: others.some((c) => c.status === "working"), dups: sameNumbers(b.items) };
 }
 
