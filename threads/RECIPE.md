@@ -47,13 +47,13 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   (`list-filter`; on by default, as Herdr works by space, and `accent` only while off, like a filter: off lists the tabs
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
-- **Bots** (`herdr-claude-bot`), over the list: the listed machine's bots (an older engine names no
-  machine: this computer's), a 28 px "Bots" line with a chevron and `+` (New bot, on the listed machine;
-  a click folds this machine's bots, `threads.botsCollapsed`, folded it shows how many), and under
-  them, while any, a 24 px "Other machines" line (same fold, `threads.botsElsewhereCollapsed`, its
-  own count) with the other machines' bots (same rows, the machine's name beside the bot's; a click there selects its space
-  (its screen shows in the middle) and its panel, while the list stays on the machine in view (render()'s
-  pin); one with no tab there is not started, only its panel shows, quiet in herdr-claude-bot.open),
+- **Bots** (`herdr-claude-bot`), over the list: every bot, on the listed machine and the other
+  machines, in one list (an older engine names no machine: this computer's), a 28 px "Bots" line with
+  a chevron and `+` (New bot, on the listed machine; a click folds all bots, `threads.botsCollapsed`,
+  folded it shows how many); another machine's bot is the same row with the machine's name beside
+  the bot's (a click there selects its space (its screen shows in the middle) and its panel, while the
+  list stays on the machine in view (render()'s pin); one with no tab there is not started, only its
+  panel shows, quiet in herdr-claude-bot.open),
   14 px under the bots a 28 px "Tabs" (or "Spaces", grouped) line in the same `dim` 12 px names the list,
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%; at its
   bottom right a 9 px dot with a 2 px `chrome` edge, core.js `faceDot`: `blocked` while it needs

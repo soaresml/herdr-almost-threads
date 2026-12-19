@@ -284,7 +284,7 @@ export default class Sidebar extends View {
       cx.timer.after(20000, (cx) => cx.notify());
       cx.notify();
     }
-    // A bot on another machine (the Other machines list): its screen shows in the middle (its space
+    // A bot on another machine: its screen shows in the middle (its space
     // selected) and the panel its work, while the list stays on the machine in view (pinned in
     // render()). One without a tab there is not started: only the panel shows it (quiet).
     const mine = (b.machine ?? null) === (this.view ?? null);
@@ -304,10 +304,13 @@ export default class Sidebar extends View {
     return by ? by[this.view ?? ""] ?? 0 : this.view ? 0 : shared("herdr-claude-bot.removed") ?? 0;
   }
   bots(t) {
-    const list = this.botsHere(), elsewhere = this.botsElsewhere();
+    // Every bot, on this machine and the others, in one Bots list; one on another machine keeps
+    // its machine's name beside its own (a click shows it there without moving the list).
+    const list = [...this.botsHere(), ...this.botsElsewhere()];
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
-    const rows = (x, mach) => {
-      const b = this.asShown(x);
+    const other = (x) => (x.machine ?? null) !== (this.view ?? null);
+    const rows = (x) => {
+      const b = this.asShown(x), mach = other(x) ? x.machine ?? "" : "";
       // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
       const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : b.status === "done" ? t.done : t.dim;
       return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
@@ -325,9 +328,7 @@ export default class Sidebar extends View {
             .when(!b.starting && !b.needs && !b.check && b.status === "done", (el) => el.child(icon("circle-check", 11, t.done)))
             .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
     };
-    // Each line folds its own group: this machine's bots (threads.botsCollapsed) and the other machines' (threads.botsElsewhereCollapsed).
     const folded = Boolean(shared("threads.botsCollapsed"));
-    const foldedOther = Boolean(shared("threads.botsElsewhereCollapsed"));
     return v_flex().flex_none().pb(14).gap(1)
       .child(h_flex().id("bots-head").h(28).px(8).gap(4).items_center().rounded(5).cursor_pointer().text_size(12).text_color(t.dim)
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(folded ? "Show bots" : "Hide bots")
@@ -337,22 +338,14 @@ export default class Sidebar extends View {
         .when(folded && list.length > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(list.length))))
         .child(div().flex_1())
         .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
-          .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } }); }).child(icon("plus", 13))))
+          .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } }); }).child(icon("plus", 14, t.dim))))
       .when(!folded, (el) => el
-        .children(list.flatMap((x) => rows(x, null)))
+        .children(list.flatMap(rows))
         // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
         .when(this.removedHere() > 0, (e2) => e2.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
           .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed", machine: this.view ?? "" } }))
-          .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere()))))))
-      .when(elsewhere.length > 0, (el) => el
-        .child(h_flex().id("bots-elsewhere-head").h(24).mt(4).px(8).gap(4).items_center().rounded(5).cursor_pointer().text_size(11).font_medium().text_color(t.dim)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(foldedOther ? "Show other machines' bots" : "Hide other machines' bots")
-          .on_click(() => setShared("threads.botsElsewhereCollapsed", !foldedOther))
-          .child(icon(foldedOther ? "chevron-right" : "chevron-down", 11, t.dim))
-          .child(div().child("Other machines"))
-          .when(foldedOther, (e2) => e2.child(div().text_size(10.5).text_color(t.dim).child(String(elsewhere.length)))))
-        .when(!foldedOther, (e2) => e2.children(elsewhere.flatMap((x) => rows(x, x.machine ?? "")))));
+          .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere()))))));
   }
 
   /** A bot as its rows show: without a closed chat taken off its list for 10 s after its Undo went
