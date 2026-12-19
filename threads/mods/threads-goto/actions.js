@@ -44,9 +44,19 @@ export function showFiles() {
   openOverlay({ mod: "threads-files", kind: "dialog", width: 0.86, height: 0.84 });
 }
 
-/** Show one of the side panel's tabs (threads only). */
+/** True after the person closed the side panel themselves: a click on a bot must not reopen it. */
+export const panelClosedByUser = () => shared("threads.panel.hiddenByUser") === true;
+
+/** Close the side panel because the person asked; a bot click keeps it closed until they open it. */
+export function closePanel() {
+  setShared("threads.panel.hiddenByUser", true);
+  run("layout.hide", { id: "panel" });
+}
+
+/** Show one of the side panel's tabs (threads only). The person asked for it: forget the closed flag. */
 export function showPanel(child) {
   if (!inThreads()) return;
+  if (panelClosedByUser()) setShared("threads.panel.hiddenByUser", false);
   run("layout.select", { stack: "panel-body", child });
   run("layout.show", { id: "panel" });
 }
@@ -60,7 +70,7 @@ export function panelShows(child) {
 /** A button for a side-panel tab: the first click shows it, a second (while it shows) closes the
  *  panel. Every such button and key works this way. */
 export function togglePanel(child) {
-  if (panelShows(child)) run("layout.hide", { id: "panel" });
+  if (panelShows(child)) closePanel();
   else showPanel(child);
 }
 
@@ -82,6 +92,7 @@ export function watch(address) {
   body.active = "watch";
   const panel = find(next, "panel");
   if (panel) panel.hidden = false;
+  if (panelClosedByUser()) setShared("threads.panel.hiddenByUser", false);
   run("layout.set", { layout: next });
   const open = (shared("threads.watch") ?? []).filter((a) => a !== address);
   setShared("threads.watch", [...open, address]);

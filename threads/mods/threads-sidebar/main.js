@@ -13,11 +13,23 @@
 // (watchStrays): each sub-agent's home tab as a label, and which missing parents are really gone.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces, hc, terminals } from "herdr";
+import { run, theme, props, window, shared, setShared, layout, openOverlay, setAgentOrder, nextCommand, checking, spaces, hc, terminals, machines } from "herdr";
 import { VERSION, checkIfDue, available } from "./version.js";
-import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ICON, machineOf, machineList, machineName, machineState, placement, strays } from "./model.js";
+import { threads, icon, programIcon, badge, spaceColor, ago, elapsed, openThread, find, ackTerminalDone, ICON, machineOf, machineList, machineName, machineState, placement, strays } from "./model.js";
 import { STRAYS, machineOfAddress } from "./strays.js";
-import { showPanel, panelShows, togglePanel } from "./actions.js";
+import { showPanel, panelShows, togglePanel, panelClosedByUser } from "./actions.js";
+
+// One note per done turn, even when the App mounts more than one copy of this mod.
+const DONE_TURN = {};
+const DONE_NOTED = {};
+/** Bare id when the address is on this computer (its alias is not a remote machine name);
+ *  remote addresses keep the machine/ prefix. */
+const hcRef = (address) => {
+  const a = String(address ?? "");
+  const m = a.includes("/") ? a.slice(0, a.lastIndexOf("/")) : "";
+  const remotes = new Set(machines().map((x) => x.name).filter(Boolean));
+  return m && !remotes.has(m) ? a.slice(a.lastIndexOf("/") + 1) : a;
+};
 
 // A bot's face as herdr-claude-bot draws it: its picture on a tile of its colour (an older engine sends neither).
 const botFace = (b, size, t) => b.avatar
@@ -58,6 +70,28 @@ const STATUS = {
 };
 
 export default class Sidebar extends View {
+  /** The parent's hand-off made for us: a live child agent that reported done. hc only types a note
+   *  into the parent when a child exits, and an interactive agent (pi, Claude…) stays alive after
+   *  its turn; without this its parent would never know. The note is hc's own text, so the parent
+   *  reads it like an exit note; its screen stays (hc read). One per address, per turn. */
+  watchChildDone(cx) {
+    if (this.doneNoted === undefined) { this.doneNoted = DONE_NOTED; this.turnAt = DONE_TURN; return; } // first ticks: what was already done is old
+    for (const k of terminals()) {
+      if (k.state !== "live" || !k.parent || !k.program?.agent) continue;
+      const nu = k.turn ?? k.reported ?? 0, prev = DONE_TURN[k.address];
+      DONE_TURN[k.address] = nu;
+      if (prev === undefined || prev === nu || k.status !== "done") continue;
+      if (DONE_NOTED[k.address] === nu) continue;
+      DONE_NOTED[k.address] = nu;
+      // Parent on this computer: bare id (hc here does not resolve this machine's own name).
+      const ref = hcRef(k.address);
+      const name = k.name ? `${ref} ${k.name}` : ref;
+      const text = `<hc>${name} finished its turn. Read: hc read ${ref}</hc>`;
+      const parent = hcRef(k.parent);
+      cx.spawn(async (cx) => { await hc(["send", parent, "--", text]).catch(() => {}); });
+    }
+  }
+
   init(_props, cx) {
     if (props()?.part === "brand") return;
     this.query = "";
@@ -87,6 +121,7 @@ export default class Sidebar extends View {
     this.missingSeen = new Map(); // missing parent -> polls in a row it was missing
     this.startedAt = Date.now();
     cx.timer.every(3500, (cx) => this.watchStrays(cx));
+    cx.timer.every(3000, (cx) => this.watchChildDone(cx));
     // Keys (keys.json "layout:threads"): threads-sidebar.next / prev / search.
     cx.spawn(async (cx) => {
       for (;;) {
@@ -203,7 +238,7 @@ export default class Sidebar extends View {
         .when(!on, (el) => el.hover((s) => s.bg(t.hover))))
       .tooltip(grouped ? th.title : `${th.title} · ${th.space.name}`)
       .on_hover((h, cx) => { if (h) this.hovered = th.id; else if (this.hovered === th.id) this.hovered = null; cx.notify(); })
-      .on_click(() => { if (!this.dragging()) openThread(th, run); })
+      .on_click(() => { if (!this.dragging()) { if (th.lead) ackTerminalDone(th.lead.address); openThread(th, run); } })
       .on_mouse_down("right", () => openOverlay({ mod: "threads-menu", kind: "popup", width: 220, height: 300, props: { thread: th.id } }));
   }
 
@@ -235,21 +270,33 @@ export default class Sidebar extends View {
    *  the machine in view (an older engine says no machine: this computer's), and not among search
    *  results; its + makes one there. */
   botsHere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) === (this.view ?? null)); }
+  /** Bots on the other machines (shown under the machine in view's, so a bot made elsewhere is seen here too). */
+  botsElsewhere() { return (shared("herdr-claude-bot.bots") ?? []).filter((b) => (b.machine ?? null) !== (this.view ?? null)); }
   /** A click on a bot: its space right away when it is open (at the tab it shows), on whichever
    *  machine, then herdr-claude-bot shows it there (or starts it: no space yet) and the panel's Bots
    *  tab. Not left to herdr-claude-bot alone: its reply can come late, and the panel puts its Bots
    *  tab away while another tab is shown. */
   showBot(b, cx) {
+    if (b.term) ackTerminalDone(b.term);
     // One not running says Starting… at once, not when the engine gets to it (20 s at most).
     if (cx && b.status === "off" && !b.starting) {
       this.startingAt = { ...this.startingAt, [b.id]: Date.now() };
       cx.timer.after(20000, (cx) => cx.notify());
       cx.notify();
     }
+    // A bot on another machine (the Other machines list): its screen shows in the middle (its space
+    // selected) and the panel its work, while the list stays on the machine in view (pinned in
+    // render()). One without a tab there is not started: only the panel shows it (quiet).
+    const mine = (b.machine ?? null) === (this.view ?? null);
     const sp = b.space ? spaces().find((s) => s.id === b.space) : b.tab ? spaces().find((s) => s.tabs.some((x) => x.id === b.tab)) : null;
-    if (sp) { if (!sp.active) run("space.select", { id: sp.id }); if (!b.space) run("tab.select", { id: b.tab }); }
-    setShared("herdr-claude-bot.open", { id: b.id, at: Date.now() });
-    showPanel("bot-work");
+    if (sp) {
+      if (!mine) this.pin = { on: this.view ?? null };
+      if (!sp.active) run("space.select", { id: sp.id });
+      if (!b.space) run("tab.select", { id: b.tab });
+    }
+    setShared("herdr-claude-bot.open", { id: b.id, at: Date.now(), ...(mine || sp ? {} : { quiet: true }) });
+    // The panel was closed on purpose: a bot click still shows its tab, but the panel stays closed.
+    if (!panelClosedByUser()) showPanel("bot-work");
   }
   /** How many removed bots the machine in view keeps (an older engine counts only this computer's). */
   removedHere() {
@@ -257,32 +304,55 @@ export default class Sidebar extends View {
     return by ? by[this.view ?? ""] ?? 0 : this.view ? 0 : shared("herdr-claude-bot.removed") ?? 0;
   }
   bots(t) {
-    const list = this.botsHere();
+    const list = this.botsHere(), elsewhere = this.botsElsewhere();
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
-    return v_flex().flex_none().pb(14).gap(1)
-      .child(h_flex().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(div().flex_1().child("Bots"))
-        .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
-          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } })).child(icon("plus", 13))))
-      .children(list.map((x) => this.asShown(x)).flatMap((b) => {
-        // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
-        const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : t.dim;
-        return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
-          .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(b.name)
-          .on_click((_e, cx) => this.showBot(b, cx))
-          .on_mouse_down("right", () => this.botMenu(b))
-          .child(botFaceDot(b, 28, t, listsChats(b, this.undo)))
-          .child(v_flex().flex_1().min_w(0)
+    const rows = (x, mach) => {
+      const b = this.asShown(x);
+      // Its note's colour: needs you, then work done for the person to check ("2 to check"), then what runs.
+      const color = b.starting ? t.working : b.needs ? t.blocked : b.check ? t.ansi2 : b.working || b.status === "working" ? t.working : b.status === "done" ? t.done : t.dim;
+      return [h_flex().id(`bot-${b.id}`).h(46).px(8).gap(10).items_center().rounded(8).cursor_pointer()
+        .when(!listsChats(b, this.undo) && Boolean(b.tab) && b.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(mach ? `${b.name} (${mach})` : b.name)
+        .on_click((_e, cx) => this.showBot(b, cx))
+        .on_mouse_down("right", () => this.botMenu(b))
+        .child(botFaceDot(b, 28, t, listsChats(b, this.undo)))
+        .child(v_flex().flex_1().min_w(0)
+          .child(h_flex().gap(5).items_center().min_w(0)
             .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(b.name))
-            .child(h_flex().min_w(0).gap(4).items_center()
-              .when(Boolean(b.starting), (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
-              .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
-              .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
-      }))
-      // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
-      .when(this.removedHere() > 0, (el) => el.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
-        .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed", machine: this.view ?? "" } }))
-        .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere())))));
+            .when(Boolean(mach), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(mach))))
+          .child(h_flex().min_w(0).gap(4).items_center()
+            .when(Boolean(b.starting), (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
+            .when(!b.starting && !b.needs && Boolean(b.check), (el) => el.child(icon("circle-check", 11, t.ansi2)))
+            .when(!b.starting && !b.needs && !b.check && b.status === "done", (el) => el.child(icon("circle-check", 11, t.done)))
+            .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(b.note)))), ...(listsChats(b, this.undo) ? this.chats(t, b, here) : [])];
+    };
+    // Each line folds its own group: this machine's bots (threads.botsCollapsed) and the other machines' (threads.botsElsewhereCollapsed).
+    const folded = Boolean(shared("threads.botsCollapsed"));
+    const foldedOther = Boolean(shared("threads.botsElsewhereCollapsed"));
+    return v_flex().flex_none().pb(14).gap(1)
+      .child(h_flex().id("bots-head").h(28).px(8).gap(4).items_center().rounded(5).cursor_pointer().text_size(12).text_color(t.dim)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(folded ? "Show bots" : "Hide bots")
+        .on_click(() => setShared("threads.botsCollapsed", !folded))
+        .child(icon(folded ? "chevron-right" : "chevron-down", 12, t.dim))
+        .child(div().child("Bots"))
+        .when(folded && list.length > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(list.length))))
+        .child(div().flex_1())
+        .child(div().id("bot-add").size(22).flex().items_center().justify_center().rounded(5).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip("New bot")
+          .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 780, props: { part: "new", ...(this.view ? { machine: this.view } : {}) } }); }).child(icon("plus", 13))))
+      .when(!folded, (el) => el
+        .children(list.flatMap((x) => rows(x, null)))
+        // Removed bots of the machine in view (herdr-claude-bot keeps the counts): its Recently removed dialog, for that machine.
+        .when(this.removedHere() > 0, (e2) => e2.child(h_flex().id("bot-removed").h(30).mt(2).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+          .text_size(12.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click(() => openOverlay({ mod: "herdr-claude-bot", kind: "dialog", frame: "none", width: 520, props: { part: "removed", machine: this.view ?? "" } }))
+          .child(icon("trash", 13)).child(div().flex_1().child("Recently removed")).child(div().flex_none().child(String(this.removedHere()))))))
+      .when(elsewhere.length > 0, (el) => el
+        .child(h_flex().id("bots-elsewhere-head").h(24).mt(4).px(8).gap(4).items_center().rounded(5).cursor_pointer().text_size(11).font_medium().text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(foldedOther ? "Show other machines' bots" : "Hide other machines' bots")
+          .on_click(() => setShared("threads.botsElsewhereCollapsed", !foldedOther))
+          .child(icon(foldedOther ? "chevron-right" : "chevron-down", 11, t.dim))
+          .child(div().child("Other machines"))
+          .when(foldedOther, (e2) => e2.child(div().text_size(10.5).text_color(t.dim).child(String(elsewhere.length)))))
+        .when(!foldedOther, (e2) => e2.children(elsewhere.flatMap((x) => rows(x, x.machine ?? "")))));
   }
 
   /** A bot as its rows show: without a closed chat taken off its list for 10 s after its Undo went
@@ -320,7 +390,7 @@ export default class Sidebar extends View {
         .when(Boolean(c.tab) && c.tab === here, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).tooltip(c.title)
         .on_click(() => {
           const sp = c.tab ? spaces().find((s) => s.tabs.some((x) => x.id === c.tab)) : null;
-          if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); showPanel("bot-work"); }
+          if (sp) { if (!sp.active) run("space.select", { id: sp.id }); run("tab.select", { id: c.tab }); if (!panelClosedByUser()) showPanel("bot-work"); }
         })
         // Make main, Rename…, Close (herdr-claude-bot's menu, as the bot's): only an open chat's row has one.
         .on_mouse_down("right", () => openOverlay({ mod: "herdr-claude-bot", kind: "popup", width: 220, height: 112, props: { part: "chatmenu", id: b.id, chat: c.id, tab: c.tab, main: Boolean(c.main) } }))
@@ -732,9 +802,16 @@ export default class Sidebar extends View {
     const names = machineList();
     const shown = listed.find((th) => th.active);
     const shownOn = shown ? machineOf(shown.space) : this.lastShown ?? null;
-    if (shownOn !== this.lastShown) { this.lastShown = shownOn; this.view = shownOn; }
+    if (shownOn !== this.lastShown) {
+      this.lastShown = shownOn;
+      // A bot of another machine was clicked: its tab shows in the middle, the list stays here.
+      if (this.pin && (this.pin.on ?? null) === (this.view ?? null)) this.pin = null;
+      else this.view = shownOn;
+    }
     if (!names.length) this.view = null;
     else if (!names.includes(this.view)) this.view = names.includes(shownOn) ? shownOn : null;
+    // The machine in view, for the mods that follow it (other-agents: hides the agents of this one).
+    if ((shared("threads.machine") ?? "") !== (this.view ?? "")) setShared("threads.machine", this.view ?? "");
     const all = names.length ? every.filter((th) => machineOf(th.space) === this.view) : every;
     if (narrow()) return this.rail(t, all, names, every);
     const grouped = shared("threads.grouped") !== false;
@@ -766,7 +843,11 @@ export default class Sidebar extends View {
         .on_hover((h, cx) => { if (!h && this.drag) { this.drag = null; cx.notify(); } })
         .when(!this.query.trim(), (el) => el.child(this.bots(t))
           // What follows the bots gets a name like theirs, so the two read as two parts.
-          .child(h_flex().flex_none().h(28).px(8).items_center().text_size(12).text_color(t.dim).child(grouped ? "Spaces" : "Tabs")))
+          // With more than one machine, name the one whose spaces/tabs are listed (Spaces · macro-c4).
+          .child(h_flex().flex_none().h(28).px(8).gap(4).items_center().text_size(12).text_color(t.dim)
+            .child(grouped ? "Spaces" : "Tabs")
+            .when(names.length > 0, (el) => el.child(div().min_w(0).truncate().text_color(t.dim)
+              .child(`· ${machineName(this.view).replace(/^This/, "this")}`)))))
         .children(body))
       .when(lost > 0, (el) => el.child(this.straysRow(t, lost)))
       .child(this.footer(t, names, every));

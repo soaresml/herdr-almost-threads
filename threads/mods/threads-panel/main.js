@@ -4,9 +4,13 @@
 // Shared state: "threads.watch" = [address...] (open tabs), the stack's active child says which shows.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, layout, shared, terminals, nextCommand, openOverlay, props, notify, checking, hc, spaces } from "herdr";
+import { run, theme, layout, shared, setShared, terminals, nextCommand, openOverlay, props, notify, checking, hc, spaces } from "herdr";
 import { threads, currentThread, icon, programIcon, find, watch, unwatch, ICON } from "./model.js";
-import { openAsPane } from "./actions.js";
+import { openAsPane, closePanel } from "./actions.js";
+
+/** hc rm; this computer's prefixed address (lenovo-m4/t1b) is not known to hc, retry bare. */
+const hcRm = (a) => hc(["rm", a]).catch(() => { const b = String(a).slice(String(a).lastIndexOf("/") + 1); if (b !== a) hc(["rm", b]).catch(() => {}); });
+const hcHide = (a) => hc(["label", a, "threads.hidden=1"]).catch(() => { const b = String(a).slice(String(a).lastIndexOf("/") + 1); if (b !== a) return hc(["label", b, "threads.hidden=1"]); });
 
 const BASE = [
   { id: "agents", label: "Agents", icon: "bot" },
@@ -60,31 +64,53 @@ export default class PanelTabs extends View {
       return h_flex().size_full().px(12).items_center().text_size(12.5).text_color(t.dim).bg(t.surface).child("It has ended.");
     }
     const st = k.status === "error" ? "blocked" : k.status;
+    const live = k.state === "live";
+    // Ended by itself (exit 0 / N): its record and screen are kept, as in the Agents list. Only a
+    // live one gets Stop, which kills it and removes its record (hc rm); an ended one gets a trash
+    // button instead, and stays until someone removes it.
+    const ended = k.reason === "killed" ? ["square", "Stopped", t.dim] : k.exit_code === 0 ? ["circle-check", "Done", t.done]
+      : k.exit_code != null ? ["circle-x", `Exited ${k.exit_code}`, t.blocked] : ["circle-alert", "Ended", t.blocked];
     const parent = k.parent;
     return h_flex().size_full().pl(12).pr(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_size(12.5)
       .child(programIcon(k.program, 14, t.muted) ?? icon("bot", 14, t.muted))
       .child(div().min_w(0).truncate().font_medium().text_color(t.foreground).child(k.name || k.template || address))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(parent ? `${address} · under ${parent}` : address))
-      .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
-      .when(st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
+      .when(live && st === "working", (el) => el.child(svg(ICON("spinner")).size(11).flex_none().text_color(t.working).spin(900)))
+      .when(live && st === "done", (el) => el.child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(t.done)
+        .child(icon("circle-check", 12, t.done)).child("Done")))
+      .when(live && st === "blocked", (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(t.blocked).child("Needs you")))
+      .when(!live, (el) => el.child(h_flex().flex_none().px(6).h(18).gap(4).items_center().rounded(5).text_size(11.5).font_semibold().text_color(ended[2])
+        .child(icon(ended[0], 12, ended[2])).child(ended[1])))
       .child(div().flex_1())
-      .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
-      .child(this.stopping
-        ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
-          .tooltip("Click again to stop it")
-          .on_click((_e, cx) => {
-            this.stopping = false; run("terminal.kill", { terminal: address }); unwatch(address);
-            // Stopped on purpose: no need to keep its record (one that ends by itself is kept).
-            cx.timer.after(1200, () => { hc(["rm", address]).catch(() => {}); });
-            notify({ title: "Stopped", body: k.name || address, level: "info", timeout: 2500 }); cx.notify();
-          })
-          .child("Stop?")
-        // The first click only asks; the question goes away after 3 s.
-        : this.button(t, "wb-stop", "square", `Stop this ${k.program?.agent ? "agent" : "terminal"}`, (_e, cx) => {
-          this.stopping = true; cx.notify();
-          cx.timer.after(3000, (cx) => { if (this.stopping) { this.stopping = false; cx.notify(); } });
-        }, t.blocked))
-      .child(this.button(t, "wb-close", "x", "Back to Agents (it keeps running)", () => unwatch(address)));
+      .when(live, (el) => el
+        .child(this.button(t, "wb-keep", "square-terminal", "Keep as a pane in this tab", () => openAsPane(address)))
+        .when(st === "done", (el) => el.child(this.button(t, "wb-rm", "trash", "Hide from the list (it keeps running)", (_e, cx) => {
+          const h = { ...(shared("threads.hiddenAgents") ?? {}) }; h[address] = 1; setShared("threads.hiddenAgents", h);
+          hcHide(address);
+          unwatch(address);
+          notify({ title: "Hidden", body: k.name || address, level: "info", timeout: 2000 }); cx.notify();
+        }))))
+      .when(live && st !== "done", (el) => el
+        .child(this.stopping
+          ? div().id("wb-stop2").h(24).px(8).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(11.5).font_semibold().text_color(t.blocked)
+            .tooltip("Click again to stop it")
+            .on_click((_e, cx) => {
+              this.stopping = false; run("terminal.kill", { terminal: address }); unwatch(address);
+              // Stopped on purpose: no need to keep its record (one that ends by itself is kept).
+              cx.timer.after(1200, () => { hc(["rm", address]).catch(() => {}); });
+              notify({ title: "Stopped", body: k.name || address, level: "info", timeout: 2500 }); cx.notify();
+            })
+            .child("Stop?")
+          // The first click only asks; the question goes away after 3 s.
+          : this.button(t, "wb-stop", "square", `Stop this ${k.program?.agent ? "agent" : "terminal"}`, (_e, cx) => {
+            this.stopping = true; cx.notify();
+            cx.timer.after(3000, (cx) => { if (this.stopping) { this.stopping = false; cx.notify(); } });
+          }, t.blocked)))
+      .when(!live, (el) => el.child(this.button(t, "wb-rm", "trash", "Remove from the list (hc rm)", (_e, cx) => {
+        unwatch(address); hc(["rm", address]).catch(() => {});
+        notify({ title: "Removed", body: k.name || address, level: "info", timeout: 2000 }); cx.notify();
+      })))
+      .child(this.button(t, "wb-close", "x", live ? "Back to Agents (it keeps running)" : "Back to Agents", () => unwatch(address)));
   }
 
   tab(t, id, label, pic, on, action, close) {
@@ -114,7 +140,11 @@ export default class PanelTabs extends View {
     // The bot's tab went away (another tab is in view): its panel goes with it. Not while a bot was
     // just asked for (a click on it): its tab is on the way, a started one's a moment later. Left
     // meanwhile, nothing may draw this again: it looks once more when that wait ends.
-    const asked = shared("herdr-claude-bot.open"), coming = asked && Date.now() - asked.at < 15000;
+    const asked = shared("herdr-claude-bot.open");
+    // Only a bot still starting (no tab yet) may bring its tab in a moment: one already on its tab (or
+    // a click that only shows its panel from another machine) needs no wait; leaving it shows Agents at once.
+    const askedBot = asked ? (shared("herdr-claude-bot.bots") ?? []).find((b) => b.id === asked.id) : null;
+    const coming = Boolean(asked && Date.now() - asked.at < 15000 && (!askedBot || askedBot.starting || (!askedBot.space && !askedBot.tab)));
     if (active === "bot-work" && !bot && !coming) { if (!this.leftBot) { this.leftBot = true; run("layout.select", { stack: "panel-body", child: "agents" }); } }
     else this.leftBot = false;
     if (active === "bot-work" && !bot && coming && this.recheck !== asked.at) {
@@ -140,6 +170,6 @@ export default class PanelTabs extends View {
         })))
       .child(this.button(t, "pt-delegate", "split", "New sub-agent of the main agent",
         () => openOverlay({ mod: "threads-new", kind: "dialog", frame: "none", width: 560, props: { delegate: true } })))
-      .child(this.button(t, "pt-close", "x", "Close panel", () => run("layout.hide", { id: "panel" })));
+      .child(this.button(t, "pt-close", "x", "Close panel", () => closePanel()));
   }
 }

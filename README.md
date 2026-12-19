@@ -12,11 +12,24 @@ Herdr's words: spaces, tabs, agents and sub-agents.
 | [**threads**](threads) | The layout: a thread list on the left, a header with the tab's state and sub-agents, a side panel for sub-agents, Files and Mentions, and a New tab dialog. Includes all its mods. |
 | [**Timeline - Terminal Chat**](timeline-terminal-chat) | A terminal-style conversation with folding turns, search and inline file links. Works with local and SSH Claude Code tabs. |
 | [**Agent Chat**](terminal-chat) | A centred chat with expandable work cards, attachment previews and a compact composer for local Claude Code tabs. Keeps the existing `terminal-chat` ID. |
-| [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
+| [**herdr-claude-bot**](herdr-claude-bot) | The layout's bots, as a mod for any layout: long-running Claude Code or Hermes agents that hand work to sub-agents in your projects, check it and remember, with their Tasks and Memory. |
 | [**threads-files**](threads-files) | The layout's Files, as a mod for any layout: the tab's folder as a tree and the file you pick beside it. Ctrl+click a path an agent printed and it opens at its line. |
 | [**threads-new**](threads-new) | The layout's New tab and New space dialogs, as a mod for any layout: a Terminal or any agent (several at once), Code Mode or a worktree. |
 
 Made for Windows. macOS and Linux should mostly work but are untested.
+
+The bottom of the work column has a 24 px status row with the `automations` mod's status item (third
+party, [dougcunha/herdr-mods](https://github.com/dougcunha/herdr-mods/tree/main/automations-app)); it
+is the runner for scheduled automations, so install that mod too (the layout does not vendor it).
+
+This fork adds Herdr's shipped **Agents** list (every agent, every machine, grouped by space) below
+the thread list in the sidebar (`other-agents` block in `threads/layouts/threads.json`). Its
+**Sort agents** menu has "Hide bots" and "Hide agents on viewed machine" (the machine picked in the
+footer's machine switch), both on by default (the sidebar lists bots and this computer's tabs above),
+in the fork's `other-agents` mod
+(`threads/mods/other-agents`, a copy of Herdr's shipped `agents` mod); each row shows the terminal
+address (`t7`, `micro-m4/t10`) and a click copies it, to point another agent at it (threads-pane's
+header already had the same; the agent runs `hc read`/`hc send`/`hc wait` on that address — `hc --help`).
 
 ## threads
 
@@ -29,11 +42,15 @@ Made for Windows. macOS and Linux should mostly work but are untested.
   and tabs to reorder them; they slide into place. With more than one machine, the list shows
   one at a time: a switch at the bottom changes it in one click, it follows the tab you look
   at, and it shows when another machine has an agent waiting for approval.
-- **Bots.** Long-running Claude Code agents that use Claude's own memory: tell one what you want,
+- **Bots.** Long-running Claude Code or Hermes agents that use their harness's own memory: tell one what you want,
   it hands the work to Claude or Codex sub-agents in your projects, checks it, and lists in its Bot tab what
   needs you. Its Memory tab shows what Claude just learned about the bot and each project: click one to read it,
-  or hand it to the bot to change, remove or move. Each bot
+  or hand it to the bot to change, remove or move. On a Hermes bot, the Cron tab lists its profile's
+  Hermes cron jobs (name, schedule, next and last run — `hermes cron`, not the Linux crontab) and
+  says to ask the bot to add one. Each bot
   has a handle you pick, which names its folder in `~/.herdr-claude-bot` on its machine (`herdr-claude-bot`, for any layout).
+  In the New bot dialog you pick its Agent (Claude Code or Hermes), the Machine it runs on, and a Hermes
+  bot's profile (its persona: `hermes -p <profile>`, default when left as is; its memory is that profile's).
   Connected to another machine, you see and run that machine's bots there as you do here. A removed
   bot waits under Recently removed, below the bots, to be brought back or deleted for good (to the
   Recycle Bin).

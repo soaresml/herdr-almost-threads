@@ -1,7 +1,7 @@
 // node tests/herdr-claude-bot.test.mjs
 import assert from "node:assert/strict";
 import { owners, approver, askText, clickOf, approvalOf, parseSessions, parseChats, syncChats, freeTermName, chatLabel, freeNum, mainName, chatTitle, oneEach, tidyChats, settleChats, startedChat, mainTermOf, resumeOf, runningSessions, ownWorkers, chatOfItem, sameNumbers, sessionHook, openWorkHook, openWorkOwners, mainStart, chatsBack, forgetChat, isAccepted, setAccepted, acceptStamp, overlayMarks, botNote, faceDot, timesCall, parseTimes, parseMade, chatOfMade, workHook, base, linkCandidates, pathPlaces, linkedHtml, gitCall, parseGit, webOf, typedCall, lastTyped, tasksSeen, unread, newRows, seenNow } from "../threads/mods/herdr-claude-bot/core.js";
-import { slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
+import { parseHcMachines, botPath, harnessOf, programOf, hermesHomeOf, hermesMemDir, parseCronJobs, until, hermesArgv, withRules, personaOf, RULES_HERMES, slug, parseWork, stateOf, sortWork, untracked, RULES, projectsOf, memoryDir, memoryHead, memoryBody, removedOf, purgeTargets, deletable, ago, newest, starterClaude, lookOf, AVATARS, TILES, shortId, isHandle, handleError, termNameOf, archivable, worthReading, openWorkText, memoryEntry, memorySig, memNews, memSeen, newsText, toRead, fullTime, tickPlan, STUCK_READ, WATCH_LOST, STALE_HOLD, takesRead, inFlight, cleanCache, keyOf, splitKey, machineOf, bareAddress, native, homeFrom, b64, scanCall, parseScan, listCall, parseList, headsCall, parseHeads, sameText, openWorkText as _owt } from "../threads/mods/herdr-claude-bot/core.js";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
 import { WORK_SH } from "../threads/mods/herdr-claude-bot/work.js";
 import { join } from "node:path";
@@ -117,7 +117,7 @@ ok("removed bots: what a delete may touch", () => {
     "C:/Users/me/.claude", "C:/Users/me/.claude/projects", "C:/Users/me/.claude/projects/C--Users-me-Desktop-Code-x",
     "C:/Users/me/.claude/projects/C--Users-me--herdr-claude-bot-bots-ab12cd/memory", "D:/x/.herdr-claude-bot/trash/ab12cd-1796387469018"]) assert.ok(!ok2(bad), bad);
 });
-ok("pictures are plain numbers", () => { assert.equal(AVATARS.length, 16); assert.equal(AVATARS[0], "01"); assert.equal(AVATARS[15], "16"); });
+ok("pictures are plain numbers", () => { assert.equal(AVATARS.length, 17); assert.equal(AVATARS[0], "01"); assert.equal(AVATARS[16], "17"); });
 ok("a bot's look", () => {
   assert.deepEqual(lookOf({ avatar: "07", color: "#4fc6c0" }, "x"), { avatar: "07", color: "#4fc6c0" });
   // Nothing set, or a picture the set no longer has: one picked from the id, the same every time.
@@ -1660,6 +1660,80 @@ if (sh) ok("to check: the work command takes accepted out when the bot opens it 
     rmSync(`${w.dir}/.claude/accepted-before`);
     assert.equal(w.run(["list"]).out, "003-accepted.md  working  Accepted\n");
   } finally { w.done(); }
+});
+ok("a hermes bot: its harness, program, argv by profile, its profile memory folder and its AGENTS.md rules", () => {
+  assert.equal(harnessOf(undefined), "claude");
+  assert.equal(harnessOf({ harness: "claude" }), "claude");
+  assert.equal(harnessOf({ harness: "hermes" }), "hermes");
+  assert.equal(programOf({ harness: "hermes" }), "hermes");
+  assert.equal(programOf({}), "claude");
+  assert.deepEqual(hermesArgv({ harness: "hermes", profile: "default" }), ["hermes"]);
+  assert.deepEqual(hermesArgv({ harness: "hermes", profile: "work" }), ["hermes", "-p", "work"]);
+  assert.equal(hermesHomeOf("/home/u/", "default"), "/home/u/.hermes");
+  assert.equal(hermesHomeOf("/home/u", "work"), "/home/u/.hermes/profiles/work");
+  assert.equal(hermesMemDir("/home/u", "default"), "/home/u/.hermes/memories");
+  assert.equal(hermesMemDir("/home/u", "work"), "/home/u/.hermes/profiles/work/memories");
+  const doc = "# Keeper\n\nPlans work.\n\n## Projects\n- /p\n\n## Limits\n- At most 3 sub-agents at once.\n";
+  const once = withRules(doc, RULES_HERMES("/b"));
+  assert.equal(personaOf(once), doc.trimEnd());
+  assert.ok(once.includes("## Projects"));
+  assert.ok(once.includes("sh /b/.claude/work new"));
+  assert.ok(once.includes("Hermes memory (MEMORY.md and USER.md"));
+  // Rewritten at each start: the persona stays and the rules appear once.
+  assert.equal(withRules(once, RULES_HERMES("/b")), once);
+  assert.equal((once.match(/herdr-claude-bot:rules/g) ?? []).length, 1);
+  // Claude keeps its own rules.
+  assert.ok(RULES("/b").includes("## Memory"));
+  // Both rule sets say how to reach other machines the hc can see.
+  assert.ok(RULES("/b").includes("hc run --on <machine>"));
+  assert.ok(RULES_HERMES("/b").includes("hc run --on <machine>") && RULES_HERMES("/b").includes("hc exec --on <machine>"));
+  // Hermes takes its prompt with -z (no positional prompt); a named profile goes with -p.
+  assert.ok(RULES_HERMES("/b").includes("-- hermes -z \"<task>\""));
+  assert.ok(RULES_HERMES("/b", "work").includes("-- hermes -p work -z \"<task>\""));
+  // Hermes sub-agents get --parent (their terminal in .claude/self), so hc wakes the bot when they end.
+  assert.ok(RULES_HERMES("/b").includes('--parent "$(cat /b/.claude/self)"'));
+  assert.ok(RULES("/b").includes("hermes -z"));
+  // A project on another machine is written <machine>:<path> in Projects, and reads as such.
+  const doc2 = starterClaude({ name: "K", purpose: "", projects: ["/local/p", { path: "/home/marcio/x", machine: "macro-c4" }], limit: 3 });
+  assert.ok(doc2.includes("- /local/p\n- macro-c4:/home/marcio/x\n"));
+  assert.deepEqual(projectsOf(doc2), ["/local/p"]);
+  // The machines a machine's hc reaches: connected ones from `hc machine ls`.
+  assert.deepEqual(parseHcMachines(JSON.stringify({ machines: [{ name: "macro-c4", state: "connected" }, { name: "nitro-m4", state: "offline" }] })), ["macro-c4"]);
+  assert.deepEqual(parseHcMachines(""), []);
+  // The New bot dialog shows the folder on the machine picked (its home when known).
+  assert.equal(botPath(null, null, ""), "~/.herdr-claude-bot/bots/…");
+  assert.equal(botPath(null, null, "dev"), "~/.herdr-claude-bot/bots/dev");
+  assert.equal(botPath("macro-c4", { home: "/home/marcio", windows: false }, "dev"), "macro-c4: /home/marcio/.herdr-claude-bot/bots/dev");
+  assert.equal(botPath("nitro-m4", { home: "C:/Users/mluiz", windows: true }, "dev"), "nitro-m4: C:\\Users\\mluiz\\.herdr-claude-bot\\bots\\dev");
+  assert.equal(botPath("micro-m4", null, "dev"), "micro-m4: ~/.herdr-claude-bot/bots/dev");
+});
+// Hermes cron jobs (cron/jobs.json) as the Cron tab lists them, and how soon the next run is.
+ok("cron jobs of a Hermes profile", () => {
+  const doc = { jobs: [
+    { id: "a1", name: "Morning brief", schedule: { kind: "cron", expr: "0 9 * * *", display: "every day at 9am" }, schedule_display: "every day at 9am", enabled: true, state: "scheduled", next_run_at: "2026-12-16T09:00:00-03:00", last_run_at: "2026-12-15T09:00:00-03:00", last_status: "ok", deliver: "telegram" },
+    { id: "b2", prompt: "check", schedule: { kind: "interval", display: "every 2h" }, enabled: false, state: "paused", paused_at: "2026-12-10T10:00:00-03:00", next_run_at: null },
+  ] };
+  const got = parseCronJobs(JSON.stringify(doc));
+  assert.equal(got.jobs.length, 2);
+  assert.equal(got.jobs[0].name, "Morning brief");
+  assert.equal(got.jobs[0].sched, "every day at 9am");
+  assert.equal(got.jobs[0].next, Date.parse("2026-12-16T09:00:00-03:00"));
+  assert.equal(got.jobs[0].last, Date.parse("2026-12-15T09:00:00-03:00"));
+  assert.equal(got.jobs[0].status, "ok");
+  assert.equal(got.jobs[0].enabled, true);
+  assert.equal(got.jobs[0].deliver, "telegram");
+  assert.equal(got.jobs[1].name, "every 2h");
+  assert.equal(got.jobs[1].enabled, false);
+  assert.deepEqual(parseCronJobs("not json").jobs, []);
+  assert.equal(parseCronJobs("not json").bad, true);
+  assert.deepEqual(parseCronJobs(null).jobs, []);
+  const now = Date.parse("2026-12-16T08:00:00-03:00");
+  assert.equal(until(now + 35 * 60000, now), "in 35m");
+  assert.equal(until(now + 130 * 60000, now), "in 2h 10m");
+  assert.equal(until(now + (3 * 24 + 4) * 3600000, now), "in 3d 4h");
+  assert.equal(until(now - 60000, now), "due now");
+  assert.equal(until(null, now), "");
+  assert.equal(until(Date.parse("2026-12-30T09:00:00-03:00"), now), "12/30");
 });
 console.log(`\n${n} passed`);
 if (failed.length) { console.log(`${failed.length} failed:\n- ${failed.join("\n- ")}`); process.exitCode = 1; }

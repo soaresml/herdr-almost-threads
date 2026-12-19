@@ -9,7 +9,7 @@ import { h_flex, ScrollHandle } from "gpui-base";
 import { run, theme, window, shared, setShared, layout, setWindowTitle, nextCommand, checking, openOverlay, closeOverlay, props } from "herdr";
 import { threads, currentThread, icon, programIcon, agentTitle, badge, elapsed, find, ICON, machineOf } from "./model.js";
 import { LOOK } from "./look.js";
-import { togglePanel, toggleFiles, guardFiles, flushPeek, guardChat, toggleChat, showChat, showTerminal, chatOf, chatAgents, conversationView } from "./actions.js";
+import { togglePanel, toggleFiles, guardFiles, flushPeek, guardChat, toggleChat, showChat, showTerminal, chatOf, chatAgents, conversationView, showPanel, closePanel, panelClosedByUser } from "./actions.js";
 
 const stop = (_e, cx) => cx.stop_propagation();
 // Tab dragging: the gap between tabs, how far the pointer moves before a press becomes a drag,
@@ -37,7 +37,7 @@ export default class Header extends View {
     // or hide the panel when it already shows. Here, not in the panel's strip: the strip isn't
     // loaded while the panel is hidden, so its commands don't exist then.
     // The Files tab expanded over the thread goes back when the thread, panel or tab changes.
-    cx.timer.every(300, () => { guardFiles(); flushPeek(); guardChat(); });
+    cx.timer.every(300, () => { guardFiles(); flushPeek(); guardChat(); this.guardPanel(); });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -48,6 +48,19 @@ export default class Header extends View {
         cx.notify();
       }
     });
+  }
+
+  /** The panel hidden or shown outside the mod's own buttons (the app's layout.toggle key, Ctrl+Shift+J,
+   *  or the header's toggle): remember a hide as the person's, so a bot click does not reopen it; an
+   *  open made any other way forgets it. */
+  guardPanel() {
+    const panel = find(layout(), "panel");
+    const open = Boolean(panel && !panel.hidden);
+    if (this.panelWasOpen !== undefined) {
+      if (this.panelWasOpen && !open && !panelClosedByUser()) setShared("threads.panel.hiddenByUser", true);
+      else if (!this.panelWasOpen && open && panelClosedByUser()) setShared("threads.panel.hiddenByUser", false);
+    }
+    this.panelWasOpen = open;
   }
 
   toggle(t, id, name, tip, on, action) {
@@ -278,7 +291,10 @@ export default class Header extends View {
         // The layout's two toggles, as in T3 Code (square-menu, panel-right); a split is Herdr's own
         // (Ctrl+Shift+E, a pane's menu).
         .child(this.toggle(t, "t-details", "square-menu", "Tab details (Ctrl+Shift+D)", details, () => setShared("threads.details", !details)))
-        .child(this.toggle(t, "t-panel", "panel-right", "Side panel (Ctrl+Shift+J)", panelOpen, () => run("layout.toggle", { id: "panel" }))))
+        .child(this.toggle(t, "t-panel", "panel-right", "Side panel (Ctrl+Shift+J)", panelOpen, () => {
+          if (panelOpen) closePanel();
+          else showPanel(find(layout(), "panel-body")?.active ?? "agents");
+        })))
       .when(Boolean(w?.buttons), (el) => el
         .child(div().w(1).h(18).mx(4).flex_none().bg(t.border))
         .child(this.winButton(t, "w-min", "win-min", () => run("window.minimize")))

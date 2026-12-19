@@ -7,10 +7,12 @@
 // herdr-core there (place.js); "new" takes props.machine to make one there.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals } from "herdr";
+import { theme, props, checking, openOverlay, closeOverlay, pickFolder, notify, run, layout, setShared, exec, window, nextCommand, watchFolder, settings, spaces, shared, panes, terminals, machines } from "herdr";
 import * as B from "./bots.js";
+/** A project picked in the New bot dialog: its machine (null: the bot's own) and its folder there. */
+const projKey = (p) => `${p?.machine ?? ""}|${String(p?.path ?? p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
 import * as M from "./memory.js";
-import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime, faceDot } from "./core.js";
+import { base, handleError, projectsOf, memoryDir, memoryBody, newest, ago, until, starterClaude, lookOf, AVATARS, TILES, splitKey, machineOf, bareAddress, native, askText, clickOf, tasksSeen, unread, newRows, seenNow, memNews, memSeen, newsText, fullTime, faceDot, harnessOf } from "./core.js";
 import { linked } from "./links.js";
 import { readText } from "./place.js";
 
@@ -194,6 +196,7 @@ const wordColor = (t, key) => key === "online" ? t.ansi2 : t[key];
 function openFile(path, on = null) {
   if (has(layout(), "threads-panel")) {
     setShared("threads.file", { path, line: null, on, from: null, at: Date.now() });
+    setShared("threads.panel.hiddenByUser", false);
     run("layout.select", { stack: "panel-body", child: "files" });
     run("layout.show", { id: "panel" });
     return;
@@ -218,12 +221,14 @@ export default class Bots extends View {
       this.machine = p?.machine ?? props()?.machine ?? null;
       this.name = InputState.new({ placeholder: "Name your bot" });
       this.purpose = TextareaState.new({ placeholder: "What it is for: what it plans, how it hands out work, what it asks you first" });
-      this.purpose.set_auto_grow(3, 6);
+      this.purpose.set_auto_grow(2, 4);
       this.projects = []; this.limit = 3;
+      this.harness = "claude"; this.profile = "default"; this.profiles = ["default"]; this.reach = null;
       // Its handle: its folder and terminal name, checked against those taken as it is typed.
       this.handleIn = InputState.new({ placeholder: "e.g. docs-bot" });
       this.taken = { taken: [], terms: [] };
       if (!checking()) cx.spawn(async (cx) => { this.taken = await B.takenHandles(this.machine); cx.notify(); });
+      if (!checking()) { this.loadProfiles(cx); this.loadReach(cx); }
       // A picture picked at random, to change with a click on it.
       this.look = { avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: TILES[Math.floor(Math.random() * TILES.length)] };
       // The part of CLAUDE.md being filled in lights up on the right.
@@ -257,6 +262,7 @@ export default class Bots extends View {
       return;
     }
     this.tab = "work"; this.id = null; this.closed = false; this.replyTo = null; this.taskOpen = null;
+    this.cron = null; this.cronBusy = null; // the Cron tab's jobs read for a bot: { id, at, jobs, bad, err }
     this.watches = new Map(); this.memFor = null; this.memBot = null; this.drill = null;
     this.find = InputState.new({ placeholder: "Search" });
     this.memOpen = null; this.memFile = null; this.bodies = new Map(); // the memory shown open, and the texts read
@@ -266,7 +272,7 @@ export default class Bots extends View {
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "new") newBot(); cx.notify(); } });
     cx.spawn(async (cx) => { await M.ready(); cx.notify(); });
     this.bornAt = Date.now(); // until the bots are read, what it says depends on how long it has waited
-    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); if (!B.ready()) cx.notify(); });
+    cx.timer.every(2000, (cx) => { this.takeOpen(cx); this.serve(cx); this.hideMemory(); if (this.part === "work") this.dots(this.id ? B.view(this.id) : null, cx); if (this.part === "work" && this.tab === "cron") cx.notify(); if (!B.ready()) cx.notify(); });
     this.serve(cx);
   }
 
@@ -292,7 +298,13 @@ export default class Bots extends View {
     // A bot already read acts at once, then reads again (seconds, and its program call slows the
     // start's own calls when they run together); one not read yet is read first.
     const act = (id, fn) => cx.spawn(async (cx) => { const known = Boolean(B.get(id)); if (!known) await B.tick(this, cx, true); await fn(cx); if (known) await B.tick(this, cx, true); });
-    if (want && !B.revealNow(want, cx)) act(want, (cx) => B.open(want, cx));
+    // quiet (a bot of another machine clicked from the Other machines list): only the panel here,
+    // the shown tab (and so the machine in view) stays as it is.
+    if (want && want.quiet) {
+      this.id = want.id; this.here = B.shownBot(); this.said = null;
+      if (!B.get(want.id)) act(want.id, () => {});
+      cx.notify();
+    } else if (want && !B.revealNow(want.id, cx)) act(want.id, (cx) => B.open(want.id, cx));
     // A chat asked for (New chat, or a closed one back from the sidebar).
     const c = B.takeChat();
     if (c) act(c.id, (cx) => B.chat(c.id, c.chat, cx));
@@ -624,6 +636,22 @@ export default class Bots extends View {
       else for (const s of dirs) this.watchMemory(s, want, cx);
     });
   }
+  /** The Cron tab (a Hermes bot): reads its profile's cron jobs from its machine when the tab opens,
+   *  then every 10 s while it shows. Reads only. */
+  syncCron(v, cx) {
+    if (!v || this.tab !== "cron" || harnessOf(v.cfg) !== "hermes" || !workShown()) return;
+    if (this.cron?.id === v.id && Date.now() - this.cron.at < 10000) return;
+    if (this.cronBusy === v.id) return;
+    this.cronBusy = v.id;
+    cx.spawn(async (cx) => {
+      const got = await B.cronOf(v.id).catch((e) => ({ jobs: [], err: String(e?.message ?? e) }));
+      if (this.cronBusy !== v.id) return;
+      this.cronBusy = null;
+      this.cron = { id: v.id, at: Date.now(), jobs: got.jobs ?? [], bad: Boolean(got.bad), err: got.err ?? null };
+      cx.notify();
+    });
+  }
+
   /** Another machine's memory folders while the tab shows them: nothing there can be watched. */
   pollMemory(dirs, on, want, cx) {
     cx.spawn(async (cx) => {
@@ -756,6 +784,44 @@ export default class Bots extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); openFile(path, this.on); }).child(label);
   }
 
+  /** The Cron tab: the cron jobs of this Hermes bot's profile — active first, paused below — and
+   *  how to add one (ask the bot for a Hermes cron job: `hermes cron`, not the Linux crontab). */
+  cronView(t, v) {
+    const now = Date.now(), c = this.cron?.id === v.id ? this.cron : null;
+    const label = (text) => div().flex_none().mt(6).mb(2).px(2).text_size(12).text_color(t.dim).child(text);
+    const hint = div().flex_none().mt(6).px(8).py(6).rounded(8).bg(t.surface).text_size(11.5).line_height("16px").text_color(t.dim)
+      .child("To add a cron job, ask your Hermes bot to create a Hermes cron job (hermes cron — Hermes's own scheduler, not the Linux crontab).");
+    if (!c) return [this.empty(t, "clock", "Reading…"), hint];
+    if (c.bad || c.err) return [this.empty(t, "circle-alert", "Couldn’t read this profile’s cron jobs."), hint];
+    const active = c.jobs.filter((j) => j.enabled), paused = c.jobs.filter((j) => !j.enabled);
+    return [
+      ...(active.length ? [label(`Active (${active.length})`), ...active.map((j) => this.cronRow(t, `cr-a-${j.id || j.name}`, j, now))]
+        : [this.empty(t, "clock", "No active cron jobs for this profile.")]),
+      ...(paused.length ? [label(`Paused (${paused.length})`), ...paused.map((j) => this.cronRow(t, `cr-p-${j.id || j.name}`, j, now))] : []),
+      hint,
+    ];
+  }
+
+  /** One cron job: its name, its schedule, how soon it runs next, when it last ran and how it ended. */
+  cronRow(t, key, j, now) {
+    const st = String(j.status ?? "").toLowerCase();
+    const good = ["ok", "success", "done", "completed"].includes(st);
+    const bad = ["error", "failed", "failure", "timeout", "timed out"].includes(st);
+    const color = good ? t.done : bad ? t.blocked : t.muted;
+    const line2 = [
+      j.sched && div().flex_none().child(j.sched),
+      j.enabled && j.next && div().flex_none().text_color(t.accent).child(until(j.next, now)),
+      j.last && div().flex_none().tooltip(`Last run ${fullTime(j.last)}`).child(`ran ${ago(j.last, now)}`),
+    ].filter(Boolean);
+    return v_flex().id(key).flex_none().px(12).py(9).gap(3).rounded(10).bg(t.surface)
+      .when(Boolean(j.deliver), (el) => el.tooltip(`Deliver: ${j.deliver}`))
+      .child(h_flex().w_full().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(j.enabled ? t.foreground : t.dim).child(j.name))
+        .when(Boolean(j.status), (el) => el.child(div().flex_none().text_size(11.5).text_color(j.enabled ? color : t.dim).child(j.status))))
+      .when(line2.length > 0, (el) => el.child(h_flex().w_full().min_w(0).gap(4).overflow_hidden().text_size(12).text_color(t.dim)
+        .children(line2.flatMap((e, n) => (n ? [div().flex_none().child("·"), e] : [e])))));
+  }
+
   memory(t, v) {
     const now = Date.now();
     const sources = this.memSources(v).map((s) => ({ ...s, items: M.entries(s.dir, s.on) }));
@@ -796,7 +862,7 @@ export default class Bots extends View {
       this.polled = Date.now();
       cx.spawn(async (cx) => { await M.refresh(v.id, dirsOf(v), v.on); cx.notify(); });
     }
-    const cur = { id: v?.id ?? null, tab: this.tab === "work" ? "tasks" : "mem", seeing: this.seeingNow(v) };
+    const cur = { id: v?.id ?? null, tab: this.tab === "work" ? "tasks" : this.tab === "memory" ? "mem" : "cron", seeing: this.seeingNow(v) };
     const step = seenNow(this.seeing, cur), tasksOf = (id) => { const b = B.view(id); return b ? tasksSeen(b.items) : undefined; };
     this.seeing = cur;
     if (step.leave) { this.rows = new Set(); this.memRows = new Map(); }
@@ -824,12 +890,24 @@ export default class Bots extends View {
   }
 
   workPanel(t, cx) {
+    // The clicked bot (herdr-claude-bot.open), every panel instance: quiet (a bot of another machine, from
+    // the Other machines list) only this panel shows it here, the machine in view stays as it is.
+    const oq = shared("herdr-claude-bot.open");
+    if (oq?.id && oq.at && B.get(oq.id)) {
+      const seen = oq.quiet ? this.quietAt : this.openAt;
+      if (oq.at !== seen) {
+        if (oq.quiet) this.quietAt = oq.at; else this.openAt = oq.at;
+        this.id = oq.id; this.here = B.shownBot(); this.said = null;
+      }
+    }
     const all = B.list(), here = B.shownBot();
     if (here && here !== this.here) { this.id = here; this.said = null; }
     this.here = here;
     if (!B.get(this.id)) this.id = all[0]?.id ?? null;
     const v = this.id ? B.view(this.id) : null;
-    if (!checking()) { this.syncMemory(v, cx); this.dots(v, cx); }
+    const hermesBot = Boolean(v) && harnessOf(v.cfg) === "hermes";
+    if (v && this.tab === "cron" && !hermesBot) this.tab = "work"; // a Claude bot has no Hermes cron tab
+    if (!checking()) { this.syncMemory(v, cx); this.dots(v, cx); this.syncCron(v, cx); }
     // Nothing read yet (the module just loaded): blank for a moment, not "No bots yet"; then says so,
     // and a read that takes too long can be started again.
     if (!v && !B.ready()) return this.notRead(t);
@@ -840,7 +918,7 @@ export default class Bots extends View {
       .on_click((_e, cx) => { this.tab = id; this.dots(v, cx); cx.notify(); }).child(label).when(dot, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.done)));
     const off = v.status === "off", dot = faceDot({ starting: B.isStarting(v.id), needs: v.needs, working: v.working, status: v.status });
     const subs = (n) => `${n} sub-agent${n > 1 ? "s" : ""}`;
-    const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : "Idle";
+    const state = off ? "Not running" : v.status === "blocked" ? "Needs you" : v.working ? `Working · ${subs(v.working)}` : v.status === "working" ? "Working" : v.status === "done" ? "Done" : "Idle";
     // On Memory, what was news when the person came to it: "2 new, 3 edited".
     const unseen = this.tab === "memory" ? newsText(this.memRows.values()) : "";
     return v_flex().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
@@ -851,11 +929,12 @@ export default class Bots extends View {
             .when(Boolean(dot), (el) => el.child(div().absolute().right(-2).bottom(-2).size(9).rounded(5).border_2().border_color(t.canvas).bg(dotColor(t, dot)))))
           .child(v_flex().min_w(0)
             .child(div().truncate().text_size(13).font_semibold().child(v.name))
-            .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : t.dim)
+            .child(div().truncate().text_size(12).text_color(v.needs ? t.blocked : v.working || v.status === "working" ? t.working : v.status === "done" ? t.done : t.dim)
               .child(unseen ? `${state} · ${unseen}` : state))))
         .child(div().flex_1()).child(seg("work", v.needs ? `Tasks ${v.needs}` : "Tasks", dotOn("tasks"))).child(seg("memory", "Memory", dotOn("mem")))
+        .when(hermesBot, (el) => el.child(seg("cron", "Cron")))
         .child(this.small(t, "more", "ellipsis", "More", () => moreOf(v.id))))
-      .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.memory(t, v)))
+      .child(v_flex().id("bot-body").flex_1().min_h(0).p(12).gap(8).overflow_y_scrollbar().children(this.tab === "work" ? this.work(t, v) : this.tab === "cron" ? this.cronView(t, v) : this.memory(t, v)))
       .when(Boolean(this.undo) && this.undo.id === v.id && this.tab === "work", (el) => el.child(this.undoBar(t)));
   }
 
@@ -889,16 +968,44 @@ export default class Bots extends View {
       .when((shared("herdr-claude-bot.removed") ?? 0) > 0, (el) => el.child(removedRow(t, "l-removed")));
   }
 
-  /** The folders to offer as projects: the Herdr spaces of the machine it is made on, then any other folder picked. */
+  /** The Hermes profiles on the machine the new bot will be made on (for the Profile picker). */
+  loadProfiles(cx) {
+    cx.spawn(async (cx) => {
+      const p = await B.profilesOn(this.machine).catch(() => ["default"]);
+      this.profiles = p.length ? p : ["default"];
+      if (!this.profiles.includes(this.profile)) this.profile = "default";
+      cx.notify();
+    });
+  }
+
+  /** The machines the bot's machine's hc reaches (for offering their projects too). */
+  loadReach(cx) {
+    this.reach = null;
+    cx.spawn(async (cx) => {
+      const names = await B.reachableFrom(this.machine).catch(() => []);
+      this.reach = names.filter((n) => n && n !== this.machine);
+      cx.notify();
+    });
+  }
+
+  /** The folders to offer as projects: the Herdr spaces of the machine it is made on (and, when its hc
+   *  reaches other machines, those machines' spaces, marked <machine>:<path>), then any other folder picked. */
   projectChoices() {
-    const key = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    const out = [], seen = new Set(), own = B.root(this.machine);
+    const pathKey = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const key = projKey, out = [], seen = new Set(), own = B.root(this.machine), reach = new Set(this.reach ?? []);
     for (const sp of spaces()) {
-      // Not that machine's, or the bots' own space (its folder is under ~/.herdr-claude-bot).
-      if ((sp.machine ?? null) !== this.machine || !sp.folder || seen.has(key(sp.folder)) || (own && key(sp.folder).startsWith(key(own)))) continue;
-      seen.add(key(sp.folder)); out.push({ path: sp.folder, name: sp.name });
+      const m = sp.machine ?? null;
+      if (!sp.folder) continue;
+      if (m === this.machine) {
+        // Not the bots' own space (its folder is under ~/.herdr-claude-bot).
+        if ((own && pathKey(sp.folder).startsWith(pathKey(own))) || seen.has(key({ path: sp.folder, machine: null }))) continue;
+        seen.add(key({ path: sp.folder, machine: null })); out.push({ path: sp.folder, name: sp.name, machine: null });
+      } else if (reach.has(m)) {
+        if (seen.has(key({ path: sp.folder, machine: m }))) continue;
+        seen.add(key({ path: sp.folder, machine: m })); out.push({ path: sp.folder, name: sp.name, machine: m });
+      }
     }
-    for (const p of this.projects) if (!seen.has(key(p))) { seen.add(key(p)); out.push({ path: p, name: base(p) }); }
+    for (const p of this.projects) { const k = key(p); if (!seen.has(k)) { seen.add(k); out.push({ path: p.path, name: base(p.path), machine: p.machine ?? null }); } }
     return { out, key };
   }
 
@@ -912,65 +1019,96 @@ export default class Bots extends View {
       this.busy = true; this.error = null; cx.notify();
       cx.spawn(async (cx) => {
         try {
-          const id = await B.create({ name: this.name.value(), handle, purpose: this.purpose.value(), projects: this.projects, limit: this.limit, ...this.look, on: this.machine });
+          const id = await B.create({ name: this.name.value(), handle, purpose: this.purpose.value(), projects: this.projects, limit: this.limit, harness: this.harness, profile: this.profile, ...this.look, on: this.machine });
           setShared("herdr-claude-bot.open", { id, at: Date.now() });
           close();
         } catch (e) { this.busy = false; this.error = String(e?.message ?? e); cx.notify(); }
       });
     };
-    const label = (text) => div().mt(6).text_size(12.5).font_medium().text_color(t.muted).child(text);
+    const label = (text) => div().mt(3).text_size(12).font_medium().text_color(t.muted).child(text);
+    // A choice chip (Agent, Machine, Hermes profile).
+    const pill = (id, text, on, act) => h_flex().id(id).h(26).px(9).gap(6).items_center().rounded(13).border_1().cursor_pointer().text_size(12)
+      .border_color(on ? t.accent + "66" : t.border).bg(on ? t.accent + "1f" : t.surface).text_color(on ? t.foreground : t.muted)
+      .hover((s) => s.border_color(t.accent + "99").text_color(t.foreground))
+      .on_click(act).child(text);
+    const mlist = [{ id: null, name: "This computer" }, ...machines().filter((m) => m.name && m.layout === "ready").map((m) => ({ id: m.name, name: m.name }))];
+    const pickMachine = (m) => (_e, cx) => {
+      if (this.machine === m) return;
+      this.machine = m; this.taken = { taken: [], terms: [] }; this.projects = []; this.lit = "machine";
+      cx.spawn(async (cx) => { this.taken = await B.takenHandles(this.machine); cx.notify(); });
+      this.loadProfiles(cx); this.loadReach(cx);
+      cx.notify();
+    };
     const step = (id, text, by) => div().id(id).w(22).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => { this.limit = Math.min(9, Math.max(1, this.limit + by)); this.lit = "limit"; cx.notify(); }).child(text);
     // Projects: the Herdr spaces as chips to tick; any other folder through "Other folder…".
     const { out: choices, key } = this.projectChoices();
     const picked = new Set(this.projects.map(key));
     const chip = (c, n) => {
-      const on = picked.has(key(c.path));
-      return h_flex().id(`pj-${n}`).h(30).pl(6).pr(10).gap(7).items_center().rounded(15).border_1().cursor_pointer().text_size(13).tooltip(c.path)
+      const on = picked.has(key(c));
+      return h_flex().id(`pj-${n}`).h(30).pl(6).pr(10).gap(7).items_center().rounded(15).border_1().cursor_pointer().text_size(13).tooltip(c.machine ? `${c.machine}:${c.path}` : c.path)
         .border_color(on ? t.accent + "66" : t.border).bg(on ? t.accent + "1f" : t.surface).hover((s) => s.border_color(t.accent + "99"))
         .on_click((_e, cx) => {
-          this.projects = on ? this.projects.filter((p) => key(p) !== key(c.path)) : [...this.projects, c.path];
+          this.projects = on ? this.projects.filter((p) => key(p) !== key(c)) : [...this.projects, { path: c.path, machine: c.machine }];
           this.lit = "projects"; cx.notify();
         })
         .when(on, (el) => el.child(div().size(14).rounded(7).bg(t.accent).flex().items_center().justify_center().child(icon("check", 9, t.background))))
+        .when(Boolean(c.machine), (el) => el.child(div().text_size(11).text_color(t.dim).child(`${c.machine}:`)))
         .child(badge(c.name)).child(div().max_w(180).truncate().child(c.name));
     };
     // Wrong (and not empty): the field turns red and says why, in place of where it will be.
     const wrong = handle && bad;
     const handleField = [
-      h_flex().mt(6).gap(8).items_center()
-        .child(div().flex_1().text_size(12.5).font_medium().text_color(t.muted).child("Handle"))
+      h_flex().mt(2).gap(8).items_center()
+        .child(div().flex_1().text_size(12).font_medium().text_color(t.muted).child("Handle"))
         .child(h_flex().gap(5).items_center().text_size(11.5).text_color(t.muted).child(icon("lock", 11)).child("can’t change later")),
       h_flex().h(32).px(10).items_center().rounded(7).border_1().bg(t.surface)
         .border_color(wrong ? t.blocked : this.lit === "handle" ? t.accent : t.border)
         .child(Input.new(this.handleIn).flex_1().h(30).text_size(13).font_family(mono()).text_color(t.foreground)),
       wrong ? div().text_size(11.5).text_color(t.blocked).child(bad)
         : h_flex().gap(8).items_center().min_w(0)
-          .child(div().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(`~/.herdr-claude-bot/bots/${handle || "…"}`)),
+          .child(div().min_w(0).truncate().text_size(11.5).font_family(mono()).text_color(t.dim).child(B.botPathOf(this.machine, handle))),
     ];
     const left = v_flex().flex_1().min_w(0)
       // Its face and its name.
-      .child(h_flex().px(16).pt(18).pb(6).gap(14).items_center()
+      .child(h_flex().px(16).pt(10).pb(4).gap(14).items_center()
         .child(div().id("nb-face").relative().cursor_pointer().tooltip("Pick its picture").on_click((_e, cx) => { this.picking = true; cx.notify(); })
           .child(face(this.look, 56)).child(div().absolute().right(-4).bottom(-4).size(18).rounded(9).bg(t.raised).border_1().border_color(t.border).flex().items_center().justify_center().child(icon("pencil", 10, t.foreground))))
         .child(v_flex().flex_1().min_w(0).gap(5)
           .child(div().border_b(1).border_color(this.lit === "name" ? t.accent : t.border)
             .child(Input.new(this.name).w_full().h(30).text_size(19).font_semibold().text_color(t.foreground)))))
-      .child(v_flex().px(16).pt(6).pb(14).gap(8)
+      .child(v_flex().px(16).pt(4).pb(10).gap(5)
         .children(handleField)
+        .child(h_flex().flex_wrap().gap(6).items_center()
+          .child(label("Agent"))
+          .child(pill("ag-claude", "Claude Code", this.harness === "claude", (_e, cx) => { this.harness = "claude"; cx.notify(); }))
+          .child(pill("ag-hermes", "Hermes", this.harness === "hermes", (_e, cx) => { this.harness = "hermes"; cx.notify(); }))
+          .when(this.harness === "hermes", (el) => el.child(div().ml(6).text_size(12).font_medium().text_color(t.muted).child("Profile"))
+            .children(this.profiles.map((p) => pill(`pf-${p}`, p, this.profile === p, (_e, cx) => { this.profile = p; cx.notify(); })))))
+        .child(h_flex().flex_wrap().gap(4).items_center()
+          .child(label("Machine (host of the bot)"))
+          .children(mlist.map((m) => pill(`mc-${m.id ?? "here"}`, m.name, this.machine === m.id, pickMachine(m.id)))))
         .child(label("What it is for"))
         .child(div().px(10).py(6).rounded(7).border_1().border_color(this.lit === "purpose" ? t.accent : t.border).bg(t.surface)
           .child(Textarea.new(this.purpose).w_full().text_size(13).text_color(t.foreground)))
-        .child(label("Projects"))
+        .child(label("Projects of this machine"))
         .child(div().flex().flex_wrap().gap(6)
-          .children(choices.map(chip))
+          .children(choices.filter((c) => !c.machine).map((c) => chip(c, choices.indexOf(c))))
           // The system's folder picker sees this computer only.
           .when(!this.machine, (el) => el.child(h_flex().id("pj-other").h(30).px(10).gap(6).items_center().rounded(15).border_1().border_dashed().border_color(t.border).cursor_pointer().text_size(13).text_color(t.muted)
             .hover((s) => s.text_color(t.foreground).bg(t.hover))
-            .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); if (p && !this.projects.some((x) => key(x) === key(p))) this.projects.push(p); cx.notify(); }); })
+            .on_click((_e, cx) => { this.lit = "projects"; cx.spawn(async (cx) => { const p = await pickFolder({ prompt: "Add" }); const proj = { path: p, machine: null }; if (p && !this.projects.some((x) => key(x) === key(proj))) this.projects.push(proj); cx.notify(); }); })
             .child(icon("plus", 13)).child("Other folder…"))))
+        .child(h_flex().mt(3).gap(6).items_center().min_w(0)
+          .child(div().text_size(12).font_medium().text_color(t.muted).child("Projects of other machines"))
+          .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(
+            (this.reach?.length ?? 0) > 0
+              ? "only the ones this machine's hc reaches (hc machine ls)"
+              : "only when this machine's hc reaches other machines (hc machine ls)")))
+        .when(choices.some((c) => c.machine), (el) => el.child(div().flex().flex_wrap().gap(6)
+          .children(choices.filter((c) => c.machine).map((c) => chip(c, choices.indexOf(c))))))
         // 6: the limit reads as the line it writes.
-        .child(h_flex().mt(6).gap(8).items_center().text_size(13).text_color(t.muted)
+        .child(h_flex().mt(2).gap(8).items_center().text_size(13).text_color(t.muted)
           .child("Up to")
           .child(h_flex().h(24).px(2).gap(4).items_center().rounded(6).border_1().border_color(this.lit === "limit" ? t.accent : t.border).text_color(t.foreground)
             .child(step("lim-", "−", -1)).child(div().w(14).flex().justify_center().child(String(this.limit))).child(step("lim+", "+", 1)))
@@ -985,7 +1123,7 @@ export default class Bots extends View {
         else if (e.key === "enter" && (e.modifiers?.control || e.modifiers?.platform)) make(e, cx);
       })
       .child(h_flex().h(48).px(16).gap(8).items_center().border_b(1).border_color(t.border).text_size(14).font_medium()
-        .child(icon("bot-message-square", 15, t.muted)).child(this.machine ? `New bot on ${this.machine}` : "New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
+        .child(icon("bot-message-square", 15, t.muted)).child("New bot").child(div().flex_1()).child(this.small(t, "bx", "x", "Close", close)))
       .child(h_flex().items_start().child(left).child(this.preview(t, name, purpose)))
       // 7: Make is faint until it has a name and a handle; the left says how to make it from the keyboard.
       .child(h_flex().h(56).px(16).gap(10).items_center().border_t(1).border_color(t.border)
@@ -1003,7 +1141,7 @@ export default class Bots extends View {
     const parts = [["name", title], ["purpose", rest.join("\n").trim()], ...sections.map((s) => [/^## Projects/.test(s) ? "projects" : "limit", s.trim()])];
     return v_flex().w(320).flex_none().self_stretch().border_l(1).border_color(t.border).bg(t.surface)
       .child(h_flex().h(36).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5).text_color(t.muted)
-        .child(icon("file-text", 14, t.muted)).child("CLAUDE.md").child(div().flex_1()).child(div().text_size(11.5).text_color(t.dim).child("what the bot reads first")))
+        .child(icon("file-text", 14, t.muted)).child(this.harness === "hermes" ? "AGENTS.md" : "CLAUDE.md").child(div().flex_1()).child(div().text_size(11.5).text_color(t.dim).child("what the bot reads first")))
       .child(v_flex().px(14).py(12).gap(10).text_size(12)
         .children(parts.map(([key, body]) => v_flex().px(12).mx(-14).py(2).border_l(2).font_family(mono()).border_color(this.lit === key ? t.accent : "#00000000").when(this.lit === key, (el) => el.bg(t.accent + "1f"))
           // Blank lines are left out: the gaps between parts stand for them. What it is for wraps; paths are cut.
@@ -1017,7 +1155,7 @@ export default class Bots extends View {
     return menuBox(t, "bot-more").track_focus(this.handle)
       .on_key_down((e) => { if (e.key === "escape") close(); })
       .child(row("mo-chat", "message-square-plus", "New chat", () => chatOf(id)))
-      .child(row("mo-claude", "file-text", "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/CLAUDE.md`, this.on)))
+      .child(row("mo-claude", "file-text", B.get(id)?.cfg?.harness === "hermes" ? "Open AGENTS.md" : "Open CLAUDE.md", () => openFile(`${B.dirOf(id)}/${B.get(id)?.cfg?.harness === "hermes" ? "AGENTS.md" : "CLAUDE.md"}`, this.on)))
       // The system's file manager sees this computer only.
       .when(!this.on, (el) => el.child(row("mo-dir", "folder-open", "Open its folder", () => openFolder(B.dirOf(id)))));
   }
@@ -1090,7 +1228,7 @@ export default class Bots extends View {
         .child(div().id("ed-dir").flex_1().min_w(0).truncate().text_size(11.5).font_family(settings().font_family ?? "JetBrains Mono").cursor_pointer()
           .text_color(this.error ? t.blocked : t.dim).when(!this.on, (el) => el.hover((s) => s.text_color(t.foreground)).on_click(() => openFolder(dir)))
           .tooltip(this.on ? `Its folder on ${this.on}: it keeps this name.` : "Its folder: it keeps this name. Click to open it.")
-          .child(this.error ?? `${this.on ? `${this.on}: ` : ""}~/.herdr-claude-bot/bots/${b.folder}`))
+          .child(this.error ?? B.botPathOf(this.on, b.folder)))
         .child(this.button(t, "ed-cancel", "Cancel", () => { if (!this.busy) close(); }))
         .child(this.button(t, "ed-save", this.busy ? "Saving…" : "Save", (_e, cx) => this.save(cx), true)));
   }

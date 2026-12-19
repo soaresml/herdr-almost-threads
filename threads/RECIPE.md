@@ -48,7 +48,12 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
 - **Bots** (`herdr-claude-bot`), over the list: the listed machine's bots (an older engine names no
-  machine: this computer's), a 28 px "Bots" line with `+` (New bot, on the listed machine),
+  machine: this computer's), a 28 px "Bots" line with a chevron and `+` (New bot, on the listed machine;
+  a click folds this machine's bots, `threads.botsCollapsed`, folded it shows how many), and under
+  them, while any, a 24 px "Other machines" line (same fold, `threads.botsElsewhereCollapsed`, its
+  own count) with the other machines' bots (same rows, the machine's name beside the bot's; a click there selects its space
+  (its screen shows in the middle) and its panel, while the list stays on the machine in view (render()'s
+  pin); one with no tab there is not started, only its panel shows, quiet in herdr-claude-bot.open),
   14 px under the bots a 28 px "Tabs" (or "Spaces", grouped) line in the same `dim` 12 px names the list,
   then a 46 px row per bot: its face (28 px: its picture on a tile of its colour at 20%; at its
   bottom right a 9 px dot with a 2 px `chrome` edge, core.js `faceDot`: `blocked` while it needs
@@ -110,16 +115,24 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   On the left, at the top, its 56 px face (a picture picked at random) and its name as the title (a
   19 px field with a line under it, `accent` while typing). Under them "Handle" (with a lock and
   "can’t change later" in `muted` 11.5 px at its right), a 32 px mono field on `surface` (`accent`
-  while typing), then a line: the folder, `~/.herdr-claude-bot/bots/<handle>`, in mono
+  while typing), then a line: the folder on the machine picked, `~/.herdr-claude-bot/bots/<handle>`
+  here or `<machine>: <home>/.herdr-claude-bot/bots/<handle>` elsewhere (bots.js `botPathOf`), in mono
   `dim`. A handle that won't do turns the field `blocked` and the line says why (core.js
   `handleError`: lowercase letters, digits and -, a letter first, 2–24, no `--`, no - at the end,
-  not another bot's, removed or not, nor a running terminal's name).
+  not another bot's, removed or not, nor a running terminal's name). Then "Agent" (28 px pills:
+  Claude Code, Hermes; Hermes is kept in bot.json as `harness`, with `profile`), "Machine" (the
+  same pills: This computer, then each other connected machine; changing it reloads the handle's
+  taken list, the spaces and the profiles), and, while Agent is Hermes, "Hermes profile" (default,
+  then each folder in `~/.hermes/profiles` of that machine, read by bots.js `profilesOn`).
   A click on the face opens the picker over the form (it doesn't push it down): 16 pictures as 38 px
   tiles, then 7 tile colours; picking a picture, a click outside or Escape closes it. Then "What it is
-  for" (3 to 6 lines), "Projects" (this computer's Herdr spaces as 30 px chips with the sidebar's
-  badge, ticked when chosen; "Other folder…" for any other; the bots' own space isn't offered), and
+  for" (3 to 6 lines), "Projects of this machine" (the machine's Herdr spaces as 30 px chips with the
+  sidebar's badge, ticked when chosen; "Other folder…" for any other on this computer; the bots' own
+  space isn't offered), "Projects of other machines" (only when that machine's `hc machine ls`
+  reaches other machines: their spaces as chips, prefixed `<machine>:` and written `<machine>:<path>`
+  in Projects; a line under the label says so), and
   "Up to − n + sub-agents at once" (1 to 9). Labels are 12.5 px in `muted`, not capitals. On the
-  right, 320 px on `surface`: the CLAUDE.md the bot starts with, as it will be written, with the part
+  right, 320 px on `surface`: the CLAUDE.md (AGENTS.md for a Hermes bot) the bot starts with, as it will be written, with the part
   being filled in lit (2 px `accent` line, `accent` at 12%). Footer: "Ctrl+Enter makes it", Cancel,
   Make and start (faint, and Ctrl+Enter does nothing, until it has a name and a handle that will do).
 - **Tab rows**, grouped one 32 px line each (listed by recency, two: see below), 7 px corners, as agent harnesses list their work: the
@@ -193,6 +206,22 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   Another machine with tabs needing approval carries a 16 px pill (`blocked` at 15%, a shield
   and the count in `blocked`). The tooltip: the name, "connecting" or "offline", how many need
   approval and work. Changes live in the side panel; layouts switch with Ctrl+Shift+L.
+- **Other agents** (this fork): below the thread list, the `other-agents` block shows the fork's
+  `other-agents` mod (a copy of Herdr's `agents` in `threads/mods/other-agents`) — every agent on every machine, grouped by
+  space (or by priority with its sort button), the agent's machine beside it, a click focusing its
+  pane. Its **Sort agents** popup (250 px) also has **Show**: "Hide bots" (a bot's space is
+  `herdr-claude-bot-*`) and "Hide agents on viewed machine" (the address's machine matches the one
+  in view — the footer's machine, shared `threads.machine` set by the sidebar in render(); this
+  computer is ""), both on by default (shared `agents.hideBots` / `agents.hideLocal`; a pinned agent
+  stays listed); when all
+  are hidden the empty list says so. It shares the sidebar height with the thread list (weights 2
+  and 1, 90 px min).
+
+The work column ends in a 24 px status row (`status-row`) with one block: the third-party
+`automations` mod (`dougcunha/herdr-mods`, `props: { part: "status" }`). That block is the
+automations runner — without it in the shown layout nothing runs, and without the mod installed
+Herdr logs a missing-mod warning. The layout does not vendor the mod; install it separately
+(`~/.config/herdr-app/mods/automations`).
 
 Right of that:
 - **Header**, 52 px, T3 Code's header with Herdr's tab bar in it: `badge space /` (click the
@@ -259,13 +288,28 @@ Right of that:
     One whose parent ended is back in its home tab (see "Strays"): a card on the main agent's
     rail like any other (counted in "started n", Agents n, the sidebar and the details card),
     whose address reads "t1mf · parent ended" (tooltip: "Its parent, t1mc, has ended").
+    A live pane-less sub-agent whose terminal reports `done` (its turn ended; pi, Claude… stay
+    alive) shows Done (`t.done`), not Idle: the card uses the terminal's raw status for it
+    (`raw` in the model; the tab status still counts it idle). Its buttons are the ended ones (×
+    "Hide from the list (it keeps running)": label `threads.hidden=1` in the terminal's own core
+    (so every machine looking at it hides it too; `threads.hiddenAgents` is the local map for the
+    instant before the label lands), no kill and no note to the parent — it only hides the card),
+    not Open/Stop: Stop stays only while it is working. The hidden filter lives in the model
+    (`isHidden`), the Agents tab and the sidebar's other-agents list. In
+    the watch bar a live `done` one gets the Done chip, Keep as a pane and trash "Hide from the
+    list (it keeps running)" instead of Stop. `Clear ended` and × on an ended one still hc rm
+    (a finished terminal's record; silent).
     One that ended by itself (from `hc ls --all`: `terminals()` lists only live ones) stays
     dimmed with Exited N (`blocked`) or Done: a click shows its last 14 lines in the card, × removes it (`hc rm`),
     and "Clear ended (n)" at the top removes them all. Stopped ones (killed: Stop, `exit`,
     closed elsewhere) were ended on purpose: they never show and their records are removed. A
-    New sub-agent button at the bottom. The watch bar: Keep as a pane in this tab (`square-terminal`), Stop, and × "Back to
-    Agents (it keeps running)": closing the shown one goes to the next watched one still
-    running, else back to Agents (`unwatch` reads the slot itself); one that ends does the same.
+    New sub-agent button at the bottom. A live one's watch bar: Keep as a pane in this tab
+    (`square-terminal`), Stop (kills it and removes its record, hc rm), and × "Back to Agents (it
+    keeps running)". A watched one that ended by itself (`state` not `live`) shows Done / Exited N
+    / Stopped and a trash "Remove from the list (hc rm)" instead of Stop/Keep (× is "Back to
+    Agents"): its record and screen stay, as in the Agents list. Closing the shown one goes to the
+    next watched one still running, else back to Agents (`unwatch` reads the slot itself); one
+    removed does the same.
   - **Mentions** (`at-sign`): a filter field and a refresh button over four folding sections,
     newest first, each row 40 px with an icon, a name and a dim second line:
     Agents & terminals (live addresses like `t5s` and `hc run --name` names the agents printed:
@@ -342,8 +386,9 @@ space's machine's. A tab starts in its space's folder.
 
 New space always makes a new space, also in a folder another space already works in (two spaces
 may share a folder). It is on one machine: the one it was opened for, else the shown space's;
-with several machines, a segmented switch in the title row (`monitor` This computer, `server`
-and each machine's name) changes it, and the folder and agents follow. It opens on the folder
+with several machines, a dropdown in the title row (current machine with `monitor` / `server` and
+a chevron) lists every machine (`monitor` This computer, `server` and each machine's name) in a
+MACHINE panel, never clipped; choosing one changes it, and the folder and agents follow. It opens on the folder
 picker — a search field ("Search folders, or paste a path") over 34 px rows (folder icon, name,
 a `raised` "1 space" tag when spaces already work there, `~\Code\app`); with nothing typed,
 "Suggested": the folders your spaces on that machine work in, the folders beside them (never
@@ -386,6 +431,31 @@ list), the same popup: Rename… (`space.rename`: Herdr asks for the name), Use 
 `space.close` ends its terminals).
 
 ## How it behaves
+
+- Native subagents (a harness's own children, not `hc run` terminals) arrive as
+  `herdr.subagent.<id>` labels on the owner terminal (adapters in `~/teste/herdr-subagents`,
+  protocol in `docs/labels.md`). `agentTree` turns each label into a read-only node hung under
+  that terminal (nested by `parent_id`); the Agents tab draws them like the others, with Failed /
+  Interrupted statuses, no buttons, and a click showing task + summary (`toggleNative`). Hidden by
+  the same `isHidden`.
+
+- Closing the side panel by hand (its ×, the header's panel toggle, the details' toggles) sets
+  `threads.panel.hiddenByUser`: a click on a bot still switches to its tab, but does not reopen
+  the panel (`panelClosedByUser()` in the sidebar's showBot / chat rows). Any explicit open
+  (header toggle, details, files, watch, openFile) clears the flag. The header's 300 ms tick
+  (`guardPanel`) also catches a hide made outside the mods (the app's `layout.toggle`, Ctrl+Shift+J):
+  open → hidden sets the flag, hidden → open clears it.
+
+- New sub-agent passes the parent as a bare terminal id (`--parent t14`): the terminal runs on the
+  same machine as that parent, and a prefixed address (`--on lenovo-m4 --parent lenovo-m4/t14`)
+  fails there with `unknown machine "lenovo-m4"` (the target core only knows local ids).
+
+- A live sub-agent's turn ending wakes its parent: threads-sidebar checks the terminals every 3 s
+  (`watchChildDone`): a live terminal with a parent whose `program.agent` is set, whose `turn`
+  changed and whose status is `done`, gets one `hc send <parent> -- "<hc>t1b name finished its turn.
+  Read: hc read t1b</hc>"` (bare id when the parent is on this computer: hc here does not resolve
+  this machine's own name; `hc rm` retries bare after a prefixed local address fails) (hc only types a note on exit; an interactive agent stays alive after its
+  turn). One note per address per turn; what was already `done` on the first tick is not noted.
 
 ### Looking at an agent
 
@@ -1170,6 +1240,17 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   under "No memories yet". Files open
   in Files with `on`; "Open its folder" and the New bot dialog's "Other folder…" (this computer's
   pickers) are left out, and the 6-hourly archive is that machine's own Herdr's to do.
+- Cron tab (Hermes bots only; a Claude bot gets no Cron segment): the cron jobs of the bot's Hermes
+  profile — `~/.hermes/cron/jobs.json` for the default profile, `~/.hermes/profiles/<profile>/cron/jobs.json`
+  for a named one, on the bot's machine — read through `readTextFile` (`on` on another machine) when
+  the tab opens and every 10 s while it shows (the 2 s tick redraws). Never written: `hermes cron`
+  owns the file. `parseCronJobs` (core.js) normalizes `jobs[]`: active first under "Active (n)" (13 px
+  medium name, schedule_display, `until` next run in `accent` — "in 2h 10m", "due now" — "ran 5m ago"
+  with fullTime in the tooltip, last_status at the right in `done`/`blocked`; deliver in the row's
+  tooltip), paused under "Paused (n)" dim related (`enabled` false, state paused or paused_at). No
+  file or no jobs: "No active cron jobs for this profile."; bad JSON: "Couldn't read this profile's
+  cron jobs." A dim hint box at the bottom: ask the Hermes bot for a Hermes cron job (`hermes cron`,
+  not the Linux crontab). No unread dot on this tab (seenNow's "cron" enters nothing).
 - `~/.herdr-claude-bot/bots/<id>/`: `CLAUDE.md` (who it is, Projects, Limits: the person's and the
   bot's), `work/*.md`, and the mod's own `bot.json`, `.claude/rules/herdr-claude-bot.md` (how it
   works), `.claude/work` (the work command) and `.claude/settings.json`, rewritten at each start.
@@ -1261,7 +1342,7 @@ projects. It leans on what Claude Code does itself instead of doing it again.
 - The Bot tab's header (56 px): its 30 px face (face and name share one 9 px-cornered hover area with room around them) with the sidebar's status dot (9 px, a 2 px `canvas` edge; none while it starts or isn't running), its name, and under it its state in
   the sidebar's colours ("Needs you" in `blocked`, "Working" and "Working · 2 sub-agents" in `working`,
   else `dim`: "Idle", "Not running"; on Memory also
-  "· 2 new, 3 edited", what was news when the person came to it: core.js `newsText`). Then Tasks and Memory (the only Start is in Tasks), and "…": New chat
+  "· 2 new, 3 edited", what was news when the person came to it: core.js `newsText`). Then Tasks and Memory — and Cron on a Hermes bot — (the only Start is in Tasks), and "…": New chat
   (`message-square-plus`; asked of the engine through shared "herdr-claude-bot.chat"), Open CLAUDE.md,
   Open its folder (a popup 101 px tall, 70 on another machine, where there is no folder to open).
 - Its sub-agents are started without `--outlive-parent`: they end with the bot (Remove names
@@ -1410,7 +1491,8 @@ projects. It leans on what Claude Code does itself instead of doing it again.
   Ctrl+Shift+[ / ] panel tabs, F11 expand Files (`threads-header.expand`), Ctrl+Shift+K chat or
   terminals (`threads-header.chat`).
 - Mods: `threads-sidebar` (list, rail, brand; owns the icons in `icons/`, lucide, ISC),
-  `threads-header`, `threads-details`, `threads-panel` (strip and watch bar),
+  `threads-header`, `threads-details`, `threads-panel` (strip and watch bar: a live watched
+  sub-agent whose terminal reports `done` gets a `circle-check` Done chip, like the peek bar),
   `threads-agents`, `threads-new`, `threads-menu`, `threads-pane` (clone of `pane`),
   `threads-changes` (clone of `changes`), `threads-mentions`, `threads-files` (tree, preview,
   menu and dialogs, `link.js`; `lib/` from huntaway-files), `threads-goto`. `threads-new` has

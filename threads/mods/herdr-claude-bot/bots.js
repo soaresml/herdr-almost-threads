@@ -7,7 +7,7 @@
 // for itself, and shared "herdr-claude-bot.stale" (a time) tells the others to read again.
 import { exec, hc, writeTextFile, watchFolder, terminals, agents as agentsNow, panes, spaces, run, shared, setShared, window, notify } from "herdr";
 import * as fs from "fs/promises";
-import { removedOf, purgeTargets, deletable, handleError, termNameOf, freeTermName, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, chatLabel, freeNum, mainName, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
+import { harnessOf, programOf, hermesMemDir, hermesHomeOf, parseCronJobs, hermesArgv, RULES_HERMES, withRules, personaOf, botPath, parseHcMachines, removedOf, purgeTargets, deletable, handleError, termNameOf, freeTermName, RULES, starterClaude, parseWork, stateOf, sortWork, untracked, projectsOf, memoryDir, lookOf, AVATARS, archivable, worthReading, openWorkText, openWorkOwners, tickPlan, sameText, keyOf, splitKey, machineOf, bareAddress, native, owners, approver, typedCall, lastTyped, approvalOf, parseChats, parseSessions, syncChats, forgetChat, ownWorkers, chatOfItem, base, isAccepted, setAccepted, acceptStamp, botNote, faceDot, parseMade, chatOfMade, workHook, sameNumbers, sessionHook, openWorkHook, mainStart, chatsBack, inFlight, settleChats, tidyChats, startedChat, mainTermOf, chatTitle, chatLabel, freeNum, mainName, resumeOf, runningSessions, overlayMarks, takesRead, timesCall, parseTimes } from "./core.js";
 import { WORK_SH } from "./work.js";
 import { machinesNow, where, reach, api, run as runOn, readText, writeText, writeOver, put, lists, names, exists, scan } from "./place.js";
 
@@ -24,11 +24,21 @@ function spaceNow(id) {
   if (!sp) return null;
   const ps = panes(), live = new Map(terminals().filter((k) => k.state === "live").map((k) => [k.address, k])), tabs = [];
   for (const tab of sp.tabs) {
-    const k = ps.filter((p) => p.tab === tab.id && p.terminal).map((p) => live.get(p.terminal)).find((k) => k?.program?.key === "claude");
+    const want = programOf(get(id)?.cfg);
+    const k = ps.filter((p) => p.tab === tab.id && p.terminal).map((p) => live.get(p.terminal)).find((k) => (want === "hermes" ? Boolean(k) : k?.program?.key === want));
     if (k) tabs.push({ tab, k });
   }
   return { space: sp, tabs };
 }
+/** The machines the hc on a machine reaches: the connected ones in its `hc machine ls`, or [] when it knows none. */
+export async function reachableFrom(on = null) {
+  const r = on ? await runOn("hc", ["machine", "ls"], on, { timeout: 8000 }).catch(() => null) : await hc(["machine", "ls"]).catch(() => null);
+  return parseHcMachines(r?.stdout);
+}
+
+/** The folder a new bot will get on a machine, as the New bot dialog shows it. */
+export const botPathOf = (on, handle) => botPath(on, where(on), handle);
+
 /** The bots' folder on a machine (null: this computer); null while that machine's home is unknown. */
 export const root = (on = null) => { const w = where(on); return w ? `${w.home}/.herdr-claude-bot` : null; };
 /** A bot's folder, from its key. */
@@ -59,7 +69,29 @@ export const ready = () => everRead;
 const read = (p, on) => readText(p, on);
 
 /** Where a bot's Claude keeps its auto memory. */
-export const memDirOf = (id) => { const d = dirOf(id), h = homeOf(machineOfBot(id)); return d && h ? memoryDir(h, d) : null; };
+export const memDirOf = (id) => {
+  const d = dirOf(id), h = homeOf(machineOfBot(id)), cfg = get(id)?.cfg;
+  if (!d || !h) return null;
+  return harnessOf(cfg) === "hermes" ? hermesMemDir(h, cfg.profile) : memoryDir(h, d);
+};
+
+/** Where a Hermes bot's profile keeps its cron jobs (cron/jobs.json of its HERMES_HOME, on its
+ *  machine); null for a Claude bot or one not read yet. */
+export function cronFileOf(id) {
+  const b = get(id), w = where(machineOfBot(id));
+  if (!b || !w || harnessOf(b.cfg) !== "hermes") return null;
+  return `${hermesHomeOf(w.home, b.cfg.profile)}/cron/jobs.json`;
+}
+
+/** A Hermes bot's cron jobs, read now from its machine: { jobs, bad } (parseCronJobs); no file yet
+ *  is no jobs. Only reads: the profile's own Hermes (`hermes cron`) owns it. */
+export async function cronOf(id) {
+  const p = cronFileOf(id);
+  if (!p) return { jobs: [] };
+  const text = await readText(p, machineOfBot(id));
+  if (text == null) return { jobs: [] };
+  return parseCronJobs(text);
+}
 
 /** The bots on one machine, and how many removed ones it keeps. Throws when it can't be reached. */
 /** The ✓s and Undos written lately, laid over what a read brings (core.js overlayMarks). */
@@ -80,12 +112,13 @@ async function loadOn(on, began = Date.now()) {
     let cfg = null;
     try { cfg = JSON.parse((await text("bot.json")) ?? "null"); } catch {}
     if (!cfg?.name) continue;
+    const hermesBot = harnessOf(cfg) === "hermes";
     // Only work/'s own files: its folders (reports, archive/) hold no items.
     const files = found.bots.get(folder).filter((n) => n.endsWith(".md"));
     const texts = await Promise.all(files.map((n) => text(`work/${n}`)));
     // TRANSITION(0.2): when this bot's To check began (.claude/accepted-before, written once, here so a bot not restarted gets it too): a done item older counts as accepted; 0.2 起移除
-    let since = Number((await text(".claude/accepted-before"))?.trim());
-    if (!(since > 0)) {
+    let since = hermesBot ? 0 : Number((await text(".claude/accepted-before"))?.trim());
+    if (!hermesBot && !(since > 0)) {
       since = Date.now();
       const p = `${dir}/.claude/accepted-before`, t = `${since}\n`;
       await (found.texts ? writeOver(p, t, on) : put(p, t, on)).catch(() => {});
@@ -105,7 +138,7 @@ async function loadOn(on, began = Date.now()) {
     // Read in another shape than it is kept (an older writer's, a chat's number not written yet): written as it is kept.
     const untidy = whole && chatsText != null && !(wrote && wrote.at >= began) && JSON.stringify(saved, null, 2) + "\n" !== (chatsText ?? "").replace(/\r\n/g, "\n");
     // What its next conversation is told (the SessionStart hook prints it); there, written only when it differs.
-    if (!(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
+    if (!hermesBot && !(Date.now() - (justRemoved.get(keyOf(on, folder)) ?? 0) < 60000)) {
       // The list for people, and whose each item is beside it (the hook marks another chat's).
       const files = [["open-work.txt", openWorkText(items)], ["open-work-owners.txt", openWorkOwners(items, ownerFrom({ id: keyOf(on, folder), on, cfg, saved, sessions, made }))]];
       for (const [name, want] of files) {
@@ -114,7 +147,7 @@ async function loadOn(on, began = Date.now()) {
       }
     }
     // Its memory is read only while the Memory tab shows it (memory.js).
-    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, saved, untidy, sessions, made, memDir: memoryDir(w.home, dir), claude: await text("CLAUDE.md") });
+    out.push({ id: keyOf(on, folder), on, folder, dir, name: cfg.name, look: lookOf(cfg, folder), session: cfg.session, cfg, items, saved, untidy, sessions, made, memDir: hermesBot ? hermesMemDir(w.home, cfg.profile) : memoryDir(w.home, dir), claude: await text(hermesBot ? "AGENTS.md" : "CLAUDE.md") });
   }
   return { out, removed: found.trash.filter((n) => removedOf(n)).length };
 }
@@ -166,6 +199,10 @@ export async function reload() { await load(); loadedAt = Date.now(); }
  *  still in the shared Bots space until migrate moves it). */
 export function terminalOf(id) {
   const now = spaceNow(id), b = get(id);
+  if (harnessOf(b?.cfg) === "hermes") {
+    const k = now?.tabs.map(({ k }) => k).find((k) => k.program?.agent) ?? now?.tabs[0]?.k;
+    return k ? { ...k, agentRuns: Boolean(k.program?.agent) } : null;
+  }
   if (now) {
     // Its tabs' terminals, and those of its open chats whose tab went to another space (still its own).
     const here = new Set(now.tabs.map(({ k }) => bareAddress(k.address))), on = machineOfBot(id);
@@ -279,7 +316,11 @@ export function view(id) {
   const agents = subs.filter((k) => k.program?.agent);
   // Only its own sub-agents can be in no work item: theirs belong to the item their parent is in.
   const loose = untracked(agents.filter((k) => tops.includes(k.parent)), items);
-  const status = !term?.agentRuns ? "off" : term.status === "error" ? "blocked" : term.status ?? "idle";
+  // Raw "done" stays Done until the conversation is opened (threads.doneSeen, set on click);
+  // then it reads as idle, not Done forever.
+  const doneKey = (k) => k?.turn ?? k?.status_ms ?? 0;
+  const doneUnread = Boolean(term && term.status === "done" && (shared("threads.doneSeen") ?? {})[term.address] !== doneKey(term));
+  const status = !term?.agentRuns ? "off" : term.status === "error" ? "blocked" : term.status === "done" ? (doneUnread ? "done" : "idle") : term.status ?? "idle";
   // Needs you: its items', and any of its conversations asking for an approval.
   const needs = items.filter((i) => i.state === "needs_you").length + (status === "blocked" ? 1 : 0) + others.filter((c) => c.color === "blocked").length;
   return { ...b, term, items, agents, loose, status, needs, working: agents.filter((k) => k.status === "working").length,
@@ -291,12 +332,12 @@ function publish() {
     const v = view(b.id);
     const stalled = v.items.filter((i) => i.state === "stalled").length, check = v.items.filter((i) => i.state === "tocheck").length;
     // Needs you, then what waits for the person to check, then what runs.
-    const note = botNote({ starting: isStarting(b.id), needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", stalled });
+    const note = botNote({ starting: isStarting(b.id), needs: v.needs, check, working: v.working, busy: v.status === "working" || v.chatWorking, off: v.status === "off", done: v.status === "done", stalled });
     const tab = v.chats.find((c) => c.main)?.tab ?? v.chats[0]?.tab ?? tabOf(b.id), sp = spaces().find((s) => s.id === spaceOf(b.id));
     // Its space (every tab of it is the bot's, chat or not), and its rows under it: its main first,
     // its chats (a click shows one's tab), and the closed ones, dimmed.
     const working = v.working || (v.chatWorking ? 1 : 0);
-    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, needs: v.needs, working, check, note, starting: isStarting(b.id), tab, machine: b.on,
+    return { id: b.id, name: b.name, avatar: b.look.avatar, color: b.look.color, status: v.status, term: v.term?.address ?? null, needs: v.needs, working, check, note, starting: isStarting(b.id), tab, machine: b.on,
       dot: faceDot({ starting: isStarting(b.id), needs: v.needs, working, status: v.status }),
       space: sp?.id ?? null, tabs: sp ? sp.tabs.map((t) => t.id) : [tab].filter(Boolean),
       rows: v.rows.map((c) => ({ ...(c.open ? { id: c.id, title: c.title, open: true, tab: c.tab, address: c.address, note: c.word, tone: c.color } : { id: c.id, title: c.title, open: false, at: c.at, ...(c.closing ? { closing: true } : {}) }), ...(c.main ? { main: true } : {}) })) };
@@ -562,7 +603,7 @@ export function takeOpen() {
   const want = shared("herdr-claude-bot.open");
   if (!want?.id || want.at <= seenOpen || Date.now() - want.at > 5000) return null;
   seenOpen = want.at;
-  return want.id;
+  return want;
 }
 
 /** Shows a running bot's tab now, with no read first; false when it isn't known or running here
@@ -599,18 +640,32 @@ export async function takenHandles(on = null) {
 }
 
 /** Makes a bot in a folder named after its handle; throws when the handle won't do. */
-export async function create({ name, handle, purpose, projects, limit = 3, avatar, color, on = null }) {
+export async function create({ name, handle, purpose, projects, limit = 3, avatar, color, harness = "claude", profile = "default", on = null }) {
   const shown = name.trim(), id = (handle ?? "").trim();
   if (!(await reach(on))) throw new Error(`${on} can't be reached.`);
   const { taken, terms } = await takenHandles(on);
   const bad = handleError(id, taken, terms);
   if (bad) throw new Error(bad);
-  const key = keyOf(on, id), dir = dirOf(key);
-  await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }), on);
-  await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n", on);
-  await put(`${dir}/bot.json`, JSON.stringify({ name: shown, handle: id, session: crypto.randomUUID(), ...lookOf({ avatar, color }, id) }, null, 2) + "\n", on);
+  const key = keyOf(on, id), dir = dirOf(key), hermes = harness === "hermes";
+  if (hermes) {
+    await put(`${dir}/AGENTS.md`, starterClaude({ name: shown, purpose, projects, limit }), on);
+    await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n", on);
+    await put(`${dir}/bot.json`, JSON.stringify({ name: shown, handle: id, harness: "hermes", profile: profile || "default", ...lookOf({ avatar, color }, id) }, null, 2) + "\n", on);
+  } else {
+    await put(`${dir}/CLAUDE.md`, starterClaude({ name: shown, purpose, projects, limit }), on);
+    await put(`${dir}/work/README.txt`, "One .md file per piece of work. The bot writes these; the Work panel shows them.\n", on);
+    await put(`${dir}/bot.json`, JSON.stringify({ name: shown, handle: id, session: crypto.randomUUID(), ...lookOf({ avatar, color }, id) }, null, 2) + "\n", on);
+  }
   changed();
   return key;
+}
+
+/** The Hermes profiles on a machine: "default" first, then the named ones (~/.hermes/profiles/<id>). */
+export async function profilesOn(on = null) {
+  const w = await reach(on).catch(() => null);
+  if (!w) return ["default"];
+  const found = (await names(`${w.home}/.hermes/profiles`, on).catch(() => [])).filter((n) => n && !n.startsWith(".")).sort();
+  return ["default", ...found];
 }
 
 /** Renames a bot or changes its picture or tile colour (bot.json). Its folder keeps its name. */
@@ -711,7 +766,16 @@ function reveal(address, tries, cx, select = true, index = null) {
 
 /** Its rules and Claude settings, rewritten at each start. */
 async function writeRules(b) {
-  const dir = b.dir, projects = projectsOf(b.claude), h = homeOf(b.on);
+  const dir = b.dir, h = homeOf(b.on);
+  if (harnessOf(b.cfg) === "hermes") {
+    const doc = (await read(`${dir}/AGENTS.md`, b.on)) ?? "";
+    await Promise.all([
+      put(`${dir}/AGENTS.md`, withRules(personaOf(doc) || doc, RULES_HERMES(dir, b.cfg?.profile)), b.on),
+      put(`${dir}/.claude/work`, WORK_SH, b.on),
+    ]);
+    return;
+  }
+  const projects = projectsOf(b.claude);
   // At once: on another machine each is a few calls there.
   await Promise.all([
     put(`${dir}/.claude/rules/herdr-claude-bot.md`, RULES(dir, projects.map((p) => ({ project: p, index: `${memoryDir(h, p)}/MEMORY.md` }))), b.on),
@@ -742,6 +806,16 @@ export async function open(id, cx) {
     if (!cfg?.name) throw new Error("This bot's folder is gone.");
     Object.assign(b, { cfg, session: cfg.session, name: cfg.name, look: lookOf(cfg, b.folder), claude });
     const dir = b.dir, on = b.on;
+    if (harnessOf(cfg) === "hermes") {
+      await writeRules(b);
+      if (term) { await hc(["kill", term.address]); await hc(["rm", term.address]).catch(() => {}); }
+      const address = await startIn(b, hermesArgv(cfg), termNameNow(b, true), tabId(b));
+      // Its terminal: the rules' hc run passes it as --parent (Hermes tool shells have no HC_TERMINAL_ID).
+      await put(`${dir}/.claude/self`, `${bareAddress(address)}\n`, on);
+      changed();
+      reveal(address, 40, cx, true, 1);
+      return;
+    }
     if (!b.session) {
       b.session = crypto.randomUUID();
       if (!(await put(`${dir}/bot.json`, JSON.stringify({ ...b.cfg, session: b.session }, null, 2) + "\n", on))) throw new Error("bot.json changed meanwhile. Try again.");
@@ -787,7 +861,7 @@ const tabId = (b) => `${spaceLocal(b.folder)}-${Date.now().toString(36)}${(++tab
  *  screen, drawn at that width, comes out broken). On another machine: started there, labelled with
  *  its ids there. Its address. */
 async function startIn(b, argv, name, tab) {
-  const on = b.on, [size, full] = await Promise.all([tabSize(), wantsFullscreen(on)]);
+  const on = b.on, [size, full] = await Promise.all([tabSize(), harnessOf(b.cfg) === "claude" ? wantsFullscreen(on) : false]);
   const r = await api("terminal.run", {
     argv, name, cwd: native(b.dir, windowsOf(on)), keep: true, no_parent: true,
     labels: { "herdr.space": spaceLocal(b.folder), "herdr.tab": tab }, ...(size ? { size } : {}),
@@ -814,6 +888,13 @@ function termNameNow(b, main = false) {
  *  had, resumed (`index`: its tab's place). `show`: its tab comes into view. */
 async function startChat(b, chat, cx, show = true, index = null) {
   await writeRules(b);
+  if (harnessOf(b.cfg) === "hermes") {
+    const address = await startIn(b, hermesArgv(b.cfg), termNameNow(b), tabId(b));
+    await put(`${b.dir}/.claude/self`, `${bareAddress(address)}\n`, b.on);
+    changed();
+    reveal(address, 40, cx, show, index);
+    return address;
+  }
   const session = chat?.session ?? crypto.randomUUID();
   const argv = ["claude", "--system-prompt-snapshot", "off", ...(chat ? ["--resume", session] : ["--session-id", session])];
   const address = await startIn(b, argv, termNameNow(b), tabId(b));

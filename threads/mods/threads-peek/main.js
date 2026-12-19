@@ -32,6 +32,7 @@ export default class PeekBar extends View {
       .child(div().min_w(0).truncate().font_medium().text_color(t.foreground).child(k?.name || k?.template || k?.program?.name || address || ""))
       .when(Boolean(st && WORDS[st]), (el) => el.child(h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(color)
         .when(st === "working", (el) => el.child(svg(ICON("spinner")).size(10).spin(900)))
+        .when(st === "done", (el) => el.child(icon("circle-check", 11, color)))
         .child(WORDS[st])))
       .when(Boolean(parent), (el) => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`under ${parent.name || parent.address}`)))
       .child(div().flex_1())

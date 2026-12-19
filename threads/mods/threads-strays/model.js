@@ -3,7 +3,7 @@
 // sub-agents that agent started with `hc run` (pane-less, found through `terminals()`' parent),
 // its branch and where it runs. Read fresh on every render: Herdr's data is live.
 import { svg, image, div } from "gpui-kit";
-import { spaces, panes, agents, terminals, shared, home, machines } from "herdr";
+import { spaces, panes, agents, terminals, shared, setShared, home, machines } from "herdr";
 import { STRAYS, placeAll } from "./strays.js";
 
 // Machines. Every space lives on one: this computer (null) or another from `hc machine ls`.
@@ -17,6 +17,33 @@ export function machineList(list = spaces()) {
   return others.length ? [null, ...others] : [];
 }
 export const machineName = (m) => m ?? "This computer";
+/** Hidden from the lists: the × on a Done sub-agent (label in the terminal's own core, so every
+ *  machine sees it) or the local threads.hiddenAgents map for the instant before the label lands. */
+export const isHidden = (k) => Boolean(k?.labels?.["threads.hidden"]) || Boolean((shared("threads.hiddenAgents") ?? {})[k?.address]);
+/** A finished turn stays Done until its conversation is opened: the terminal's raw status stays
+ *  "done"; opening it records the turn in threads.doneSeen, then it reads as idle. */
+const doneKey = (k) => k?.turn ?? k?.status_ms ?? 0;
+export const agentDoneUnread = (k) => Boolean(k && k.status === "done" && (shared("threads.doneSeen") ?? {})[k.address] !== doneKey(k));
+export function ackTerminalDone(address) {
+  const k = terminals().find((x) => x.address === address);
+  if (!k || k.status !== "done") return;
+  const seen = { ...(shared("threads.doneSeen") ?? {}) };
+  seen[k.address] = doneKey(k);
+  setShared("threads.doneSeen", seen);
+}
+/** Native subagents reported by a harness adapter (label `herdr.subagent.<id>` = JSON doc, see
+ *  herdr-subagents/docs/labels.md): parsed docs, ordered by start time. */
+export function nativeSubagents(k) {
+  const out = [];
+  for (const [key, raw] of Object.entries(k?.labels ?? {})) {
+    if (!key.startsWith("herdr.subagent.")) continue;
+    try {
+      const d = JSON.parse(raw);
+      if (d && typeof d === "object") out.push({ key, ...d });
+    } catch { /* an old or foreign value: ignore */ }
+  }
+  return out.sort((a, b) => (a.started ?? 0) - (b.started ?? 0));
+}
 /** "ready", "loading" or "unavailable" (asleep, offline, needs a login). */
 export const machineState = (m) => (m ? machines().find((k) => k.name === m)?.layout ?? "ready" : "ready");
 
@@ -46,7 +73,8 @@ export function monogram(name) {
   if (!clean) return "~";
   const parts = clean.split(/[\s\-_.\/\\]+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  const w = [...parts[0]];
+  const w = [...(parts[0] ?? "")];
+  if (!w.length) return clean[0].toUpperCase();
   return (w.length > 1 ? w[0] + w[w.length - 1] : w[0]).toUpperCase();
 }
 
@@ -113,9 +141,13 @@ export function strays(ts = terminals()) {
   return placement(ts).strays.map((s) => ({ ...s, k: term.get(s.address) })).filter((s) => s.k);
 }
 
-/** Every tab as a thread, in space then tab order. */
-export function threads() {
-  const sp = spaces(), ps = panes(), ag = agents(), ts = terminals();
+/** Every tab as a thread, in space then tab order. `showHidden` keeps the ×ed ones in. */
+export function threads(showHidden = false) {
+  const sp = spaces(), ps = panes(), tsAll = terminals(), allAg = agents();
+  const hiddenAddr = new Set(tsAll.filter(isHidden).map((k) => k.address));
+  for (const a of allAg) if ((shared("threads.hiddenAgents") ?? {})[a.address]) hiddenAddr.add(a.address);
+  const ts = showHidden ? tsAll : tsAll.filter((k) => !hiddenAddr.has(k.address));
+  const ag = showHidden ? allAg : allAg.filter((a) => !hiddenAddr.has(a.address));
   const term = new Map(ts.map((k) => [k.address, k]));
   // Sub-agents and terminals started under the tab's agents (live ones: the Agents tab finds the
   // ended ones with hc ls --all), and those whose parent ended, back in their home tab (orphan).
@@ -126,8 +158,8 @@ export function threads() {
     if (!at) continue;
     if (!subsByTab.has(at.tab)) subsByTab.set(at.tab, []);
     subsByTab.get(at.tab).push({
-      address: k.address, parent: k.parent, name: k.name || k.template || null,
-      status: kidStatus(k.status), program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
+      address: k.address, parent: k.parent, name: k.name || k.template || null, hidden: Boolean(isHidden(k)),
+      status: kidStatus(k.status), raw: k.status, turn: k.turn ?? k.reported ?? 0, program: k.program, agent: Boolean(k.program?.agent), cwd: k.cwd ?? null, paneless: true,
       title: k.report?.title ?? null, argv: k.argv ?? null, orphan: at.orphan, missing: at.missing,
     });
   }
@@ -137,6 +169,7 @@ export function threads() {
       const tabPanes = ps.filter((p) => p.tab === tab.id);
       const tabAgents = ag.filter((a) => a.tab === tab.id);
       const lead = tabAgents.find((a) => !term.get(a.address)?.parent || !tabAgents.some((b) => b.address === term.get(a.address)?.parent)) ?? tabAgents[0] ?? null;
+      const leadRaw = lead ? term.get(lead.address) ?? null : null;
       const first = tabPanes.find((p) => p.terminal) ?? tabPanes[0] ?? null;
       const program = lead?.program ?? first?.program ?? null;
       const title = tab.named ? tab.name : lead ? agentTitle(lead) : first?.mod ? tab.name : plainTitle(first, program, tab);
@@ -144,7 +177,7 @@ export function threads() {
       const branch = tabPanes.find((p) => p.branch)?.branch ?? null;
       out.push({
         id: tab.id, tab, space: s, title,
-        status: tab.status, changed_at: tab.changed_at, working_since: tab.working_since,
+        status: tab.status !== "working" && tab.status !== "blocked" && leadRaw?.status === "done" ? (agentDoneUnread(leadRaw) ? "done" : "idle") : tab.status, changed_at: tab.changed_at, working_since: tab.working_since,
         settled: tab.settled, pinned: tabAgents.some((a) => a.pinned),
         active: s.active && tab.active, lead, agents: tabAgents, program, branch,
         cwd: first?.cwd ?? s.folder ?? null, panes: tabPanes, subs,
@@ -162,15 +195,48 @@ export function currentThread(list = threads()) {
 
 /** Sub-agent tree under a thread: its agents with panes first, each followed by what it started.
  *  `ended`: more nodes (ones that ended, from hc ls --all), placed under their parents too. */
-export function agentTree(th, ended = []) {
+export function agentTree(th, ended = [], showHidden = false) {
   if (!th) return [];
-  const ts = terminals();
+  const ts = showHidden ? terminals() : terminals().filter((k) => !isHidden(k));
   const term = new Map(ts.map((k) => [k.address, k]));
+  const subRows = th.subs.map((n) => ({ ...n, hidden: Boolean(n.hidden || isHidden(n)) }));
+  const endRows = ended.map((n) => ({ ...n, hidden: Boolean(n.hidden || isHidden(n)) }));
   const nodes = [
-    ...th.agents.map((a) => ({ address: a.address, parent: term.get(a.address)?.parent ?? null, name: term.get(a.address)?.name || null, status: a.status, program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused })),
-    ...th.subs,
-    ...ended,
+    ...th.agents.map((a) => { const tk = term.get(a.address) ?? null; return { address: a.address, parent: tk?.parent ?? null, name: tk?.name || null, status: a.status, rawStatus: tk?.status ?? null, doneUnread: agentDoneUnread(tk), program: a.program, agent: true, paneless: false, pane: a.pane, title: agentTitle(a), focused: a.focused }; }),
+    ...subRows.filter((n) => showHidden || !n.hidden),
+    ...endRows.filter((n) => showHidden || !n.hidden),
   ];
+  // Native subagents (Hermes delegate_task, Claude task, …), read from the owner terminal's
+  // labels: read-only rows hung under the terminal/agent that reported them. Only this thread's
+  // terminals: labels belong to their own tab, not to every Agents panel.
+  const inThread = new Set([...th.agents.map((a) => a.address), ...th.subs.map((s) => s.address), ...th.panes.map((p) => p.terminal).filter(Boolean)]);
+  const hsByOwner = new Map();
+  for (const k of ts) {
+    if (!inThread.has(k.address)) continue;
+    for (const d of nativeSubagents(k)) {
+      const id = String(d.id ?? "").trim();
+      if (!id) continue;
+      const ownerKey = `${k.address}\u0000${id}`;
+      const address = `hs/${k.address}/${id}`;
+      hsByOwner.set(ownerKey, address);
+      const node = {
+        address, parent: k.address, name: d.goal || d.role || id, title: null,
+        status: d.status === "done" ? "done" : d.status === "failed" ? "failed" : d.status === "interrupted" ? "interrupted" : "working",
+        program: { name: d.harness || "native", agent: true }, agent: true, paneless: true, pane: null,
+        native: true, nativeId: id, nativeHarness: d.harness || "native", nativeRole: d.role || "",
+        nativeGoal: d.goal || "", nativeSummary: d.summary || "", nativeParent: d.parent_id || "",
+        nativeModel: d.model || "", nativeEffort: d.effort || "",
+        nativeOwner: k.address, nativeStarted: d.started ?? null, nativeDuration: d.duration_ms ?? null,
+        hidden: Boolean(isHidden({ address }) || (shared("threads.hiddenAgents") ?? {})[address]),
+      };
+      nodes.push(node);
+    }
+  }
+  for (const n of nodes) {
+    if (!n.native || !n.nativeParent) continue;
+    const p = hsByOwner.get(`${n.nativeOwner}\u0000${n.nativeParent}`);
+    if (p) n.parent = p;
+  }
   const known = new Set(nodes.map((n) => n.address));
   const kids = new Map();
   const tops = [];

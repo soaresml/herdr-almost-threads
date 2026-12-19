@@ -12,13 +12,13 @@
 // without is peeked at. Buttons keep one in view (side panel, or a pane) or stop it (asks twice;
 // stopped, it is removed too, as is any stopped one it finds). One that ended by itself (failed
 // or finished) stays, dimmed, with how it ended: a click shows its last lines in the card, ×
-// removes it (hc rm), "Clear ended" all of them. terminals() lists only live terminals, so the
-// ended ones come from hc ls --all.
+// hides it into Finished (reversible), "Clear ended" removes them (hc rm). terminals() lists only
+// live terminals, so the ended ones come from hc ls --all.
 // The bottom button delegates a new task to a sub-agent of the lead (threads-new).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, theme, hc, layout, window, openOverlay, notify, checking, settings } from "herdr";
-import { threads, currentThread, agentTree, icon, programIcon, find, unwatch, folderLabel, ICON } from "./model.js";
+import { run, theme, hc, layout, window, openOverlay, notify, checking, settings, shared, setShared } from "herdr";
+import { threads, currentThread, agentTree, icon, programIcon, find, unwatch, folderLabel, ackTerminalDone, ICON } from "./model.js";
 import { jumpTo, openInPanel } from "./actions.js";
 
 // The last line worth reading from a terminal's screen: above an agent's input box (the last two
@@ -47,11 +47,21 @@ const RAIL = 17, PAD = 12, ELBOW = 8;
 
 /** An address as this machine's list shows it: a remote one's machine is said elsewhere. */
 const shortAddress = (a) => (a ?? "").slice((a ?? "").lastIndexOf("/") + 1);
+/** The code/id to show and copy for a row: a native sub-agent's id, else the terminal address. */
+const codeOf = (r) => r.native ? (r.nativeId || shortAddress(r.address)) : shortAddress(r.address);
+const shownCode = (r) => { const c = codeOf(r); return r.native && c.length > 16 ? `${c.slice(0, 8)}…` : c; };
+/** hc rm; this computer's prefixed address (lenovo-m4/t1c) is not known to hc, retry bare. */
+const hcRm = (a) => hc(["rm", a]).catch(() => { const b = shortAddress(a); if (b !== a) hc(["rm", b]).catch(() => {}); });
+/** The hide label lives in the terminal's own core: any machine looking at it sees it. */
+const hcHide = (a) => hc(["label", a, "threads.hidden=1"]).catch(() => { const b = shortAddress(a); if (b !== a) return hc(["label", b, "threads.hidden=1"]); });
+const hcUnhide = (a) => hc(["label", a, "threads.hidden="]).catch(() => { const b = shortAddress(a); if (b !== a) return hc(["label", b, "threads.hidden="]); });
 
 const STATUS = {
   working: (t) => ({ text: "Working", color: t.working, spin: true }),
   blocked: (t) => ({ text: "Needs you", color: t.blocked }),
   done: (t) => ({ text: "Done", color: t.done }),
+  failed: (t) => ({ text: "Failed", color: t.blocked }),
+  interrupted: (t) => ({ text: "Interrupted", color: t.dim }),
   idle: (t) => ({ text: "Idle", color: t.dim }),
 };
 
@@ -67,6 +77,7 @@ export default class Agents extends View {
     this.readAs = {}; // address -> its status when its line was read
     this.stopping = null; // address waiting for its second click
     this.folded = new Set(); // addresses whose branch is folded away
+    this.showHidden = false; // whether the ×ed sub-agents are shown dimmed in this tab
     this.tall = {}; // address (or rail-address) -> its measured height, to end a rail at its last dot
     if (checking()) return;
     cx.timer.every(3500, (cx) => this.poll(cx));
@@ -93,15 +104,15 @@ export default class Agents extends View {
       if (!p || !inTab.has(p)) continue;
       out.push({ address: k.address, parent: k.parent, name: k.name || null, status: "ended", program: null,
         agent: Boolean(k.agent && !/^(powershell|pwsh|cmd|bash|sh|zsh|fish|nu)(\.exe)?$/i.test(k.agent) && /claude|codex|gemini|opencode|pi\b|amp|cursor|aider/i.test(k.agent)),
-        paneless: true, argv: k.argv ?? null, ended: true, exit: k.exit_code ?? null, reason: k.reason ?? null, kind: k.agent ?? null });
+        paneless: true, argv: k.argv ?? null, ended: true, exit: k.exit_code ?? null, reason: k.reason ?? null, kind: k.agent ?? null, labels: k.labels ?? {} });
     }
     return out;
   }
 
   poll(cx) {
     if (!this.shown() || this.polling) return;
-    const th = currentThread();
-    const rows = agentTree(th, this.endedRows(th));
+    const th = currentThread(threads(this.showHidden));
+    const rows = agentTree(th, this.endedRows(th), this.showHidden);
     // Working ones every time; the rest once, and again when their status changes (one read
     // while it worked would keep its spinner line) (an ended one: once).
     const due = rows.filter((r) => r.status === "working" || !(r.address in this.lines) || this.readAs[r.address] !== r.status).slice(0, 8);
@@ -150,9 +161,58 @@ export default class Agents extends View {
     cx.notify();
   }
 
+  /** × on a live sub-agent whose turn ended: hide it from the list only — it keeps running and
+   *  its parent is not woken (no kill, no note). Shared, so every copy hides it. */
+  hideAgent(address, cx) {
+    const h = { ...(shared("threads.hiddenAgents") ?? {}) };
+    h[address] = 1;
+    setShared("threads.hiddenAgents", h);
+    hcHide(address);
+    unwatch(address);
+    cx.notify();
+  }
+
+  /** Hide a native subagent (a label row; no terminal of its own): shared, like hideAgent. */
+  hideNative(address, cx) {
+    const h = { ...(shared("threads.hiddenAgents") ?? {}) };
+    h[address] = 1;
+    setShared("threads.hiddenAgents", h);
+    if (this.tail?.address === address) this.tail = null;
+    cx.notify();
+  }
+
+  /** Unhide a sub-agent that was ×ed (it keeps running): drop the map entry and its label. */
+  unhideAgent(address, cx) {
+    const h = { ...(shared("threads.hiddenAgents") ?? {}) };
+    delete h[address];
+    setShared("threads.hiddenAgents", h);
+    hcUnhide(address);
+    cx.notify();
+  }
+
+  copyCode(r, cx) {
+    const code = codeOf(r);
+    if (!code) return;
+    cx.write_to_clipboard(code);
+    notify({ title: "Copiado", body: code, level: "info", timeout: 1800 });
+  }
+
   remove(addresses, cx) {
-    for (const a of addresses) { unwatch(a); delete this.lines[a]; hc(["rm", a]).catch(() => {}); }
+    for (const a of addresses) { unwatch(a); delete this.lines[a]; hcRm(a); }
     if (this.all) this.all = this.all.filter((k) => !addresses.includes(k.address));
+    cx.notify();
+  }
+
+  /** A native subagent (from the owner terminal's herdr.subagent.* labels): its task and result. */
+  toggleNative(r, cx) {
+    if (this.tail?.address === r.address) { this.tail = null; cx.notify(); return; }
+    const st = r.status === "working" ? "Working" : r.status === "done" ? "Done" : r.status === "failed" ? "Failed" : r.status === "interrupted" ? "Interrupted" : r.status;
+    const lines = [`${r.nativeHarness} · ${r.nativeRole || "subagent"} · ${st}`];
+    if (r.nativeModel) lines.push(`Model: ${r.nativeModel}${r.nativeEffort ? ` · effort ${r.nativeEffort}` : ""}`);
+    if (r.nativeGoal) lines.push(`Task: ${r.nativeGoal}`);
+    if (r.nativeSummary) lines.push("", r.nativeSummary);
+    if (r.nativeDuration) lines.push(`(${(r.nativeDuration / 1000).toFixed(1)}s)`);
+    this.tail = { address: r.address, text: lines.join("\n") };
     cx.notify();
   }
 
@@ -173,22 +233,35 @@ export default class Agents extends View {
    *  Below the top, but for the last on its rail, a branch from the rail to its first row (the
    *  card's own, fixed in size: nothing to stretch). */
   card(t, r, depth, last = false) {
-    const s = r.ended ? ended(r, t) : (STATUS[r.status] ?? STATUS.idle)(t);
+    const native = Boolean(r.native);
+    // A pane-less live sub-agent is done when its last turn ended. Codex/pi report raw "done" for a
+    // while then drop to "idle"; idle with turn > 0 is still Done (a fresh idle at turn 0 shows Stop).
+    const doneRaw = Boolean(!native && r.paneless && !r.ended && (r.raw === "done" || (r.raw === "idle" && (r.turn ?? 0) > 0)));
+    const mainStatus = !native && r.rawStatus === "done" ? (r.doneUnread ? "done" : "idle") : r.status;
+    const s = r.ended ? ended(r, t) : native ? (STATUS[r.status] ?? STATUS.idle)(t) : (doneRaw ? STATUS.done : STATUS[mainStatus] ?? STATUS.idle)(t);
     const what = r.agent ? "agent" : "terminal";
     // A terminal says where it is (its own argv is how hc started the shell: no use to read).
     const where = !r.agent && r.cwd ? folderLabel(r.cwd) : "";
-    const tail = r.ended && this.tail?.address === r.address ? this.tail : null;
+    const tail = (r.ended || native) && this.tail?.address === r.address ? this.tail : null;
     const label = this.label(r);
     const said = this.lines[r.address];
-    const line = (said && said !== label ? said : "") || where;
+    const route = native && r.nativeModel ? `${r.nativeModel}${r.nativeEffort ? ` · ${r.nativeEffort}` : ""}` : "";
+    const saidLine = native ? (r.status === "working" ? "Working…" : (r.nativeSummary || r.nativeGoal || "")) : (said && said !== label ? said : "") || where;
+    const line = route ? (saidLine ? `${route} · ${saidLine}` : route) : saidLine;
     const stopping = this.stopping === r.address;
     const folded = this.folded.has(r.address);
     const slim = depth >= 2;
     const mid = slim ? 17 : 19; // the middle of its first row
-    const look = r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
+    const look = native ? (tail ? "Hide its task" : "Its task") : r.ended ? (tail ? "Hide its last lines" : "Its last lines") : r.paneless ? "Peek (Esc closes)" : "Go to its pane";
+    // A live sub-agent whose turn ended (pi, Claude… stay alive) is Done: the same × that removes
+    // an ended one (it ends the agent first, then its record); Stop is only for a working one.
+    const settled = doneRaw;
+    const nativeDone = native && r.status !== "working";
+    const hiddenShown = Boolean(this.showHidden && r.hidden);
+    const hasButtons = (!native && ((r.paneless && !r.ended) || Boolean(r.ended))) || nativeDone || hiddenShown;
     const buttons = h_flex().flex_none().gap(0).items_center()
       // Kept in view on purpose: beside the tab, or as one of its panes. Then Stop.
-      .when(r.paneless && !r.ended, (el) => el
+      .when(!native && r.paneless && !r.ended && !settled, (el) => el
         // Keep it as a pane is peek's (a glance first, then the choice), and the side panel's watch bar.
         .child(this.action(t, `w-${r.address}`, "external", "Open in the side panel", () => openInPanel(r.address)))
         .child(stopping
@@ -196,8 +269,11 @@ export default class Agents extends View {
             .tooltip("Click again to stop it").on_click((_e, cx) => { cx.stop_propagation(); this.stop(r, label, cx); })
             .child("Stop?")
           : this.action(t, `s-${r.address}`, "square", `Stop this ${what}`, (cx) => this.ask(r.address, cx), true)))
-      .when(Boolean(r.ended), (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Remove from the list", (cx) => this.remove([r.address], cx))));
-    const hasButtons = (r.paneless && !r.ended) || Boolean(r.ended);
+      // Ended records hide into Finished too (reversible); only "Clear ended" deletes them.
+      .when(r.ended && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (Finished brings it back)", (cx) => this.hideAgent(r.address, cx))))
+      .when(settled && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (it keeps running; Show hidden brings it back)", (cx) => this.hideAgent(r.address, cx))))
+      .when(nativeDone && !hiddenShown, (el) => el.child(this.action(t, `rm-${r.address}`, "x", "Hide from the list (Show hidden brings it back)", (cx) => this.hideNative(r.address, cx))))
+      .when(hiddenShown, (el) => el.child(this.action(t, `un-${r.address}`, "undo-2", "Show it in the list again (unhide)", (cx) => this.unhideAgent(r.address, cx))));
     // What this tab's main agent started: a chip that folds them (a sub-agent's are few, on its rail).
     const chip = r.root && r.kids.length > 0 && h_flex().id(`fold-${r.address}`).flex_none().h(20).pl(5).pr(8).gap(4).items_center().rounded(10)
       .bg(t.raised).text_size(11.5).text_color(t.muted).hover((st) => st.text_color(t.foreground))
@@ -210,18 +286,27 @@ export default class Agents extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).font_medium()
         .text_size(depth === 0 ? 13.5 : slim ? 12.5 : 13).when(depth === 0, (el) => el.font_semibold()).child(label))
       .when(Boolean(chip), (el) => el.child(chip))
-      .when(!slim, (el) => el.child(div().id(`addr-${r.address}`).flex_none().text_size(11).text_color(t.dim)
-        .when(Boolean(r.orphan), (el) => el.tooltip(`Its parent, ${shortAddress(r.missing)}, has ended`))
-        .child(r.orphan ? `${shortAddress(r.address)} · parent ended` : shortAddress(r.address))))
+      // Native sub-agents keep their id visible even in the slim (depth >= 2) row, so it can be
+      // copied where it matters most: a sub-agent of a sub-agent.
+      .when(!slim || r.native, (el) => el.child(div().id(`addr-${r.address}`).flex_none().text_size(slim ? 10.5 : 11).text_color(t.dim).cursor_pointer()
+        .hover((st) => st.text_color(t.foreground))
+        .tooltip(r.orphan ? `Its parent, ${shortAddress(r.missing)}, has ended` : `${r.native ? "Copy code" : "Copy address"}: ${codeOf(r)}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.copyCode(r, cx); })
+        .child(r.orphan ? `${shortAddress(r.address)} · parent ended` : shownCode(r))))
       .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).font_semibold().text_color(s.color)
         .when(Boolean(s.spin), (el) => el.child(svg(ICON("spinner")).size(11).spin(900)))
         .child(s.text))
       .when(slim && hasButtons, (el) => el.child(buttons));
     return v_flex().id(`agc-${r.address}`).relative().px(10).py(slim ? 4 : 8).gap(3).rounded(8).border_1()
-      .border_color(r.focused || depth === 0 ? t.input : t.border).bg(depth === 0 ? t.popover : t.surface).when(Boolean(r.ended), (el) => el.opacity(0.6))
+      .border_color(r.focused || depth === 0 ? t.input : t.border).bg(depth === 0 ? t.popover : t.surface).when(Boolean(r.ended || hiddenShown), (el) => el.opacity(0.6))
       .cursor_pointer().hover((st) => st.border_color(t.input))
       .tooltip(slim && line ? `${line}\n${shortAddress(r.address)} · ${look}` : look)
-      .on_click((_e, cx) => (r.ended ? this.toggleTail(r.address, cx) : jumpTo(r.address)))
+      .on_click((_e, cx) => {
+        if (native) { this.copyCode(r, cx); return this.toggleNative(r, cx); }
+        if (r.ended) return this.toggleTail(r.address, cx);
+        if (!r.paneless && r.rawStatus === "done") ackTerminalDone(r.address);
+        jumpTo(r.address);
+      })
       // On its rail: a branch to its first row, from the rail's right edge (the last one's is the
       // rail's own corner, drawn by branch()).
       .when(depth > 0 && !last, (el) => el.child(div().absolute().left(-PAD).top(mid - 1).w(PAD).h(2).bg(t.input)))
@@ -276,16 +361,30 @@ export default class Agents extends View {
 
   render() {
     const t = theme();
-    const th = currentThread(threads());
-    const rows = agentTree(th, this.endedRows(th));
+    // Include the ×ed ones to count them and, when Show hidden is on, list them dimmed.
+    const th = currentThread(threads(true));
+    const allRows = agentTree(th, this.endedRows(th), true);
+    const gone = new Set();
+    const rows = allRows.filter((r) => {
+      if (!this.showHidden) {
+        if (r.hidden || (r.parent && gone.has(r.parent))) { gone.add(r.address); return false; }
+      }
+      return true;
+    });
+    const hiddenCount = allRows.filter((r) => r.hidden).length;
     const lead = th?.lead;
     const done = rows.filter((r) => r.ended).map((r) => r.address);
     return v_flex().size_full().min_h(0).bg(t.canvas)
       .child(v_flex().id("agents-list").flex_1().min_h(0).p(10).gap(8).overflow_y_scrollbar()
-        .when(done.length > 1, (el) => el.child(h_flex().flex_none().justify_end()
-          .child(h_flex().id("clear-ended").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
+        .when(done.length > 1 || hiddenCount > 0, (el) => el.child(h_flex().flex_none().justify_end().gap(6)
+          .when(hiddenCount > 0, (el) => el.child(h_flex().id("finished-hidden").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .tooltip(this.showHidden ? "Hide the finished ones again (they keep running)" : "Finished / hidden sub-agents: × hid them from the list, they keep running")
+            .on_click((_e, cx) => { this.showHidden = !this.showHidden; cx.notify(); })
+            .child(icon(this.showHidden ? "chevron-down" : "chevron-right", 11)).child(`Finished ${hiddenCount}`)))
+          .when(done.length > 1, (el) => el.child(h_flex().id("clear-ended").h(22).px(8).gap(5).items_center().rounded(5).text_size(11.5).text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove the ones that ended from the list")
-            .on_click((_e, cx) => this.remove(done, cx)).child(icon("x", 11)).child(`Clear ended (${done.length})`))))
+            .on_click((_e, cx) => this.remove(done, cx)).child(icon("x", 11)).child(`Clear ended (${done.length})`)))))
         .when(!rows.length, (el) => el.child(v_flex().py(30).gap(8).items_center().text_color(t.dim)
           .child(icon("bot", 26)).child(div().text_size(13).child("No agents in this tab"))
           .child(div().text_size(12).text_center().child("Start one with New sub-agent, or an agent here can run hc run --bg."))))
