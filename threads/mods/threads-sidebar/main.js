@@ -306,7 +306,14 @@ export default class Sidebar extends View {
   bots(t) {
     // Every bot, on this machine and the others, in one Bots list; one on another machine keeps
     // its machine's name beside its own (a click shows it there without moving the list).
-    const list = [...this.botsHere(), ...this.botsElsewhere()];
+    // Alphabetical by name (machine, then id, on a tie) whatever machine is in view, so the list never reorders.
+    const list = [...this.botsHere(), ...this.botsElsewhere()].sort((a, b) => {
+      const an = String(a.name ?? "").toLowerCase(), bn = String(b.name ?? "").toLowerCase();
+      if (an !== bn) return an < bn ? -1 : 1;
+      const am = String(a.machine ?? ""), bm = String(b.machine ?? "");
+      if (am !== bm) return am < bm ? -1 : 1;
+      return String(a.id ?? "") < String(b.id ?? "") ? -1 : String(a.id ?? "") > String(b.id ?? "") ? 1 : 0;
+    });
     const here = spaces().find((s) => s.active)?.tabs.find((x) => x.active)?.id;
     const other = (x) => (x.machine ?? null) !== (this.view ?? null);
     const rows = (x) => {

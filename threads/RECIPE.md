@@ -48,7 +48,7 @@ Left, the sidebar, 292 px (`chrome`; folds to a 52 px rail):
   by recency), new space (`folder-plus`: the New space dialog), new tab
   (`square-pen`).
 - **Bots** (`herdr-claude-bot`), over the list: every bot, on the listed machine and the other
-  machines, in one list (an older engine names no machine: this computer's), a 28 px "Bots" line with
+  machines, in one list sorted alphabetically by name (an older engine names no machine: this computer's), a 28 px "Bots" line with
   a chevron and `+` (New bot, on the listed machine; a click folds all bots, `threads.botsCollapsed`,
   folded it shows how many); another machine's bot is the same row with the machine's name beside
   the bot's (a click there selects its space (its screen shows in the middle) and its panel, while the
