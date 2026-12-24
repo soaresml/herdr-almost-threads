@@ -520,22 +520,26 @@ export default class Sidebar extends View {
   /** The footer's machine switch: a segment per machine, one click away (no menu to open). The
    *  one listed is raised; another with tabs needing approval carries their count in `blocked`. */
   machineTabs(t, names, all) {
-    return h_flex().id("machines").flex_1().min_w(0).h(30).p(2).gap(2).items_center().rounded(8).bg(t.surface).border_1().border_color(t.border)
-      .children(names.map((n) => {
-        const on = n === this.view, c = this.tally(all, n), state = machineState(n);
-        const asks = !on && c.blocked > 0;
-        const tip = [machineName(n), state === "loading" ? "connecting" : state !== "ready" ? "offline" : "",
-          c.blocked ? `${c.blocked} need${c.blocked === 1 ? "s" : ""} approval` : "", c.working ? `${c.working} working` : ""].filter(Boolean).join(" · ");
-        return h_flex().id(`mach-${n ?? "local"}`).flex_1().min_w(0).h_full().px(7).gap(6).items_center().justify_center().rounded(6).cursor_pointer()
-          .text_size(12.5).tooltip(tip)
-          .when(on, (el) => el.bg(t.raised).text_color(t.foreground).font_medium())
-          .when(!on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
-          .on_click((_e, cx) => { if (!on) this.showMachine(n, cx); })
-          .child(this.machineIcon(t, n, 13))
-          .child(div().min_w(0).truncate().child(machineName(n)))
-          .when(asks, (el) => el.child(h_flex().flex_none().h(16).px(5).gap(3).items_center().rounded(8).bg(t.blocked + "26")
-            .text_size(11).font_semibold().text_color(t.blocked).child(icon("shield-alert", 10)).child(String(c.blocked))));
-      }));
+    const segment = (n) => {
+      const on = n === this.view, c = this.tally(all, n), state = machineState(n);
+      const asks = !on && c.blocked > 0;
+      const tip = [machineName(n), state === "loading" ? "connecting" : state !== "ready" ? "offline" : "",
+        c.blocked ? `${c.blocked} need${c.blocked === 1 ? "s" : ""} approval` : "", c.working ? `${c.working} working` : ""].filter(Boolean).join(" · ");
+      return h_flex().id(`mach-${n ?? "local"}`).flex_1().min_w(0).h_full().px(5).gap(5).items_center().justify_center().rounded(6).cursor_pointer()
+        .text_size(12).tooltip(tip)
+        .when(on, (el) => el.bg(t.raised).text_color(t.foreground).font_medium())
+        .when(!on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+        .on_click((_e, cx) => { if (!on) this.showMachine(n, cx); })
+        .child(this.machineIcon(t, n, 12))
+        .child(div().min_w(0).truncate().child(machineName(n)))
+        .when(asks, (el) => el.child(h_flex().flex_none().h(15).px(4).gap(2).items_center().rounded(8).bg(t.blocked + "26")
+          .text_size(10).font_semibold().text_color(t.blocked).child(icon("shield-alert", 9)).child(String(c.blocked))));
+    };
+    // Up to two rows so the machine names fit (this computer + the remotes).
+    const half = Math.floor(names.length / 2);
+    const rows = names.length <= 2 ? [names] : [names.slice(0, half), names.slice(half)];
+    return v_flex().id("machines").flex_1().min_w(0).p(2).gap(2).rounded(8).bg(t.surface).border_1().border_color(t.border)
+      .children(rows.map((row, i) => h_flex().id(`machines-row-${i}`).flex_1().min_w(0).h(26).gap(2).items_center().children(row.map(segment))));
   }
 
   /** A machine with no tabs: say so, and offer New space there. */

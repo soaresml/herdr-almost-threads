@@ -107,6 +107,11 @@ function icon(p, size, color) {
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
+    // Minimized: a thin bar at the bottom of the sidebar, so Spaces keeps the room.
+    // Persisted in shared so every copy (and the next start) agrees; the block is resized too.
+    try {
+      run("layout.resize", shared("agents.minimized") !== false ? { id: "other-agents", px: 38 } : { id: "other-agents", weight: 1 });
+    } catch {}
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -286,10 +291,20 @@ export default class Agents extends View {
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
   }
 
+  /** Whether the panel is minimized to its bottom bar. */
+  minimized() { return shared("agents.minimized") !== false; }
+
+  /** Minimize to the bar at the bottom (Spaces gets the room) or restore it. */
+  setMinimized(min) {
+    setShared("agents.minimized", min);
+    run("layout.resize", min ? { id: "other-agents", px: 38 } : { id: "other-agents", weight: 1 });
+  }
+
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
+    const minimized = this.minimized();
     const sort = sortOf();
     const rawAll = terminals();
     const hiddenSet = new Set(rawAll.filter(hiddenTerm).map((k) => k.address));
@@ -308,6 +323,17 @@ export default class Agents extends View {
     // Bots and this computer's agents are above in the sidebar: left out unless turned off (a pin keeps one listed).
     const hiding = HIDE.filter((k) => hiddenBy(k));
     if (hiding.length) list = list.filter((a) => a.pinned || !hiding.some((k) => k.test(a)));
+    if (minimized) {
+      return h_flex().id("agents-minimized").size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border)
+        .px(collapsed ? 0 : 14).gap(6).items_center().justify_center().cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .tooltip("Show agents")
+        .on_click((_e, cx) => { this.setMinimized(false); cx.notify(); })
+        .when(!collapsed, (el) => el.child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents")))
+        .when(!collapsed && list.length > 0, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(list.length))))
+        .when(!collapsed, (el) => el.child(div().flex_1()))
+        .child(svg("mods/threads-sidebar/icons/chevron-up.svg").size(12).flex_none().text_color(t.dim));
+    }
     const any = agents().length;
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
@@ -510,14 +536,36 @@ export default class Agents extends View {
             .justify_between()
             .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
             .child(
-              div()
-                .id("ag-sort")
-                .text_size(11)
-                .text_color(t.dim)
-                .hover((s) => s.text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "other-agents", kind: "popup", width: 250, height: 210, props: { sortMenu: true } }))
-                .tooltip(`Sort agents: ${sort.label}`)
-                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
+              h_flex().gap(4).items_center()
+                .child(div()
+                  .id("ag-minimize")
+                  .size(22)
+                  .flex()
+                  .items_center()
+                  .justify_center()
+                  .rounded(5)
+                  .cursor_pointer()
+                  .text_color(t.dim)
+                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                  .on_click((_e, cx) => { cx.stop_propagation(); this.setMinimized(true); cx.notify(); })
+                  .tooltip("Minimize agents (keep at bottom)")
+                  .child(svg("mods/threads-sidebar/icons/chevron-down.svg").size(13).flex_none()))
+                .child(
+                  div()
+                    .id("ag-sort")
+                    .size(22)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(5)
+                    .text_size(11)
+                    .text_color(t.dim)
+                    .cursor_pointer()
+                    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                    .on_click(() => openOverlay({ mod: "other-agents", kind: "popup", width: 250, height: 210, props: { sortMenu: true } }))
+                    .tooltip(`Sort agents: ${sort.label}`)
+                    .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
+                ),
             ),
         ),
       )
